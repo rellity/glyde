@@ -7,10 +7,13 @@ export async function serve(path: string, port: number): Promise<Bun.Server<unde
   const root = findProject(path)
   let files = new Map<string, Blob>()
   let problem = ''
+  let notes = ''
   const pages = new Set<ReadableStreamDefaultController<string>>()
   const make = async () => {
     try {
-      files = (await build({ root, target: 'web', dev: true })).files
+      const made = await build({ root, target: 'web', dev: true })
+      files = made.files
+      if (made.notes !== notes) console.log((notes = made.notes))
       problem = ''
     } catch (error) {
       problem = error instanceof AggregateError ? error.errors.map(String).join('\n') : String(error)

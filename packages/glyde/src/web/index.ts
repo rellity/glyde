@@ -14,6 +14,7 @@ import { Renderer, WebGPUMissing } from './renderer'
 import { browserMeasurer, premultiply } from './text'
 
 export { launch } from '../game'
+export { web } from '../mark'
 
 class BrowserHost implements Host {
   readonly canvas = document.createElement('canvas')

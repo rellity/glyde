@@ -6,7 +6,8 @@ import type { BunPlugin } from 'bun'
 import { existsSync, statSync } from 'node:fs'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { GROUND, groundOf, HEX } from '../splash'
-import { splashPage } from './splash'
+import { firstOf } from './page'
+import { splashPage, scenePage } from './splash'
 import { ShaderCompiler } from './shader'
 
 export type Target = 'web' | 'native'
@@ -50,7 +51,7 @@ export async function toHlsl(paint: string): Promise<string> {
   }
 }
 
-function glyde({ root, target, dev }: BuildOptions): BunPlugin {
+function glyde({ root, target, dev }: BuildOptions, source?: string): BunPlugin {
   const shaders = new ShaderCompiler()
   return {
     name: 'glyde',
@@ -60,11 +61,13 @@ function glyde({ root, target, dev }: BuildOptions): BunPlugin {
       build.onResolve({ filter: /.*/, namespace: 'glyde' }, ({ path }) => ({ path: Bun.resolveSync(path, root) }))
       build.onLoad({ filter: /.*/, namespace: 'glyde' }, () => ({
         loader: 'ts',
-        contents: `import { launch } from ${JSON.stringify(join(ENGINE, target, 'index.ts'))}\nimport Main from ${JSON.stringify(join(root, 'src/main.ts'))}\n` +
+        contents: source ?? `import { launch } from ${JSON.stringify(join(ENGINE, target, 'index.ts'))}\nimport Main from ${JSON.stringify(join(root, 'src/main.ts'))}\n` +
           (dev ? 'launch(Main).then((game) => { globalThis.game = game })\n' : 'launch(Main)\n'),
       }))
       // This engine, wherever the game is. It then needs no installation, and there are never two copies.
-      build.onResolve({ filter: /^glyde(\/(web|native))?$/ }, ({ path }) => ({ path: join(ENGINE, path.slice(6), 'index.ts') }))
+      build.onResolve({ filter: /^glyde(\/(web|native))?$/ }, ({ path }) => ({
+        path: path === 'glyde/web' && target === 'native' ? join(ENGINE, 'mark.ts') : join(ENGINE, path.slice(6), 'index.ts'),
+      }))
       // `import code from './level.ts?source'` gives the text of a file.
       build.onResolve({ filter: /\?source$/ }, ({ path, importer }) => ({ path: resolve(dirname(importer), path), namespace: 'source' }))
       build.onLoad({ filter: /.*/, namespace: 'source' }, async ({ path }) => ({ loader: 'text', contents: await Bun.file(path.replace('?source', '')).text() }))
@@ -81,7 +84,7 @@ function glyde({ root, target, dev }: BuildOptions): BunPlugin {
   }
 }
 
-export async function build(options: BuildOptions): Promise<{ files: Map<string, Blob>; report: string }> {
+export async function build(options: BuildOptions): Promise<{ files: Map<string, Blob>; report: string; notes: string }> {
   const root = findProject(options.root)
   const { target, dev = false, out } = options
   const result = await Bun.build({
@@ -93,7 +96,7 @@ export async function build(options: BuildOptions): Promise<{ files: Map<string,
     metafile: true,
     define: { 'process.env.NODE_ENV': dev ? '"development"' : '"production"' },
     naming: { entry: 'game.[ext]', asset: '[name]-[hash].[ext]' },
-    loader: { '.tmj': 'json', ...Object.fromEntries(['.png', '.jpg', '.webp', '.wav', '.ogg', '.mp3'].map((e) => [e, 'file' as const])) },
+    loader: LOADERS,
     ...(target === 'web' ? { publicPath: './' } : {}),
     ...(target === 'native' && out ? { compile: { target: 'bun-windows-x64', outfile: resolve(out), autoloadDotenv: false, autoloadBunfig: false } } : {}),
   } as Bun.BuildConfig)
@@ -113,12 +116,41 @@ export async function build(options: BuildOptions): Promise<{ files: Map<string,
   const report = Object.entries(sizes).map(([k, v]) => `${k} ${(v / 1024).toFixed(1)} kB`).join(', ')
 
   const files = new Map<string, Blob>()
-  if (target === 'native' && out) return { files, report: report + await hideConsole(resolve(out)) }
+  if (target === 'native' && out) return { files, report: report + await hideConsole(resolve(out)), notes: '' }
   for (const o of result.outputs) files.set(basename(o.path), o)
-  if (target === 'web') files.set('index.html', new Blob([page(await field(root, 'title') ?? 'glyde', await field(root, 'description'), await splashOf(root), dev)], { type: 'text/html' }))
+  let notes = ''
+  if (target === 'web') {
+    const first = await splashOf(root)
+    let splash = first && first !== 'scene' ? splashPage(first.ground) : null
+    if (first === 'scene') {
+      try {
+        const { ground, html, notes: found } = await firstOf((source) => bundle({ ...options, root, target: 'native' }, source), join(root, 'src/main.ts'))
+        splash = html === null ? splashPage(ground) : scenePage(ground, html)
+        notes = found
+      } catch (error) {
+        // The game still plays the scene, after this one.
+        notes = `The page starts with the usual splash, because the scene cannot run while building: ${error instanceof AggregateError ? error.errors.join(', ') : (error as Error).message}`
+        splash = splashPage(GROUND)
+      }
+    }
+    files.set('index.html', new Blob([page(await field(root, 'title') ?? 'glyde', await field(root, 'description'), splash, dev)], { type: 'text/html' }))
+  }
   if (out) for (const [name, blob] of files) await Bun.write(join(resolve(out), name), blob)
-  return { files, report }
+  return { files, report: report + (notes && `\n  ${notes}`), notes }
 }
+
+/** Builds a program of its own around the game. */
+async function bundle(options: BuildOptions, source: string): Promise<Map<string, Blob>> {
+  const result = await Bun.build({
+    entrypoints: [START], target: 'bun', plugins: [glyde(options, source)], minify: false,
+    naming: { entry: 'game.[ext]', asset: '[name]-[hash].[ext]' }, loader: LOADERS, publicPath: './',
+    // The same as the game itself, which may look at it.
+    define: { 'process.env.NODE_ENV': options.dev ? '"development"' : '"production"' },
+  } as Bun.BuildConfig)
+  if (!result.success) throw new AggregateError(result.logs, 'The build failed')
+  return new Map(result.outputs.map((o) => [basename(o.path), o]))
+}
+const LOADERS = { '.tmj': 'json', ...Object.fromEntries(['.png', '.jpg', '.jpeg', '.webp', '.wav', '.ogg', '.mp3'].map((e) => [e, 'file' as const])) } as Record<string, Bun.Loader>
 
 /** A game is a windowed program. Bun makes console programs, which open a black window next to it. */
 async function hideConsole(exe: string): Promise<string> {
@@ -137,12 +169,12 @@ async function field(root: string, name: string): Promise<string | undefined> {
   return (await Bun.file(join(root, 'src/main.ts')).text()).match(new RegExp(`\\b${name}\\s*=\\s*(['"\`])(.*?)\\1`))?.[2]
 }
 
-/** What a page shows before the game: the splash of the engine, or only the color of a scene that is the splash. */
-interface First { ground: `#${string}`; scene: boolean }
+/** What a page shows before the game: the splash of the engine on a color, or a scene. */
+type First = { ground: `#${string}` } | 'scene'
 
 const read = async (path: string) => {
   const text = await Bun.file(path).text()
-  const { body } = parse(text, { sourceType: 'module', plugins: ['typescript'], errorRecovery: true }).program
+  const { body } = parse(text, { sourceType: 'module', plugins: ['typescript', 'decorators'], errorRecovery: true }).program
   const inner = body.map((n) => (n.type === 'ExportDefaultDeclaration' || n.type === 'ExportNamedDeclaration' ? n.declaration : n))
   const classes = inner.flatMap((c) => (c?.type === 'ClassDeclaration' ? [c] : []))
   const main = body.find((n) => n.type === 'ExportDefaultDeclaration')?.declaration
@@ -157,18 +189,18 @@ async function splashOf(root: string): Promise<First | null> {
   const path = join(root, 'src/main.ts')
   const source = await read(path)
   const method = member(source.main, 'splash')
-  if (!method) return { ground: GROUND, scene: false }
+  if (!method) return { ground: GROUND }
   if (method.type !== 'ClassMethod') throw new Error("`splash` in src/main.ts has to be a method: splash() { return '#101a6b' }")
 
   // Names from the rest of the file can be returned, but there is nothing behind them yet.
-  const names = new Map<unknown, string>()
+  const names = new Set<unknown>()
   const outside = Object.fromEntries([
     ...source.classes.flatMap((c) => (c.id ? [c.id.name] : [])),
     ...source.body.flatMap((n) => (n.type === 'ImportDeclaration' ? n.specifiers.map((s) => s.local.name) : [])),
   ].map((name) => {
     const no = () => { throw new Error(`${name} cannot be used here, only returned`) }
     const stand = new Proxy(function () {}, { get: no, apply: no, construct: no, has: no })
-    names.set(stand, name)
+    names.add(stand)
     return [name, stand]
   }))
   let result: unknown
@@ -179,39 +211,15 @@ async function splashOf(root: string): Promise<First | null> {
   } catch (error) {
     throw new Error(`\`splash()\` in src/main.ts runs before there is a game, so it can use nothing from outside of it: ${(error as Error).message}`)
   }
-  const scene = names.get(result)
-  if (scene !== undefined) return { ground: await backgroundOf(scene, path, source, root), scene: true }
+  if (names.has(result)) return 'scene'
   const ground = groundOf(result)
-  return ground && { ground, scene: false }
-}
-
-/** The `background` of a scene class, if it is written down as a color. Black otherwise, as scenes have it. */
-async function backgroundOf(name: string, path: string, source: Source, root: string): Promise<`#${string}`> {
-  let found = source.classes.find((c) => c.id?.name === name)
-  for (const n of source.body) {
-    if (n.type !== 'ImportDeclaration') continue
-    const s = n.specifiers.find((s) => s.local.name === name)
-    if (!s) continue
-    let file: string
-    try { file = Bun.resolveSync(n.source.value, dirname(path)) } catch { break }
-    if (!file.startsWith(root + sep)) break
-    const other = await read(file)
-    const real = s.type === 'ImportSpecifier' ? (s.imported.type === 'Identifier' ? s.imported.name : s.imported.value) : null
-    found = real === null || real === 'default' ? other.main : other.classes.find((c) => c.id?.name === real)
-  }
-  const field = member(found, 'background')
-  let value = field?.type === 'ClassProperty' ? field.value : null
-  if (value?.type === 'TSAsExpression') value = value.expression
-  return value?.type === 'StringLiteral' && HEX.test(value.value) ? value.value as `#${string}` : '#000000'
+  return ground && { ground }
 }
 
 export const escape = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
 /** Lets a page in development know when to reload. */
 export const LISTEN = `<script>new EventSource('/glyde-changes').onmessage = () => { sessionStorage.glydeReload = 1; location.reload() }</script>`
-const page = (name: string, description: string | undefined, first: First | null, dev: boolean) => {
-  const splash = !first ? null : first.scene
-    ? { style: `<style id="glyde-splash-style">html { background: ${first.ground}; }</style>`, body: '' }
-    : splashPage(first.ground)
+const page = (name: string, description: string | undefined, splash: { style: string; body: string } | null, dev: boolean) => {
   // After an edit nobody wants to see it again.
   const again = splash && dev ? `<script>if (sessionStorage.glydeReload) { delete sessionStorage.glydeReload; document.documentElement.dataset.glydeAgain = ''; document.getElementById('glyde-splash')?.remove() }</script>` : ''
   return `<!doctype html>

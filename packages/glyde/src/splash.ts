@@ -8,6 +8,8 @@ import { blue, green, red, type ColorInput } from './core/color'
 export interface Splash {
   /** Resolves when it was seen, or skipped. */
   played(): Promise<void>
+  /** Somebody pressed a key while the page showed a scene that has not started yet. */
+  readonly skipped?: Promise<void>
   /** Fade out: the game is ready underneath. */
   leave(): void
 }

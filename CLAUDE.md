@@ -18,7 +18,7 @@ A 2D game engine for the web (WebGPU) and Windows (Direct3D 11). Read `README.md
 - Shared code imports nothing from `web/` or `native/`, and those nothing from each other.
 - Many things: ECS. A sequence: a script. One thing with a lifetime: a class. A screen: functions. Write systems for one entity.
 - Mirror text stays within 1px of the drawn text. Never hide it with `opacity: 0`.
-- The splash exists twice, as HTML in `tool/splash.ts` and drawn in `native/splash.ts`. Both take times and sizes from `splash.ts`.
+- The splash exists twice, as HTML in `tool/splash.ts` and drawn in `native/splash.ts`. Both take times and sizes from `splash.ts`. `tool/html.ts` writes the interface of a scene with `@web`: a new style or element has to be added there too.
 - Code in `physics.ts` runs for thousands of bodies: no new objects in its loops, and look at the time that `tests/world.test.ts` prints.
 - `core`, `ecs`, `physics.ts`, `scene.ts` and `ui/layout.ts` must run without a browser.
 - TypeScript is strict. Comments explain why, not what.

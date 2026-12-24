@@ -74,7 +74,13 @@ a minute of them, so a long sleep does not end in a long freeze.
 ## Splash
 It is in the HTML because everything else has to be downloaded first. Only its color is needed before the game runs, and
 the build runs `splash()` of the Window for that, alone, because the
-rest of a game cannot run there. If it returns a scene, the page gets the `background` that is written in its class. The first scene starts when the splash was seen, so that no music or
+rest of a game cannot run there. 
+
+A scene cannot be there before the engine is. `@web` on its `ui()` lets the author say what can: the build runs the scene in
+a process of its own (`tool/play.ts`) and writes the interface as flex boxes (`tool/html.ts`), because the layout of the
+engine was modelled on them, and they fit any screen without a script.
+`@web` comes from glyde/web, where the reader expects it. A native build takes only that decorator from there (`mark.ts`). Recording everything a scene does as CSS animations
+works too, but is a second renderer to keep up with the first. The first scene starts when the splash was seen, so that no music or
 countdown runs behind it.
 
 ## Drawing

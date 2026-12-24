@@ -4,6 +4,19 @@ const half = SIZE.mark / 2
 const s = (seconds: number) => `${+seconds.toFixed(3)}s`
 const em = (parts: number) => `${+parts.toFixed(3)}em`
 
+/** The interface of a scene, until the scene itself is there. */
+export function scenePage(ground: `#${string}`, html: string): { style: string; body: string } {
+  return {
+    style: `<style id="glyde-splash-style">
+html { background: ${ground}; }
+#glyde-splash { position: fixed; inset: 0; z-index: 9; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); overflow: hidden; background: ${ground}; color: #000;
+  font: 400 16px/1.5 system-ui, sans-serif; user-select: none; cursor: default; }
+#glyde-splash * { box-sizing: border-box; }
+</style>`,
+    body: `<div id="glyde-splash" data-web aria-hidden="true">${html}</div>`,
+  }
+}
+
 /**
  * The splash as HTML. The styles describe its end, and the animations where it
  * comes from, so without motion the finished logo is there at once. Nearly all

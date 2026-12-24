@@ -131,6 +131,18 @@ your `Window` a method `splash() { return '#101a6b' }` for another color, or let
 scene class to play an intro of your own: it is over when the scripts it started have ended and the first scene is loaded. A
 key or a click skips either.
 
+In a browser, the usual animation is there until your scene has loaded. Put `@web` on the `ui()` of that scene to have its
+interface there instead, as HTML in the page:
+
+```ts
+import { web } from 'glyde/web'
+
+class Intro extends Scene {
+  @web
+  ui() { return text('My Studio', { size: 40 }) }
+}
+```
+
 ## Sprites
 
 ```ts

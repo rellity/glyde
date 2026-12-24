@@ -30,7 +30,7 @@ class Source {
   readonly exports = new Map<string, string>()
   readonly tree: Node
   constructor(readonly path: string, readonly text: string) {
-    this.tree = parse(text, { sourceType: 'module', plugins: ['typescript'], errorRecovery: true }).program
+    this.tree = parse(text, { sourceType: 'module', plugins: ['typescript', 'decorators'], errorRecovery: true }).program
     for (const s of this.tree.body) this.top(s)
   }
 

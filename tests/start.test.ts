@@ -7,6 +7,7 @@ import { Crash } from '../packages/glyde/src/crash'
 import { launch, type Game } from '../packages/glyde/src/game'
 import { platform, setPlatform, type HostEvents } from '../packages/glyde/src/platform'
 import { Scene } from '../packages/glyde/src/scene'
+import { web } from '../packages/glyde/src/mark'
 import { build } from '../packages/glyde/src/tool/build'
 
 let events: HostEvents
@@ -212,14 +213,71 @@ describe('splash', () => {
       expect(light).toContain('background: #ffe08a; color: #14161f')
       expect(await page('splash(): string { const parts: string[] = ["10", "1a", "6b"]; return "#" + parts.join("") }')).toContain('background: #101a6b')
       expect(await page('splash() { return false }')).not.toContain('glyde-splash')
-      const scene = await page('splash() { return Intro }\n}\nclass Intro extends Scene { background = "#123456" as const')
-      expect(scene).toContain('html { background: #123456; }')
-      expect(scene).not.toContain('id="glyde-splash"')
-      expect(await page('splash() { return Scene }')).toContain('html { background: #000000; }')
       await expect(page('splash() { return Scene.name }')).rejects.toThrow('use nothing from outside')
       await expect(page("splash() { return 'blue' }")).rejects.toThrow('has to return a color')
       for (const none of ['return', 'return;', '']) expect(await page(`splash() { ${none} }`)).not.toContain('glyde-splash')
       await expect(page("splash = '#ffe08a'")).rejects.toThrow('has to be a method')
     } finally { await rm(game, { recursive: true }) }
+  })
+  test('a scene with `@web` is in the page, and others start with the usual splash', async () => {
+    const game = await mkdtemp(join(tmpdir(), 'glyde-'))
+    const made = async (classes: string) => {
+      await writeFile(join(game, 'src/main.ts'), `import { Scene, box, shader, signal, text, type Game, type Window } from 'glyde'\nimport { web } from 'glyde/web'\n${classes}\nexport default class Main implements Window {\n  splash() { return Intro }\n  main(game: Game) { game.go(Scene) }\n}\n`)
+      const { files, notes } = await build({ root: game, target: 'web' })
+      return { html: await files.get('index.html')!.text(), notes }
+    }
+    try {
+      await mkdir(join(game, 'src'))
+      const marked = `class Intro extends Scene {
+        background = '#123456' as const
+        said = signal('before')
+        enter() { this.said.value = '<b>&' }
+        @web ui() { return text(this.said, { size: 30 }) }
+      }`
+      const { html, notes } = await made(marked)
+      expect(html).toContain('html { background: #123456; }')
+      // As it looks when the scene starts, so after `enter`.
+      expect(html).toContain('>&#60;b&#62;&#38;</div>')
+      expect(html.indexOf('data-web')).toBeLessThan(html.indexOf('<script'))
+      expect(html).not.toContain('@keyframes')
+      expect(notes).toMatch(/^splash [\d.]+ kB in the page$/)
+
+      // The build for Windows has the scene, and nothing of the browser. It would refuse to build otherwise.
+      expect((await build({ root: game, target: 'native' })).files.has('game.js')).toBe(true)
+
+      const usual = await made(marked.replace('@web ', ''))
+      expect(usual.html).not.toContain('data-web')
+      expect(usual.html).toContain('@keyframes glyde-roll')
+      expect(usual.html).toContain('html { background: #123456; }')
+      expect(usual.notes).toBe('')
+      // It is about this one method, not about the name.
+      const other = await made(`class First extends Scene { @web ui() { return text('First') } }\nclass Intro extends First { ui() { return text('Second') } }`)
+      expect(other.html).toContain('@keyframes glyde-roll')
+
+      const shaded = await made(`const glow = shader((p) => p.x > 0.5 ? '#fff' : '#000')\nclass Intro extends Scene { @web ui() { return box({ fill: glow, width: 9, height: 9 }) } }`)
+      expect(shaded.notes).toContain('without boxes with a shader')
+      // It cannot run here. The game still works, and the build says why.
+      const broken = await made(`${marked}\nconsole.log(document.body)`)
+      expect(broken.html).toContain('@keyframes glyde-roll')
+      expect(broken.notes).toMatch(/cannot run while building: .*document/)
+    } finally { await rm(game, { recursive: true }) }
+  })
+  test('`@web` only goes on ui()', () => {
+    expect(() => { class Wrong extends Scene { @web other() { return null } } return Wrong }).toThrow('@web goes on ui()')
+  })
+  test('a scene waits for the usual splash of the page', async () => {
+    let seen!: () => void
+    extra = { splash: { played: () => new Promise<void>((r) => { seen = r }), leave() {} } }
+    let loading = false
+    class Next extends Level { assets = [{ load: async () => { loading = true } }] as never }
+    const { game, done } = await intro(Intro, (g) => { g.go(Next) })
+    expect(game.scene).toBeUndefined()
+    // But the game does not wait with its own files.
+    expect(loading).toBe(true)
+    seen(); await Bun.sleep(1)
+    expect(game.scene).toBeInstanceOf(Intro)
+    events.key('Enter', true)
+    await done
+    expect(game.scene).toBeInstanceOf(Level)
   })
 })

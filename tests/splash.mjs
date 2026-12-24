@@ -84,6 +84,68 @@ const on = await measure('never')
 check(Math.abs(on.rate - 120) < 1 && on.frames === 0 && on.missed < 0.1 && on.sound === 'running', `hidden with 'never': ${on.rate.toFixed(1)} steps a second, ${on.frames} frames drawn, sound ${on.sound}`)
 const off = await measure('hidden')
 check(off.rate < 2 && Math.abs(off.missed - 3) < 0.4 && off.sound === 'suspended', `hidden with 'hidden': ${off.rate.toFixed(1)} steps a second, ${off.missed.toFixed(1)} s missed, sound ${off.sound}`)
+
+// A scene as the splash, with `@web` on its interface: the page has that as HTML, and the game draws the same.
+const scenes = await serve('tests/splash')
+const compare = async (name, viewport) => {
+  const page = await (await browser.newContext({ viewport })).newPage()
+  page.on('pageerror', (e) => errors.push(e.message))
+  let go
+  const wait = new Promise((resolve) => { go = resolve })
+  await page.route('**/game.js', async (route) => { await wait; await route.continue() })
+  await page.goto(scenes.url, { waitUntil: 'commit' })
+  await page.waitForSelector('#glyde-splash')
+  const boxes = await page.evaluate(() => {
+    // From here on time stands still, so that the scene stays at its start.
+    const now = performance.now(), frame = requestAnimationFrame
+    performance.now = () => now
+    window.requestAnimationFrame = (f) => frame(() => f(now))
+    return [...document.querySelectorAll('#glyde-splash > div > div')].map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round) })
+  })
+  const text = await page.evaluate(() => document.getElementById('glyde-splash').innerText)
+  check(boxes.length === 2 && text.includes('A splash') && text.includes('Loading'), `${name}: the page has the interface without any script`)
+  const still = await page.screenshot({ path: `tests/out/splash-${name}-page.png` })
+  go()
+  await page.waitForFunction(() => !document.getElementById('glyde-splash'), null, { timeout: 20000 })
+  const live = await page.screenshot({ path: `tests/out/splash-${name}-live.png` })
+  const far = await page.evaluate(async ([urls, boxes]) => {
+    const [a, b] = await Promise.all(urls.map(async (u) => {
+      const image = await createImageBitmap(await (await fetch('data:image/png;base64,' + u)).blob())
+      const c = new OffscreenCanvas(image.width, image.height).getContext('2d')
+      c.drawImage(image, 0, 0)
+      return c.getImageData(0, 0, image.width, image.height)
+    }))
+    // A pixel counts if nothing like it is within one pixel: edges may be smoothed differently.
+    let far = 0, all = 0
+    for (const [left, top, right, bottom] of boxes) for (let y = top; y < bottom; y++) for (let x = left; x < right; x++) {
+      const i = (y * a.width + x) * 4
+      let best = 999
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const j = ((y + dy) * a.width + x + dx) * 4
+        best = Math.min(best, Math.max(...[0, 1, 2].map((k) => Math.abs(a.data[i + k] - b.data[j + k]))))
+      }
+      all++
+      if (best > 48) far++
+    }
+    return far / all
+  }, [[still, live].map((b) => b.toString('base64')), boxes])
+  check(far < 0.01, `${name}: and the game draws the same, but for ${(far * 100).toFixed(2)}% of it`)
+  await page.close()
+}
+await Promise.all([compare('wide', { width: 1000, height: 560 }), compare('phone', { width: 390, height: 700 })])
+
+// A key that is pressed before the scene is there skips it too.
+const early = await context.newPage()
+early.on('pageerror', (e) => errors.push(e.message))
+await early.goto(scenes.url, { waitUntil: 'commit' })
+await early.waitForFunction(() => document.querySelector('canvas'))
+await early.keyboard.press('Enter')
+const pressed = Date.now()
+await early.waitForFunction(() => window.game?.scene.constructor.name === 'Play', null, { timeout: 20000 })
+check(Date.now() - pressed < 1500, `a key skips the scene (${Date.now() - pressed} ms)`)
+await early.close()
+scenes.close()
+
 check(errors.length === 0, `no errors ${errors.join('\n')}`)
 await browser.close()
 server.close()

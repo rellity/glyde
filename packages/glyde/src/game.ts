@@ -30,7 +30,9 @@ export interface Window {
   /**
    * What is there while the game loads. Leave it out for the animation with the name of the engine.
    * - a color such as `'#101a6b'` goes behind that animation
-   * - a scene class plays instead of it, until its scripts have ended and the first scene is loaded
+   * - a scene class plays instead of it, until its scripts have ended and the first scene is loaded.
+   *   Put `@web`, from glyde/web, on its `ui()` to have that in the page from the start. Without it, browsers show the
+   *   usual animation until the scene is loaded.
    * - `return` alone, or `false`, for no splash
    *
    * A key or a click skips it. The build of a page runs this method by itself, before there is a game,
@@ -139,9 +141,13 @@ export class Game {
     await this.host.open(this.window.title)
     this.renderer.onRestore = () => { this.layoutDirty = this.paintDirty = true; this.wake() }
     const splash = this.window.splash?.()
-    if (typeof splash === 'function' && !this.host.again) await this.introduce(splash)
+    const introduced = typeof splash === 'function' && !this.host.again ? this.introduce(splash) : null
+    // The game loads while the splash plays, not after it.
+    const begun = this.begin()
+    begun.catch(() => {})
+    await introduced
     try {
-      await this.begin()
+      await begun
     } catch (error) {
       // There is something on screen already, so that can say it.
       if (!this.intro || this.window.failed) throw error
@@ -157,12 +163,15 @@ export class Game {
 
   private async introduce(next: SceneClass): Promise<void> {
     const scene = new next()
-    await Promise.all(scene.assets.map((s) => s.load()))
-    if (this.stopped) return
     let end!: () => void
     const seen = new Promise<void>((resolve) => { end = resolve })
-    this.show(scene)
     this.intro = { scene, seen, end }
+    await Promise.all(scene.assets.map((s) => s.load()))
+    // A page shows the usual splash while this one loads, unless it has the interface of this scene.
+    await this.host.splash?.played()
+    if (this.stopped) return
+    this.show(scene)
+    void this.host.splash?.skipped?.then(end)
     this.listening = true
     this.host.listen()
   }
@@ -192,10 +201,10 @@ export class Game {
     if (scene.assets.length) {
       await Promise.all(scene.assets.map((s) => s.load()))
     }
-    const first = !this.scene
     // The game begins when it can be seen.
-    if (first) await this.host.splash?.played()
-    else if (this.scene === this.intro?.scene) await this.intro.seen
+    if (this.intro) await this.intro.seen
+    else if (!this.scene) await this.host.splash?.played()
+    const first = !this.scene
     // Another switch was asked for in the meantime.
     if (turn !== this.turn || this.stopped) return
     try { this.show(scene) } catch (error) {
@@ -232,7 +241,7 @@ export class Game {
     }
     this.layoutDirty = this.paintDirty = true
     this.wake()
-    this.onScene()
+    if (scene !== this.intro?.scene) this.onScene()
   }
 
   /** A mistake in a step or while drawing. The world may be half changed, so the scene cannot go on. */
