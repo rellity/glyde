@@ -1,0 +1,128 @@
+// Runs a game in a browser: WebGPU, Web Audio, and real DOM elements for the UI.
+
+import type { App } from '../game'
+import { setPlatform, type Host, type HostEvents } from '../platform'
+import type { InkInput } from '../ui/focus'
+import type { UINode } from '../ui/node'
+import { BrowserSound, decodeSound } from './audio'
+import { Mirror } from './mirror'
+import { Renderer, WebGPUMissing } from './renderer'
+import { browserMeasurer, premultiply } from './text'
+
+export { launch } from '../game'
+
+class BrowserHost implements Host {
+  readonly canvas = document.createElement('canvas')
+  readonly renderer = new Renderer(this.canvas)
+  readonly sound = new BrowserSound()
+  /** The browser draws carets, focus rings and typed text. */
+  readonly inputs: InkInput = ({ el }, css) => {
+    if (el && el.dataset.ink !== css) el.style.color = el.style.caretColor = el.dataset.ink = css
+  }
+  width = 0
+  height = 0
+  dpr = 1
+  private element = document.createElement('div')
+  private mirror: Mirror
+  private request = 0
+  private off = new AbortController()
+
+  constructor(private app: App, private events: HostEvents) {
+    this.element.style.cssText = app.parent ? 'position:absolute;inset:0' : 'position:fixed;inset:0'
+    this.canvas.style.cssText = 'position:absolute;inset:0;touch-action:none'
+    this.canvas.setAttribute('aria-hidden', 'true')
+    this.mirror = new Mirror(() => this.dpr, () => events.repaint())
+    this.element.append(this.canvas, this.mirror.root)
+  }
+  get pixelWidth(): number { return this.canvas.width }
+  get pixelHeight(): number { return this.canvas.height }
+
+  async open(title: string | undefined): Promise<void> {
+    if (title !== undefined) document.title = title
+    ;(this.app.parent ?? document.body).append(this.element)
+    try {
+      await Promise.all([this.renderer.ready, document.fonts.ready])
+    } catch (error) {
+      if (error instanceof WebGPUMissing) this.element.textContent = error.message + '.'
+      throw error
+    }
+  }
+
+  resize(): void {
+    const width = this.element.clientWidth
+    const height = this.element.clientHeight
+    const max = this.renderer.maxSize
+    this.dpr = window.devicePixelRatio
+    this.canvas.width = Math.max(1, Math.min(max, Math.round(width * this.dpr)))
+    this.canvas.height = Math.max(1, Math.min(max, Math.round(height * this.dpr)))
+    this.canvas.style.width = this.canvas.width / this.dpr + 'px'
+    this.canvas.style.height = this.canvas.height / this.dpr + 'px'
+    this.width = width
+    this.height = height
+  }
+
+  sync(root: UINode): void { this.mirror.sync(root) }
+  requestFrame(): void { this.request = requestAnimationFrame((now) => this.events.frame(now)) }
+
+  listen(): void {
+    const { events } = this
+    const { signal } = this.off
+    const observer = new ResizeObserver(() => events.resized())
+    observer.observe(this.element)
+    signal.addEventListener('abort', () => observer.disconnect())
+    // Zooming can change the pixel ratio without changing the element's size.
+    window.addEventListener('resize', () => { if (devicePixelRatio !== this.dpr) events.resized() }, { signal })
+
+    // Browsers allow sound only after the player has done something.
+    for (const type of ['pointerdown', 'keydown'] as const) window.addEventListener(type, () => this.sound.unlock(), { signal, capture: true })
+
+    const typing = (e: KeyboardEvent) => e.target instanceof HTMLInputElement
+    window.addEventListener('keydown', (e) => { if (!typing(e) && !e.ctrlKey && !e.metaKey && !e.altKey) events.key(e.code, true) }, { signal })
+    window.addEventListener('keyup', (e) => events.key(e.code, false), { signal })
+    // Key-up events are missed while another window has focus.
+    window.addEventListener('blur', () => events.blur(), { signal })
+
+    const send = (e: PointerEvent, kind: 'down' | 'move' | 'up') => {
+      const box = this.canvas.getBoundingClientRect()
+      events.pointer(kind, e.pointerId, e.clientX - box.left, e.clientY - box.top, e.button)
+    }
+    // Only what misses the UI reaches the canvas.
+    this.canvas.addEventListener('pointerdown', (e) => {
+      this.canvas.setPointerCapture(e.pointerId)
+      send(e, 'down')
+    }, { signal })
+    this.canvas.addEventListener('pointermove', (e) => send(e, 'move'), { signal })
+    for (const type of ['pointerup', 'pointercancel'] as const) this.canvas.addEventListener(type, (e) => send(e, 'up'), { signal })
+  }
+
+  close(): void {
+    cancelAnimationFrame(this.request)
+    this.off.abort()
+    this.renderer.dispose()
+    this.sound.dispose()
+    this.mirror.dispose()
+    this.element.remove()
+  }
+}
+
+async function read(url: string): Promise<Response> {
+  const response = await fetch(url)
+  if (!response.ok) throw new Error(`Could not load ${url}: ${response.status}`)
+  return response
+}
+
+setPlatform({
+  host: (app, events) => new BrowserHost(app, events),
+  measurer: browserMeasurer,
+  openLink: (url) => { location.href = url },
+  sound: async (url) => decodeSound(await (await read(url)).arrayBuffer()),
+  async image(url) {
+    const bitmap = await createImageBitmap(await (await read(url)).blob())
+    const { width, height } = bitmap
+    const ctx = new OffscreenCanvas(width, height).getContext('2d')!
+    ctx.drawImage(bitmap, 0, 0)
+    const pixels = ctx.getImageData(0, 0, width, height).data as Uint8ClampedArray<ArrayBuffer>
+    premultiply(pixels)
+    return { width, height, pixels }
+  },
+})

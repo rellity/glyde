@@ -1,0 +1,202 @@
+// What browsers do for the web version: clicking, focus, scrolling and typing.
+// It knows only UI nodes, so it can be tested anywhere.
+
+import { isSolid, nearest, type Focus } from '../ui/focus'
+import { Box, Button, Input, type UINode } from '../ui/node'
+
+interface Found { node: UINode; x: number; y: number }
+
+export class Controls {
+  readonly focus: Focus = { node: null, visible: false, caret: 0 }
+  private root: UINode | null = null
+  private hovered: UINode | null = null
+  private pressed: Button | null = null
+  /** A press that started in the world stays there until it is let go. */
+  private inWorld = false
+  private greeted = new WeakSet<UINode>()
+
+  constructor(private repaint: () => void) {}
+
+  /** Look at the UI again after a layout. */
+  sync(root: UINode): void {
+    this.root = root
+    const all = [...this.walk()].map((f) => f.node)
+    const alive = new Set(all)
+    if (this.focus.node && (!alive.has(this.focus.node) || !usable(this.focus.node))) this.setFocus(null)
+    if (this.hovered && !alive.has(this.hovered)) this.hovered = null
+    if (this.pressed && !alive.has(this.pressed)) this.pressed = null
+    for (const n of all) {
+      if (!(n instanceof Button) || !n.takesFocus || this.greeted.has(n)) continue
+      this.greeted.add(n)
+      this.setFocus(n, true)
+    }
+  }
+
+  /** Every element with its place on screen, in drawing order. Leaves out what is scrolled away. */
+  private *walk(n: UINode | null = this.root, ox = 0, oy = 0): Generator<Found> {
+    if (!n) return
+    const x = ox + n.pos[0], y = oy + n.pos[1]
+    yield { node: n, x, y }
+    const [cx, cy] = n.style.scroll ? [x, y - n.scrollY] : [ox, oy]
+    for (const c of n.items()) yield* this.walk(c, cx, cy)
+  }
+
+  private at(x: number, y: number): UINode | null {
+    let hit: UINode | null = null
+    const visit = (n: UINode, ox: number, oy: number): void => {
+      const left = ox + n.pos[0], top = oy + n.pos[1]
+      const inside = x >= left && y >= top && x < left + n.size[0] && y < top + n.size[1]
+      if (n.style.opacity === 0 || (n.style.scroll && !inside)) return
+      if (inside && isSolid(n)) hit = n
+      const [cx, cy] = n.style.scroll ? [left, top - n.scrollY] : [ox, oy]
+      for (const c of n.items()) visit(c, cx, cy)
+    }
+    if (this.root) visit(this.root, 0, 0)
+    return hit
+  }
+
+  /** Returns true if the UI took it, and the world should not see it. */
+  pointer(kind: 'down' | 'move' | 'up', x: number, y: number, button = 0): boolean {
+    if (this.inWorld) {
+      if (kind === 'up') this.inWorld = false
+      return false
+    }
+    const hit = this.at(x, y)
+    const target = around(hit, (n) => n instanceof Button || n instanceof Input)
+    if (target !== this.hovered) {
+      this.hovered?.setState('hover', false)
+      this.hovered = target
+      if (target && usable(target)) target.setState('hover', true)
+    }
+    if (kind === 'down') {
+      this.inWorld = !hit
+      if (button !== 0) return hit !== null
+      this.setFocus(target && usable(target) ? target : null)
+      if (target instanceof Button && usable(target)) {
+        this.pressed = target
+        target.setState('press', true)
+      }
+    } else if (kind === 'up' && button === 0 && this.pressed) {
+      const b = this.pressed
+      this.pressed = null
+      b.setState('press', false)
+      // Letting go somewhere else takes it back.
+      if (b === target && usable(b)) b.onPress()
+    }
+    return hit !== null
+  }
+
+  wheel(x: number, y: number, pixels: number): void {
+    const area = around(this.at(x, y), (n) => n.style.scroll === true)
+    if (area) this.scroll(area, area.scrollY + pixels)
+  }
+
+  private scroll(area: UINode, to: number): void {
+    const next = Math.max(0, Math.min(to, area.content - area.size[1]))
+    if (next === area.scrollY) return
+    area.scrollY = next
+    this.repaint()
+  }
+
+  /** Returns true if the key was for typing, and the game should not see it. */
+  key(code: string, shift = false): boolean {
+    const { node } = this.focus
+    if (code === 'Tab') { this.step(shift ? -1 : 1); return false }
+    if (node instanceof Input) {
+      const { value } = node.value
+      const { caret } = this.focus
+      const put = (text: string, at: number) => { node.value.value = text; this.setCaret(at) }
+      if (code === 'Backspace' && caret) put(value.slice(0, before(value, caret)) + value.slice(caret), before(value, caret))
+      else if (code === 'Delete') put(value.slice(0, caret) + value.slice(after(value, caret)), caret)
+      else if (code === 'ArrowLeft') this.setCaret(before(value, caret))
+      else if (code === 'ArrowRight') this.setCaret(after(value, caret))
+      else if (code === 'Home') this.setCaret(0)
+      else if (code === 'End') this.setCaret(value.length)
+      else if (code === 'Escape') this.setFocus(null)
+      else if (code === 'ArrowUp' || code === 'ArrowDown') this.arrow(code)
+      return true
+    }
+    if (node instanceof Button && (code === 'Enter' || code === 'NumpadEnter' || code === 'Space')) node.onPress()
+    else if (code.startsWith('Arrow')) this.arrow(code)
+    else if (code === 'PageDown' || code === 'PageUp') {
+      const area = [...this.walk()].find((f) => f.node.style.scroll)?.node
+      if (area) this.scroll(area, area.scrollY + area.size[1] * (code === 'PageDown' ? 0.9 : -0.9))
+    }
+    return false
+  }
+
+  /** A typed character. */
+  type(text: string): void {
+    const { node, caret } = this.focus
+    if (!(node instanceof Input) || text < ' ' || text === '\x7f') return
+    const { value } = node.value
+    node.value.value = value.slice(0, caret) + text + value.slice(caret)
+    this.setCaret(caret + text.length)
+  }
+
+  private setCaret(at: number): void {
+    this.focus.caret = at
+    this.repaint()
+  }
+
+  setFocus(n: UINode | null, visible = false): void {
+    const old = this.focus.node
+    this.focus.visible = visible
+    if (old !== n) {
+      this.focus.node = n
+      old?.setState('focus', false)
+      if (n instanceof Input) this.focus.caret = n.value.peek().length
+      n?.setState('focus', true)
+      if (n) this.reveal(n)
+    }
+    this.repaint()
+  }
+
+  private stops(inside: UINode | null = null): Found[] {
+    return [...this.walk()].filter(({ node }) =>
+      (node instanceof Button || node instanceof Input) && usable(node) && (!inside || around(node, (n) => n === inside)))
+  }
+
+  private step(by: number): void {
+    const all = this.stops()
+    if (!all.length) return
+    const at = all.findIndex((f) => f.node === this.focus.node)
+    this.setFocus(all[at < 0 ? (by > 0 ? 0 : all.length - 1) : (at + by + all.length) % all.length].node, true)
+  }
+
+  private arrow(code: string): void {
+    const area = around(this.focus.node, (n) => n instanceof Box && n.hasArrows)
+    if (!area) return
+    const places = this.stops(area).map(({ node, x, y }) => ({ item: node, x: x + node.size[0] / 2, y: y + node.size[1] / 2 }))
+    const from = places.find((p) => p.item === this.focus.node)!
+    const next = nearest(code, [from.x, from.y], places.filter((p) => p !== from))
+    if (next) this.setFocus(next, true)
+  }
+
+  /** Scroll until it can be seen. */
+  private reveal(n: UINode): void {
+    const area = around(n.parent, (p) => p.style.scroll === true)
+    if (!area) return
+    if (n.pos[1] < area.scrollY) this.scroll(area, n.pos[1])
+    else if (n.pos[1] + n.size[1] > area.scrollY + area.size[1]) this.scroll(area, n.pos[1] + n.size[1] - area.size[1])
+  }
+
+  get overButton(): boolean { return this.hovered instanceof Button && usable(this.hovered) }
+  /** The pointer left the window, or another window took over. */
+  leave(): void {
+    this.hovered?.setState('hover', false)
+    this.hovered = null
+    this.pressed?.setState('press', false)
+    this.pressed = null
+    this.inWorld = false
+  }
+}
+
+const usable = (n: UINode): boolean => !(n instanceof Button && n.isDisabled)
+function around(n: UINode | null, test: (n: UINode) => boolean): UINode | null {
+  for (; n; n = n.parent) if (test(n)) return n
+  return null
+}
+// Whole characters, also those that take two places.
+const before = (s: string, at: number): number => at - (at > 1 && /[\udc00-\udfff]/.test(s[at - 1]) ? 2 : at > 0 ? 1 : 0)
+const after = (s: string, at: number): number => at + (at < s.length ? (/[\ud800-\udbff]/.test(s[at]) ? 2 : 1) : 0)

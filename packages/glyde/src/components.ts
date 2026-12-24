@@ -1,0 +1,68 @@
+import { color, type ColorInput } from './core/color'
+import { Component, System, type Entity, type Part } from './ecs/world'
+import type { Shader } from './gpu/shader'
+import type { Clip, Sheet } from './gpu/sheet'
+
+/** Where something is in the world, or from its parent if it has one. y points down and rotation is in radians. */
+export const Transform = new Component({ x: 0, y: 0, rotation: 0, scale: 1 })
+
+export interface Place { x: number; y: number; rotation: number; scale: number }
+
+/** Put `at`, which counts from `parent`, where it is outside of it. */
+export function compose(at: Place, parent: Readonly<Place>): void {
+  const c = Math.cos(parent.rotation) * parent.scale
+  const s = Math.sin(parent.rotation) * parent.scale
+  const { x, y } = at
+  at.x = parent.x + x * c - y * s
+  at.y = parent.y + x * s + y * c
+  at.rotation += parent.rotation
+  at.scale *= parent.scale
+}
+
+/** Where an entity is in the world, with all its parents taken into account. */
+export function worldPlace(entity: Entity): Place {
+  const { x, y, rotation, scale } = entity.get(Transform)
+  const at = { x, y, rotation, scale }
+  for (let p = entity.parent; p; p = p.parent) if (p.has(Transform)) compose(at, p.get(Transform))
+  return at
+}
+
+/** A rounded rectangle, drawn centred on the Transform. Higher `z` is drawn later. */
+export const Shape = new Component({
+  width: 10, height: 10, radius: 0, fill: 0xffffffff, border: 0, borderWidth: 0, z: 0, shader: null as Shader | null,
+})
+
+/**
+ * A frame of a Sheet. Width and height of 0 mean the size of the frame. The
+ * anchor is the point of the image that sits on the Transform, from 0 to 1.
+ * `flash` covers the image with a color, as strongly as its alpha says.
+ */
+export const Sprite = new Component({
+  sheet: null as Sheet | null, frame: 0, width: 0, height: 0, anchorX: 0.5, anchorY: 0.5, flip: false,
+  tint: 0xffffffff, flash: 0, z: 0,
+})
+
+/** Plays a Clip on the entity's Sprite. Needs `animate` in the scene's systems. */
+export const Animated = new Component({ clip: null as Clip | null, time: 0, speed: 1 })
+
+export const animate = new System([Sprite, Animated], (sprite, state, { dt }) => {
+  const { clip } = state
+  if (!clip) return
+  const at = Math.floor(state.time * clip.fps + 1e-6)
+  sprite.frame = clip.frames[clip.loop ? at % clip.frames.length : Math.min(at, clip.frames.length - 1)]
+  state.time += dt * state.speed
+})
+
+/** Text in the world, centred on the Transform. For short-lived things like damage numbers: it is not in the mirror. */
+export const Label = new Component({ text: '', size: 16, weight: 700, color: 0xffffffff, shadow: 0, opacity: 1, z: 0 })
+
+/** A round physics body. `mass: 0` never moves. Not for entities with a parent. */
+export const Body = new Component({ vx: 0, vy: 0, radius: 5, mass: 1, bounce: 0.3 })
+
+export interface ShapeOptions { border?: ColorInput; borderWidth?: number; z?: number; shader?: Shader }
+
+export const rect = (width: number, height: number, fill: ColorInput, options: ShapeOptions & { radius?: number } = {}): Part =>
+  Shape.with({ width, height, ...options, fill: color(fill), border: options.border === undefined ? 0 : color(options.border) })
+
+export const circle = (radius: number, fill: ColorInput, options: ShapeOptions = {}): Part =>
+  rect(radius * 2, radius * 2, fill, { ...options, radius })

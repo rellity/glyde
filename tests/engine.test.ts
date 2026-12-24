@@ -1,0 +1,294 @@
+import { beforeAll, describe, expect, test } from 'bun:test'
+import { deflateSync } from 'node:zlib'
+import {
+  Audio, button, color, column, flush, input, rect, row, Scene, Shape, signal, simulate, span, stack, synth, text, Transform, tween, World, worldPlace, type UINode,
+} from '../packages/glyde/src'
+import { Quads, STRIDE } from '../packages/glyde/src/gpu/quads'
+import { Controls } from '../packages/glyde/src/native/controls'
+import { readPng } from '../packages/glyde/src/native/png'
+import { Mixer } from '../packages/glyde/src/sound/mixer'
+import { readWav } from '../packages/glyde/src/sound/wav'
+import { build } from '../packages/glyde/src/tool/build'
+import { layout } from '../packages/glyde/src/ui/layout'
+import { setMeasurer } from '../packages/glyde/src/ui/text'
+
+beforeAll(() => setMeasurer({ width: (t) => t.length * 10, baseline: () => 18 }))
+
+describe('parents', () => {
+  test('a child moves, turns and grows with its parent', () => {
+    const w = new World()
+    const ship = w.spawn(Transform.with({ x: 100, y: 50, rotation: Math.PI / 2, scale: 2 }))
+    const gun = ship.spawn(Transform.with({ x: 10 }))
+    const tip = gun.spawn(Transform.with({ x: 5, scale: 3 }))
+    const at = worldPlace(tip)
+    expect(at.x).toBeCloseTo(100)
+    expect(at.y).toBeCloseTo(80)
+    expect(at.rotation).toBeCloseTo(Math.PI / 2)
+    expect(at.scale).toBeCloseTo(6)
+    expect(tip.parent!.parent!.index).toBe(ship.index)
+  })
+  test('destroying a parent takes its children, and a reused row starts without any', () => {
+    const w = new World()
+    const a = w.spawn(Transform), b = a.spawn(Transform), c = b.spawn(Transform), free = a.spawn(Transform)
+    free.attachTo(null)
+    a.destroy()
+    expect([a, b, c, free].map((e) => e.alive)).toEqual([false, false, false, true])
+    expect(w.count).toBe(1)
+    for (let i = 0; i < 5; i++) {
+      const e = w.spawn(Transform)
+      expect(e.parent).toBeNull()
+      expect(e.children).toEqual([])
+    }
+  })
+  test('an entity cannot become its own ancestor', () => {
+    const w = new World()
+    const a = w.spawn(Transform), b = a.spawn(Transform), c = b.spawn(Transform)
+    expect(() => a.attachTo(c)).toThrow()
+    expect(() => a.attachTo(a)).toThrow()
+    expect(a.parent).toBeNull()
+  })
+  test('children are drawn between two steps where their parent is, but never on the way to a new one', () => {
+    class S extends Scene {
+      mover = this.world.spawn(Transform)
+      kid = this.mover.spawn(Transform.with({ x: 5 }), rect(2, 2, '#fff'))
+      far = this.world.spawn(Transform.with({ x: 60 }))
+      step() { this.mover.get(Transform).x += 10 }
+    }
+    const s = new S()
+    const x = (blend: number) => { const q = new Quads(); s.paint(q, blend); return q.floats[0] }
+    simulate(s, 2 / s.stepRate)
+    expect(x(1)).toBeCloseTo(25)
+    expect(x(0.5)).toBeCloseTo(20)
+    s.kid.attachTo(s.far)
+    expect(x(0.5)).toBeCloseTo(65)
+    expect(STRIDE).toBe(21)
+  })
+  test('the overlay stays with the camera', () => {
+    class S extends Scene {}
+    const s = new S()
+    s.overlay.spawn(Transform.with({ x: 3 }), rect(2, 2, '#fff'))
+    s.camera.x = 400; s.camera.y = -70
+    const q = new Quads()
+    s.paint(q, 1)
+    expect([q.floats[0], q.floats[1]]).toEqual([403, -70])
+  })
+  test('tween also fades colors', () => {
+    class S extends Scene { box = this.world.spawn(Transform, rect(1, 1, '#ff000000')) }
+    const s = new S()
+    s.play(tween(s.box.get(Shape), { fill: '#ff0000' }, 1))
+    simulate(s, 0.5)
+    const half = s.box.get(Shape).fill >>> 24
+    expect(half).toBeGreaterThan(110); expect(half).toBeLessThan(145)
+    simulate(s, 0.6)
+    expect(s.box.get(Shape).fill).toBe(color('#ff0000'))
+  })
+})
+
+describe('sound', () => {
+  const full = { volume: 1, rate: 1, pan: 0, loop: false, keep: false }
+  const ones = async (n: number) => { const s = synth(n / 44_100, () => 0.5); await s.load(); return s }
+  test('mixes, pans, loops, and ends', async () => {
+    const s = await ones(10)
+    const m = new Mixer()
+    const v = m.play(s, full)
+    const out = new Float32Array(40)
+    m.mix(out)
+    expect(out[0]).toBeCloseTo(0.5); expect(out[1]).toBeCloseTo(0.5)
+    expect(out[18]).toBeCloseTo(0.5); expect(out[20]).toBe(0)
+    expect(v.done).toBe(true); expect(m.playing).toBe(0)
+    m.play(s, { ...full, pan: -1 }); m.mix(out)
+    expect(out[0]).toBeGreaterThan(0.5); expect(out[1]).toBeCloseTo(0)
+    const loop = m.play(s, { ...full, loop: true }); m.mix(out)
+    expect(out[38]).toBeCloseTo(0.5)
+    loop.stop(0.0001); m.mix(out)
+    expect(loop.done).toBe(true)
+  })
+  test('loud sums are bent, not cut, and never pass 1', async () => {
+    const s = await ones(100)
+    const m = new Mixer()
+    for (let i = 0; i < 8; i++) m.play(s, full)
+    const out = new Float32Array(20); m.mix(out)
+    expect(out[0]).toBeGreaterThan(0.9); expect(out[0]).toBeLessThanOrEqual(1)
+  })
+  test('a scene without a host is silent, and leaving a scene stops all but what is kept', async () => {
+    const s = synth(1, () => 0)
+    expect(new Audio().play(s).done).toBe(true)
+    const m = new Mixer(), a = new Audio(m)
+    expect(() => a.play(s)).toThrow('not loaded')
+    await s.load()
+    a.play(s, { loop: true }); a.play(s, { loop: true, keep: true })
+    a.endScene()
+    for (let i = 0; i < 40; i++) m.mix(new Float32Array(882))
+    expect(m.playing).toBe(1)
+  })
+  test('reads WAV files', () => {
+    const make = (format: number, bits: number, channels: number, body: Uint8Array) => {
+      const b = Buffer.alloc(44 + body.length)
+      b.write('RIFF', 0); b.writeUInt32LE(36 + body.length, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(format, 20)
+      b.writeUInt16LE(channels, 22); b.writeUInt32LE(8000, 24); b.writeUInt16LE(channels * bits / 8, 32); b.writeUInt16LE(bits, 34)
+      b.write('data', 36); b.writeUInt32LE(body.length, 40); b.set(body, 44)
+      return new Uint8Array(b)
+    }
+    const stereo = readWav(make(1, 16, 2, new Uint8Array(new Int16Array([16384, -16384, 0, 32767]).buffer)))
+    expect(stereo.rate).toBe(8000)
+    expect([...stereo.channels[0]]).toEqual([0.5, 0])
+    expect(stereo.channels[1][0]).toBe(-0.5)
+    expect(readWav(make(1, 8, 1, new Uint8Array([128, 192]))).channels[0][1]).toBe(0.5)
+    expect(readWav(make(1, 24, 1, new Uint8Array([0, 0, 0xc0]))).channels[0][0]).toBe(-0.5)
+    expect(readWav(make(3, 32, 1, new Uint8Array(new Float32Array([0.25]).buffer))).channels[0][0]).toBe(0.25)
+    expect(() => readWav(new Uint8Array(50))).toThrow('Not a WAV')
+  })
+})
+
+describe('PNG files', () => {
+  const chunk = (name: string, body: Uint8Array) => {
+    const b = Buffer.alloc(12 + body.length); b.writeUInt32BE(body.length, 0); b.write(name, 4, 'latin1'); b.set(body, 8); return b
+  }
+  const png = (w: number, h: number, depth: number, type: number, raw: Uint8Array, extra: Buffer[] = []) => {
+    const head = Buffer.alloc(13); head.writeUInt32BE(w, 0); head.writeUInt32BE(h, 4); head[8] = depth; head[9] = type
+    return new Uint8Array(Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), ...extra, chunk('IDAT', deflateSync(raw)), chunk('IEND', new Uint8Array())]))
+  }
+  test('undoes every filter', () => {
+    const w = 7, h = 10, line = w * 4
+    const pixels = Uint8Array.from({ length: line * h }, (_, i) => (i % 4 === 3 ? 255 : (i * 73 + (i >> 3) * 31) & 255))
+    const raw = new Uint8Array((line + 1) * h)
+    const at = (y: number, i: number) => (y < 0 || i < 0 ? 0 : pixels[y * line + i])
+    for (let y = 0; y < h; y++) {
+      const f = y % 5
+      raw[y * (line + 1)] = f
+      for (let i = 0; i < line; i++) {
+        const a = at(y, i - 4), b = at(y - 1, i), c = i < 4 ? 0 : at(y - 1, i - 4)
+        const p = a + b - c, d = [Math.abs(p - a), Math.abs(p - b), Math.abs(p - c)]
+        const paeth = d[0] <= d[1] && d[0] <= d[2] ? a : d[1] <= d[2] ? b : c
+        raw[y * (line + 1) + 1 + i] = at(y, i) - [0, a, b, (a + b) >> 1, paeth][f]
+      }
+    }
+    expect([...readPng(png(w, h, 8, 6, raw)).pixels]).toEqual([...pixels])
+  })
+  test('reads palettes with fewer bits, and multiplies by alpha', () => {
+    const got = readPng(png(3, 1, 2, 3, new Uint8Array([0, 0b00011000]), [chunk('PLTE', new Uint8Array([10, 20, 30, 200, 100, 50, 0, 0, 0])), chunk('tRNS', new Uint8Array([255, 51]))]))
+    expect([...got.pixels]).toEqual([10, 20, 30, 255, 40, 20, 10, 51, 0, 0, 0, 255])
+    expect(() => readPng(new Uint8Array(60))).toThrow('Not a PNG')
+  })
+})
+
+describe('mixed text', () => {
+  test('breaks lines across parts, keeps their fonts and colors, and does not leave indentation alone', () => {
+    const t = text(['aa ', span('bbb', { weight: 700, color: '#f00' }), 'b cc\n    dddddd'], { width: 70 })
+    layout(column({}, [t]), 400, 300)
+    expect(t.lines.map((l) => l.text)).toEqual(['aa bbbb', 'cc', '    dddddd'])
+    expect(t.lines[0].runs.map((r) => [r.text, r.x, r.mark!.font.weight, r.mark!.color])).toEqual([['aa', 0, 400, undefined], ['bbb', 30, 700, '#f00'], ['b', 60, 400, undefined]])
+    expect(t.lines[0].width).toBe(70)
+    expect(t.lines[2].runs[0]).toMatchObject({ text: 'dddddd', x: 40 })
+  })
+  test('a text can change between plain and mixed', () => {
+    const on = signal(false)
+    const t = text(() => (on.value ? ['a', span('b', { size: 30 })] : 'ab'))
+    const all = column({}, [t])
+    layout(all, 400, 300); expect(t.lines[0].parts).toBeUndefined()
+    on.value = true; flush(); layout(all, 400, 300); expect(t.lines[0].parts!.map((p) => p.font.size)).toEqual([16, 30])
+    on.value = false; flush(); layout(all, 400, 300); expect(t.lines[0].parts).toBeUndefined()
+  })
+})
+
+describe('native controls', () => {
+  const setup = (ui: UINode) => {
+    const c = new Controls(() => {})
+    const sync = () => { flush(); layout(ui, 400, 300); c.sync(ui) }
+    sync()
+    return { c, sync }
+  }
+  const middle = (n: UINode): [number, number] => {
+    let x = n.size[0] / 2, y = n.size[1] / 2
+    for (let p: UINode | null = n; p; p = p.parent) { x += p.pos[0]; y += p.pos[1]; if (p !== n) y -= p.scrollY }
+    return [x, y]
+  }
+  test('presses a button, unless the pointer is let go elsewhere or it is disabled', () => {
+    let presses = 0
+    const off = signal(false)
+    const b = button({ width: 50, height: 20 }, () => { presses++ }, 'A').disabled(() => off.value)
+    const { c, sync } = setup(stack({ width: 'grow', height: 'grow' }, [b]))
+    const [x, y] = middle(b)
+    expect(c.pointer('down', x, y)).toBe(true)
+    c.pointer('up', x, y)
+    expect(presses).toBe(1)
+    c.pointer('down', x, y); c.pointer('up', 300, 200)
+    expect(presses).toBe(1)
+    off.value = true; sync()
+    c.pointer('down', x, y); c.pointer('up', x, y)
+    expect(presses).toBe(1)
+    expect(c.focus.node).toBeNull()
+  })
+  test('the world gets what the UI does not cover, and keeps a drag that began there', () => {
+    const b = button({ width: 50, height: 20 }, () => {}, 'A')
+    const { c } = setup(stack({ width: 'grow', height: 'grow' }, [b]))
+    expect(c.pointer('down', 300, 200)).toBe(false)
+    expect(c.pointer('move', ...middle(b))).toBe(false)
+    expect(c.pointer('up', ...middle(b))).toBe(false)
+    expect(c.pointer('move', ...middle(b))).toBe(true)
+  })
+  test('Tab and arrows move the focus, and Enter presses', () => {
+    const pressed: string[] = []
+    const make = (n: string) => button({ width: 50, height: 20 }, () => { pressed.push(n) }, n)
+    const [a, b, d] = ['a', 'b', 'd'].map(make)
+    const { c } = setup(column({}, [a, column({}, [b, d]).arrows()]))
+    c.key('Tab'); expect(c.focus.node).toBe(a)
+    c.key('ArrowDown'); expect(c.focus.node).toBe(a)
+    c.key('Tab'); c.key('ArrowDown'); expect(c.focus.node).toBe(d)
+    c.key('Enter'); expect(pressed).toEqual(['d'])
+    c.key('Tab'); expect(c.focus.node).toBe(a)
+    c.key('Tab', true); expect(c.focus.node).toBe(d)
+  })
+  test('typing edits text, and the game does not see those keys', () => {
+    const name = signal('ab')
+    const i = input(name, { width: 100 })
+    const { c } = setup(row({}, [i]))
+    c.pointer('down', ...middle(i))
+    expect(c.key('KeyX')).toBe(true); c.type('x')
+    expect(name.value).toBe('abx')
+    c.key('ArrowLeft'); c.type('😀'); expect(name.value).toBe('ab😀x')
+    c.key('Backspace'); expect(name.value).toBe('abx')
+    c.key('Home'); c.key('Delete'); expect(name.value).toBe('bx')
+    c.type('\r'); expect(name.value).toBe('bx')
+    c.key('Escape'); expect(c.key('KeyX')).toBe(false)
+  })
+  test('scrolls with the wheel and to what has focus', () => {
+    const all = Array.from({ length: 10 }, (_, i) => button({ height: 30, width: 80 }, () => {}, String(i)))
+    const list = column({ height: 60, width: 100, scroll: true }, all)
+    const { c } = setup(column({}, [list]))
+    c.wheel(20, 20, 50); expect(list.scrollY).toBe(50)
+    c.wheel(20, 20, 9999); expect(list.scrollY).toBe(240)
+    c.setFocus(all[0]); expect(list.scrollY).toBe(0)
+    c.setFocus(all[5]); expect(list.scrollY).toBe(120)
+  })
+  test('a new button can ask for the focus, once', () => {
+    const show = signal(true)
+    const b = button({ width: 50, height: 20 }, () => {}, 'A').autoFocus()
+    const { c, sync } = setup(column({}, [b, text(() => String(show.value))]))
+    expect(c.focus.node).toBe(b)
+    c.setFocus(null); show.value = false; sync()
+    expect(c.focus.node).toBeNull()
+  })
+})
+
+describe('the build', () => {
+  test('leaves the other platform out', async () => {
+    const [web, native] = await Promise.all((['web', 'native'] as const).map(async (target) => {
+      const { files } = await build({ root: 'battle', target })
+      return files.get('game.js')!.text()
+    }))
+    for (const word of ['d3d11', 'user32', 'bun:ffi', 'SV_Position', 'waveOut']) { expect(web).not.toContain(word); expect(native).toContain(word) }
+    for (const word of ['requestAdapter', 'createElement', 'AudioContext', 'textureLoad']) { expect(native).not.toContain(word); expect(web).toContain(word) }
+  })
+  test('fails if a game brings in the other platform', async () => {
+    const { mkdtemp, mkdir, rm, writeFile } = await import('node:fs/promises')
+    await mkdir('tests/out', { recursive: true })
+    const root = await mkdtemp('tests/out/stray-')
+    try {
+      await mkdir(`${root}/src`)
+      await writeFile(`${root}/src/main.ts`, `import { launch } from '../../../../packages/glyde/src/web'\nexport default launch\n`)
+      expect(build({ root, target: 'native' })).rejects.toThrow('the other platform')
+      await Bun.sleep(300)
+    } finally { await rm(root, { recursive: true }) }
+  })
+})

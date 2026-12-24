@@ -1,0 +1,8 @@
+{
+  "name": "battle",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "glyde": "workspace:*"
+  }
+}

@@ -1,0 +1,87 @@
+# Design
+
+Replaces the React-like version, which stays in its own folder. What carried over is what the alignment spike proved.
+
+## Kept from the first version
+- Browser-shaped text in an atlas, and a transparent DOM mirror in the same place. `color: transparent`, never `opacity: 0`.
+- Lines are `nowrap` spans joined by a normal space. Word offsets come from prefix widths. Right-to-left lines are one run.
+- `writeTexture` for uploads.
+
+## Dropped
+- JSX, hooks, re-running components, the slot table and the compiler. UI functions run once and signals update single
+  properties, so there is nothing left for a compiler to do.
+- Vite. Bun bundles for both platforms, makes the .exe, and serves the game in development.
+
+## Two platforms
+`platform.ts` is the seam: a host gives a window or page, input, a renderer, text ink, images and sound. A build starts
+from a small generated file that imports one platform and the game. Tree shaking does the rest, and the tool then reads
+the list of files in the bundle and fails if one belongs to the other platform.
+
+Native means Direct3D 11, not 12 or Vulkan. For quads they draw the same picture, and 11 needs a tenth of the code.
+Everything is called through Bun's FFI. The DLLs are part of Windows, so nothing is shipped besides the .exe.
+Games write shaders in TypeScript. During the build `tool/shader.ts` compiles them to WGSL, and for Windows naga translates that to HLSL,
+which Windows compiles at the start. The compiler reads the syntax tree, so `+`, `if` and `for` mean what they always do. The usual
+alternative is to record calls such as `x.mul(2).add(1)`, which needs no compiler, but an `if` in it would silently do the wrong thing.
+Only numbers, booleans and colors exist, and types follow from the values. The function also stays in the game as it is, so
+`tests/shader.mjs` can compare the pixels of the GPU with what the same function gives in TypeScript.
+
+Text is drawn by GDI at four times its size and shrunk. That gives smooth letters without hinting, with widths that
+grow evenly with the size, so the layout is the same at every pixel density.
+
+A browser does hit testing, focus and typing for the web version. `native/controls.ts` does them for Windows. It knows
+only UI nodes, so it is tested without a window.
+
+A callback from Windows must return before the program can exit, so closing sets a flag that the main loop reads.
+
+## ECS for the world, not for the UI
+UI is a small tree of unlike things with a lot of structure, which is what an ECS is worst at.
+Queries are kept up to date as entities change. Removing inside a system waits until the system ends.
+
+Systems are written for one entity. The cursor costs about 1.1 ms per step for 50,000 entities with two components,
+against 0.16 ms for a loop over the arrays (Node 22, this container). Physics uses the arrays.
+
+Every component reserves its columns for the whole `capacity` (65,536 by default), so arrays never move.
+
+## Time
+Fixed steps, 120 per second by default, and drawing blends the last two. At most 12 steps per frame: a slow device runs
+in slow motion instead of falling behind. Nothing is drawn while nothing changes.
+
+## Drawing
+One instanced quad with a distance function draws every shape, border, shadow and word. Custom shaders split the batch.
+A lost GPU is started again and everything is uploaded from the scene.
+
+Images are textures of their own, so a change of image also splits the batch. Pixel art is blended only across the seam
+between two texels, one screen pixel wide, which keeps it even at any zoom and rotation.
+Sorting by `z` and writing 10,000 sprites takes about 3.5 ms per frame on the CPU (Bun, this container).
+
+## Scripts
+A battle is a sequence, and sequences are awkward as systems: each one becomes a state machine with timers. A script is
+a generator that the scene advances once per step. Promises would do the same, but they run in real time: they would not
+pause, speed up, or run in `simulate`.
+
+## What the battle showed
+`battle` was written to see where the API strains.
+- Rules, show and UI separate well: `rules.ts` knows no time or drawing, scripts play its results, the UI reads signals.
+  300 games run in a fraction of a second, and whole games with animation run in tests without a browser.
+- ECS suits particles. For the six fighters it adds little, so `Actor` is a class that holds an entity.
+- Missing before, now in the engine: scripts, world text, `swap`, arrow keys, `Scene.assets`, padding on text.
+- Parents, `overlay` and color tweens came next: a cut-in was six entities placed and removed by hand, and is now one
+  stage with children. Tweens still cannot take signals.
+- The world is not in the mirror. The battle announces what happens through a `status` text instead.
+
+## The mirror does the interaction
+On the web only. Buttons, inputs and scroll areas are real elements, so hit testing, focus, keyboard and scrolling are the browser's.
+Whatever misses them reaches the scene. Inputs also show their own text, because caret, selection and IME belong with it.
+
+Scrolling moves the DOM before the canvas is redrawn. Only highlights and input text can be seen to lead, by about a
+frame. The first version avoided this by moving the canvas with the page, which cannot work with a world behind the UI.
+
+## Not here yet
+- Gamepads
+- Native: screen readers (UI Automation), selecting text, clipboard, IME windows, color emoji, other systems than Windows
+- Packing many images into one texture
+- Physics shapes other than circles, joints and friction
+- Clipping to rounded corners, animated layout, sliders and other widgets
+- Keeping state on hot reload: an edit reloads the page
+- A fallback without WebGPU: a message is shown
+- Exit transitions: `when` and `each` remove things at once

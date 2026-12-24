@@ -1,0 +1,245 @@
+import { color } from './core/color'
+import { effect, flush, pollLive, scope } from './core/signal'
+import { Quads } from './gpu/quads'
+import { Shader } from './gpu/shader'
+import { Input } from './input'
+import { platform, type Host } from './platform'
+import type { Scene } from './scene'
+import { Audio } from './sound/sound'
+import { layout } from './ui/layout'
+import { animating, Box, type UINode } from './ui/node'
+import { paintUI } from './ui/paint'
+
+export type SceneClass = new () => Scene
+
+/** The entry point. `src/main.ts` exports a class that implements this as its default. */
+export interface App {
+  /** The first scene. */
+  scene: SceneClass
+  title?: string
+  /** Size of the window in native builds. */
+  width?: number
+  height?: number
+  /** Element to fill, in browsers. Defaults to the whole page. */
+  parent?: HTMLElement
+  /** Called once, when the first scene is on screen. */
+  ready?(game: Game): void
+  /** Called when it cannot start, for example in a browser without WebGPU. Show something else. */
+  failed?(error: unknown): void
+  /** For search engines. */
+  description?: string
+}
+
+/** Start an app. Import this from glyde/web or glyde/native. */
+export async function launch(Main: new () => App): Promise<Game> {
+  if (typeof Main !== 'function') throw new Error('The entry file must have a class that implements App as its default export')
+  const app = new Main()
+  if (typeof app.scene !== 'function') throw new Error(`${Main.name || 'The app'} needs a \`scene\``)
+  const game = new Game(app)
+  try {
+    await game.start()
+  } catch (error) {
+    if (app.failed) {
+      game.stop()
+      app.failed(error)
+    }
+    throw error
+  }
+  app.ready?.(game)
+  return game
+}
+
+/** Steps per frame at most. A slow device then runs in slow motion instead of falling further behind. */
+const MAX_STEPS = 12
+
+/** Owns the screen, the loop and the current scene. */
+export class Game {
+  scene!: Scene
+  readonly input = new Input()
+  readonly audio: Audio
+  readonly host: Host
+  /** Frames drawn. Stays still while nothing changes. */
+  frames = 0
+  private world = new Quads()
+  private ui = new Quads()
+  private root: UINode = new Box(null, null)
+  private disposeUI = () => {}
+  private layoutDirty = true
+  private paintDirty = true
+  private usesShader = false
+  private last = 0
+  private behind = 0
+  private started = 0
+  private requested = false
+  private stopped = false
+  private turn = 0
+
+  constructor(readonly app: App) {
+    this.host = platform().host(app, {
+      frame: (now) => {
+        this.requested = false
+        if (!this.stopped) this.frame(now)
+      },
+      key: (code, down) => {
+        if (down) this.input.press(code)
+        else this.input.release(code)
+        this.wake()
+      },
+      blur: () => this.input.clear(),
+      pointer: (kind, id, screenX, screenY, button) => {
+        const { scene } = this
+        const p = { id, ...scene.camera.toWorld(screenX, screenY), screenX, screenY, button }
+        if (kind === 'down') scene.pointerDown(p)
+        else if (kind === 'move') scene.pointerMove(p)
+        else scene.pointerUp(p)
+        this.wake()
+      },
+      resized: () => { this.resize(); this.wake() },
+      repaint: () => { this.paintDirty = true; this.wake() },
+    })
+    this.audio = new Audio(this.host.sound)
+  }
+  get renderer() { return this.host.renderer }
+
+  async start(): Promise<this> {
+    await this.host.open(this.app.title)
+    this.renderer.onRestore = () => { this.layoutDirty = this.paintDirty = true; this.wake() }
+    await this.go(this.app.scene)
+    this.host.listen()
+    return this
+  }
+
+  /** Switch to another scene. The current one keeps running until the new one's assets are loaded. */
+  async go(next: SceneClass): Promise<void> {
+    const scene = new next()
+    const turn = ++this.turn
+    if (scene.assets.length) {
+      await Promise.all(scene.assets.map((s) => s.load()))
+      // Another switch was asked for in the meantime.
+      if (turn !== this.turn || this.stopped) return
+    }
+    this.leave()
+    this.scene = scene
+    scene.game = this
+    scene.input = this.input
+    scene.audio = this.audio
+    this.input.clear()
+    this.resize()
+    this.behind = 0
+    this.last = 0
+    scene.enter()
+    const ui = scope(() => {
+      effect(() => { scene.paused.value; this.wake() })
+      return new Box({ direction: 'stack' }, scene.ui())
+    })
+    this.disposeUI = ui.dispose
+    this.root = ui.value
+    this.root.onChange = (moved) => {
+      this.paintDirty = true
+      if (moved) this.layoutDirty = true
+      this.wake()
+    }
+    this.layoutDirty = this.paintDirty = true
+    this.wake()
+  }
+
+  stop(): void {
+    this.leave()
+    this.stopped = true
+    this.host.close()
+  }
+
+  /** Draw again soon. Needed only after changing the world while nothing is moving. */
+  wake(): void {
+    if (this.requested || this.stopped) return
+    this.requested = true
+    this.host.requestFrame()
+  }
+
+  private leave(): void {
+    if (!this.scene) return
+    this.scene.exit()
+    this.scene.stopScripts()
+    this.audio.endScene()
+    this.scene.game = null
+    this.disposeUI()
+    this.root.onChange = null
+    animating.clear()
+  }
+
+  private frame(now: number): void {
+    const { scene, renderer } = this
+    const { dpr, pixelWidth, pixelHeight } = this.host
+    this.started ||= now
+    // After a pause the clock starts over, instead of catching up.
+    const dt = this.last ? Math.min((now - this.last) / 1000, 0.25) : 0
+    this.last = now
+
+    const step = 1 / scene.stepRate
+    if (scene.animated) {
+      this.behind += dt * scene.speed
+      let n = 0
+      while (this.behind >= step && this.scene === scene && !scene.paused.peek()) {
+        scene.tick()
+        this.behind -= step
+        if (++n >= MAX_STEPS) { this.behind %= step; break }
+      }
+      if (this.scene === scene) scene.frame(dt)
+    }
+    // A step may have switched scenes.
+    if (this.scene !== scene) return this.wake()
+
+    pollLive()
+    for (const n of [...animating]) if (!n.animate(dt)) animating.delete(n)
+    flush()
+    if (this.layoutDirty) {
+      layout(this.root, scene.camera.width, scene.camera.height)
+      this.host.sync(this.root)
+      this.layoutDirty = false
+      this.paintDirty = true
+    }
+    if (this.paintDirty) {
+      this.paintUI()
+      this.paintDirty = false
+    }
+    const blend = scene.animated ? this.behind / step : 1
+    this.world.clear()
+    if (!scene.paint(this.world, blend, renderer.atlas, dpr)) {
+      // The atlas is full of old words: start it over. The UI needs its words again too.
+      renderer.atlas.reset()
+      this.paintUI()
+      this.world.clear()
+      scene.paint(this.world, blend, renderer.atlas, dpr)
+    }
+    const { camera } = scene
+    const zoom = camera.zoom * dpr
+    const view = { scale: zoom, x: pixelWidth / 2 - camera.x * zoom, y: pixelHeight / 2 - camera.y * zoom }
+    renderer.draw([{ quads: this.world, view }, { quads: this.ui, view: { scale: 1, x: 0, y: 0 } }], color(scene.background), (now - this.started) / 1000)
+    this.frames++
+    if (scene.animated || animating.size || this.usesShader) this.wake()
+    else this.last = 0
+  }
+
+  private paintUI(): void {
+    const { atlas } = this.renderer
+    const { dpr, inputs } = this.host
+    for (;;) {
+      this.ui.clear()
+      if (paintUI(this.root, this.ui, atlas, dpr, inputs)) break
+      // First drop words that are no longer used, then ask for more room.
+      const fresh = new Quads()
+      atlas.reset()
+      if (paintUI(this.root, fresh, atlas, dpr, inputs)) { this.ui = fresh; break }
+      if (atlas.size * 2 > this.renderer.maxSize) throw new Error('The text on screen does not fit in GPU memory')
+      atlas.reset(atlas.size * 2)
+    }
+    this.usesShader = this.ui.batches.some((b) => b.shader instanceof Shader)
+  }
+
+  private resize(): void {
+    this.host.resize()
+    this.scene.camera.width = this.host.width
+    this.scene.camera.height = this.host.height
+    this.layoutDirty = true
+  }
+}

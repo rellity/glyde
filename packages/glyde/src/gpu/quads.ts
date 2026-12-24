@@ -1,0 +1,55 @@
+import type { Color } from '../core/color'
+import type { Shader } from './shader'
+import type { Sheet } from './sheet'
+
+/** Values per quad. The layout matches the vertex buffer in renderer.ts. */
+export const STRIDE = 21
+export const KIND = { shape: 0, mask: 1, shadow: 2, image: 3, sprite: 4 } as const
+
+export type Rect = readonly [left: number, top: number, right: number, bottom: number]
+export const NO_CLIP: Rect = [-1e9, -1e9, 1e9, 1e9]
+const NO_UV: Rect = [0, 0, 0, 0]
+
+export interface Batch { shader: Shader | null; sheet: Sheet | null; start: number; count: number }
+
+/** A list of quads to draw, in order. Consecutive quads with the same shader and image share a draw call. */
+export class Quads {
+  count = 0
+  batches: Batch[] = []
+  floats = new Float32Array(STRIDE * 256)
+  private words = new Uint32Array(this.floats.buffer)
+
+  clear(): void {
+    this.count = 0
+    this.batches.length = 0
+  }
+
+  add(
+    kind: number, x: number, y: number, halfWidth: number, halfHeight: number, fill: Color, clip: Rect = NO_CLIP,
+    radius = 0, border: Color = 0, borderWidth = 0, rotation = 0, blur = 0, fillTo: Color = fill, angle = 0,
+    uv: Rect = NO_UV, shader: Shader | null = null, sheet: Sheet | null = null,
+  ): void {
+    const at = this.count * STRIDE
+    if (at + STRIDE > this.floats.length) {
+      const bigger = new Float32Array(this.floats.length * 2)
+      bigger.set(this.floats)
+      this.floats = bigger
+      this.words = new Uint32Array(bigger.buffer)
+    }
+    const f = this.floats
+    const w = this.words
+    f[at] = x; f[at + 1] = y; f[at + 2] = halfWidth; f[at + 3] = halfHeight
+    f[at + 4] = radius; f[at + 5] = borderWidth; f[at + 6] = rotation; f[at + 7] = blur
+    f[at + 8] = uv[0]; f[at + 9] = uv[1]; f[at + 10] = uv[2]; f[at + 11] = uv[3]
+    f[at + 12] = clip[0]; f[at + 13] = clip[1]; f[at + 14] = clip[2]; f[at + 15] = clip[3]
+    w[at + 16] = fill; w[at + 17] = fillTo; w[at + 18] = border
+    f[at + 19] = angle; f[at + 20] = kind
+    const last = this.batches[this.batches.length - 1]
+    // Quads without an image can join any batch that has one.
+    if (last && last.shader === shader && (sheet === null || last.sheet === null || last.sheet === sheet)) {
+      last.sheet ??= sheet
+      last.count++
+    } else this.batches.push({ shader, sheet, start: this.count, count: 1 })
+    this.count++
+  }
+}

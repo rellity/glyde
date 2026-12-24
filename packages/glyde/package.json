@@ -1,0 +1,24 @@
+{
+  "name": "glyde",
+  "version": "0.0.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./web": "./src/web/index.ts",
+    "./native": "./src/native/index.ts",
+    "./files": {
+      "types": "./files.d.ts"
+    }
+  },
+  "bin": {
+    "glyde": "./src/tool/cli.ts"
+  },
+  "sideEffects": [
+    "./src/web/index.ts",
+    "./src/native/index.ts"
+  ],
+  "dependencies": {
+    "@babel/parser": "^8.1.9",
+    "naga-wasm": "31.1.0"
+  }
+}

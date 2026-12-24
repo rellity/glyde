@@ -1,0 +1,23 @@
+# glyde
+
+A 2D game engine for the web (WebGPU) and Windows (Direct3D 11). Read `README.md` for the API and `docs/DESIGN.md` for the reasons.
+
+- `packages/glyde/src`: the engine. `web/` and `native/` are the two platforms behind `platform.ts`; `tool/` is the `glyde` command, with the shader compiler.
+  `demo`: sandbox and reader. `battle`: turn-based battle; its art is drawn by `battle/tools/art.mjs`, its sounds by `sounds.ts`.
+  `site`: the documentation, a glyde game that runs other scenes. `.github/workflows/site.yml` checks everything and deploys it.
+- A new export has to be listed on the reference page in `site/src/pages.ts`. Samples there are type-checked by `tests/site.test.ts`.
+- Checks: `bun test tests`, `bun run typecheck`, `node tests/browser.mjs [dpr ...]`. `node tests/battle.mjs [menu|wide|phone ...]`, `node tests/web.mjs`, `node tests/shader.mjs`, `node tests/site.mjs [wide|phone]`.
+  DPRs and parts can run in separate processes.
+  Look at the screenshots in `tests/out`. Native builds have no automatic check beyond `tests/engine.test.ts`: run the .exe.
+
+## Rules
+- Games are written in TypeScript only, shaders too. `core/math.ts` and the color functions have twins in `tool/shader.ts`: change both.
+- No runtime dependencies. Build and test tools are fine. Native code calls only DLLs that come with Windows.
+- Shared code imports nothing from `web/` or `native/`, and those nothing from each other.
+- Many things: ECS. A sequence: a script. One thing with a lifetime: a class. A screen: functions. Write systems for one entity.
+- Mirror text stays within 1px of the drawn text. Never hide it with `opacity: 0`.
+- `core`, `ecs`, `physics.ts`, `scene.ts` and `ui/layout.ts` must run without a browser.
+- TypeScript is strict. Comments explain why, not what.
+
+## Git
+- Commit only when asked, as the user in git config. Never as Claude, and no session link or co-author line.

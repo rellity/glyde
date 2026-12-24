@@ -1,0 +1,30 @@
+{
+  "name": "glyde-engine",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "demo",
+    "battle",
+    "site"
+  ],
+  "scripts": {
+    "dev": "glyde web demo",
+    "battle": "glyde web battle",
+    "build:web": "glyde build web battle",
+    "build:native": "glyde build native battle",
+    "test": "bun test tests",
+    "typecheck": "tsc --noEmit",
+    "test:browser": "node tests/browser.mjs",
+    "art": "node battle/tools/art.mjs",
+    "site": "glyde web site",
+    "build:site": "glyde build web site"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0",
+    "@webgpu/types": "*",
+    "playwright-core": "^1.66.1",
+    "typescript": "^7.1.2",
+    "glyde": "workspace:*"
+  }
+}

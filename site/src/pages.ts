@@ -1,0 +1,386 @@
+import type { SceneClass } from 'glyde'
+import { Balls } from './demos/balls'
+import { Boxes } from './demos/boxes'
+import { Buttons } from './demos/buttons'
+import { Counter } from './demos/counter'
+import { Fountain } from './demos/fountain'
+import { Hello } from './demos/hello'
+import { Hero } from './demos/hero'
+import { Move } from './demos/move'
+import { Piano } from './demos/piano'
+import { Planets } from './demos/planets'
+import { Story } from './demos/story'
+import { Swarm } from './demos/swarm'
+import { Water } from './demos/water'
+import balls from './demos/balls.ts?source'
+import boxes from './demos/boxes.ts?source'
+import buttons from './demos/buttons.ts?source'
+import counter from './demos/counter.ts?source'
+import fountain from './demos/fountain.ts?source'
+import hello from './demos/hello.ts?source'
+import hero from './demos/hero.ts?source'
+import move from './demos/move.ts?source'
+import piano from './demos/piano.ts?source'
+import planets from './demos/planets.ts?source'
+import story from './demos/story.ts?source'
+import swarm from './demos/swarm.ts?source'
+import water from './demos/water.ts?source'
+
+export type Block = string | { links: [title: string, href: string, about: string][] } | { h: string } | { code: string } | { list: [name: string, about: string][]; /** The names are words, not code. */ plain?: boolean }
+interface Entry {
+  id: string
+  group: string
+  title: string
+  /** Shown on the page instead of the title. */
+  headline?: string
+  lead: string
+  body: Block[]
+  demo: SceneClass
+  /** What to do with the demo. */
+  hint: string
+  /** About the code of the demo. */
+  note: string
+  source: string[]
+}
+export interface Page extends Entry { words: string }
+
+const entries: Entry[] = [
+  {
+    id: 'introduction', group: 'Start', title: 'Introduction', headline: 'A small engine for 2D games',
+    lead: 'glyde draws with WebGPU in browsers, and with Direct3D 11 in a window of its own on Windows. You write the game once.',
+    body: [
+      'This documentation is a glyde game. The text you are reading is drawn by the GPU, and the blue part of the screen is a second scene that runs beside it. You can still select these words, press Ctrl+F, use a screen reader, and open links in a new tab.',
+      { links: [
+        ['A turn-based battle', './battle/', 'Sprites, scripts, summons and sound.'],
+        ['A sandbox', './sandbox/', 'Physics, and a page of text.'],
+        ['Source code', 'https://github.com/rellity/glyde', 'On GitHub.'],
+      ] },
+      { h: 'Four ways to say things' },
+      'A game holds different kinds of things, and each has a form that suits it.',
+      { list: [
+        ['Many similar things', 'An *entity component system*. Data goes in a `Component`, rules in a `System` written for one entity.'],
+        ['One thing with a lifetime', 'A *class*: your app, each scene, the player.'],
+        ['What a screen looks like', '*Functions* such as `column`, `text` and `button`, which stay up to date through signals.'],
+        ['Things that happen in order', 'A *script*: a generator that waits with `yield`.'],
+      ], plain: true },
+      { h: 'What it does not do' },
+      'There is no 3D, no editor, and no support for gamepads yet. Native builds are for Windows only, and have been tested less than the web version. The page about web and native lists the differences.',
+    ],
+    demo: Swarm, hint: 'Move the pointer over it.', note: 'Seven hundred entities and one system.', source: [swarm],
+  },
+  {
+    id: 'getting-started', group: 'Start', title: 'Getting started',
+    lead: 'You need Bun 1.4 or newer. glyde is not on npm yet, so for now a game lives in a copy of the repository.',
+    body: [
+      { code: '# get it\ngit clone https://github.com/rellity/glyde\ncd glyde\nbun install\n\n# play the examples\nbun run dev\nbun run battle' },
+      { h: 'Your own game' },
+      'Make a folder with a `package.json` and a `src/main.ts`, and add the folder to `workspaces` in the `package.json` of the repository. Then run `bun install` again.',
+      { code: '# mygame/package.json\n{\n  "name": "mygame",\n  "private": true,\n  "type": "module",\n  "dependencies": { "glyde": "workspace:*" }\n}' },
+      'The entry point is a class that implements `App`. There is no HTML page to write and nothing to configure.',
+      { code: "import { rect, Scene, Transform, type App } from 'glyde'\n\nclass Level extends Scene {\n  enter() {\n    this.world.spawn(Transform, rect(80, 80, '#ffd60a'))\n  }\n}\n\nexport default class Main implements App {\n  title = 'My game'\n  scene = Level\n}" },
+      { code: '# play it in a browser, and reload it when a file changes\nbunx glyde web mygame' },
+    ],
+    demo: Hello, hint: 'A first scene.', note: 'One square, one label, and a system that turns everything with a `Transform`.', source: [hello],
+  },
+  {
+    id: 'scenes', group: 'World', title: 'Scenes and input',
+    lead: 'A scene is one screen of the game, such as a menu or a level. Extend `Scene` and override what you need.',
+    body: [
+      { code: "class Level extends Scene {\n  background = '#101a6b' as const\n  systems = [new Physics()]      // run in order, each step\n\n  enter() {}                     // the scene appears\n  step(dt: number) {}            // after the systems\n  frame(dt: number) {}           // every drawn frame, for looks\n  ui() { return text('Score') }  // built once\n  pointerDown(p: Pointer) {}     // in world coordinates\n  exit() {}\n}" },
+      { h: 'Time' },
+      'The world moves in steps of the same length, 120 per second. Drawing blends the last two, so movement is smooth on any screen, and the same start always gives the same result. Change `stepRate` for more or fewer steps, and `speed` for slow motion. `paused` is a signal.',
+      'A scene without systems, scripts or a `step` is only drawn when something changes.',
+      { h: 'Going to another scene' },
+      { code: 'class Menu extends Scene {\n  // Loads the assets of the new scene first, then switches.\n  start() { this.game?.go(Level) }\n}\nclass Level extends Scene {}' },
+      { h: 'Keys and pointers' },
+      { list: [
+        ["input.down('KeyW')", 'Is the key held? Keys are named by their place, so `KeyW` is the same key on every keyboard.'],
+        ["input.pressed('Space')", 'Did it go down since the last step?'],
+        ["input.axis('ArrowLeft', 'ArrowRight')", 'Minus one, zero or one.'],
+        ['pointerDown, pointerMove, pointerUp', 'Mouse, touch and pen, in world coordinates. `p.screenX` and `p.screenY` are on the screen. Presses on the UI do not get here.'],
+      ] },
+      { h: 'Camera' },
+      'The point 0, 0 is in the middle of the screen, and y points down. Move it with `camera.x`, `camera.y` and `camera.zoom`. `camera.fit(400, 300)` zooms so that at least that much can be seen.',
+      { h: 'Testing without a screen' },
+      { code: "class Level extends Scene {\n  enter() { this.world.spawn(Transform) }\n}\n\nconst level = new Level()\nsimulate(level, 5)   // five seconds, as fast as possible\nif (level.world.count !== 1) throw new Error('Empty')" },
+    ],
+    demo: Move, hint: 'Click somewhere, or use the arrow keys.', note: 'The target ring and the player are both entities. `step` decides where to go.', source: [move],
+  },
+  {
+    id: 'entities', group: 'World', title: 'Entities and systems',
+    lead: 'An entity is a thing in the world. Components are its data, and systems move many of them at once.',
+    body: [
+      { code: "const Fuel = new Component({ amount: 100 })\n\nconst burn = new System([Fuel], (fuel, { dt, entity }) => {\n  fuel.amount -= 10 * dt\n  if (fuel.amount <= 0) entity.destroy()\n})\n\nclass Space extends Scene {\n  systems = [burn]\n  enter() {\n    const { world } = this\n    world.spawn(Transform, circle(12, '#fff'), Fuel)\n    world.spawn(\n      Transform.with({ x: 40 }),\n      circle(20, '#ffd60a'),\n      Fuel.with({ amount: 500 }),\n    )\n  }\n}" },
+      'Inside a system you write the rule for one entity. The arguments are views that move from entity to entity, so use them right there. Keep `entity` if you need one for later.',
+      { h: 'One entity' },
+      { code: "const ship = world.spawn(Transform)\nship.get(Transform).x = 50   // writes straight into the world\nship.add(rect(20, 10, '#fff'))\nship.has(Shape)\nship.remove(Shape)\nship.destroy()\nship.alive                              // false" },
+      { h: 'What the engine draws' },
+      { list: [
+        ['Transform', 'Place, `rotation` in radians, and `scale`.'],
+        ['Shape', 'A rounded rectangle. `rect()` and `circle()` make one from friendlier values.'],
+        ['Sprite, Animated', 'An image, and a clip that plays on it.'],
+        ['Label', 'Words in the world, such as damage numbers.'],
+      ] },
+      '`z` orders all of them together. A higher `z` is drawn later.',
+      { h: 'When a system is not enough' },
+      'Anything with `run(world, dt)` can be a system. `world.query()` lists the rows that have some components, and `world.store()` gives the arrays behind a component, which is faster for very large numbers. `world.random()` starts from a seed, so that a simulation can be repeated.',
+      { code: 'class Count implements Runner {\n  run(world: World) {\n    // With the first, and without the second.\n    const { entities, count } = world.query([Transform], [Body])\n    const { x } = world.store(Transform)\n    for (let i = 0; i < count; i++) x[entities[i]] += 1\n  }\n}' },
+    ],
+    demo: Fountain, hint: 'About seven hundred drops at a time.', note: 'Every step makes three drops, and each destroys itself when its time is up.', source: [fountain],
+  },
+  {
+    id: 'parents', group: 'World', title: 'Parents and children',
+    lead: 'A child counts its position from its parent. It moves, turns, grows and disappears with it.',
+    body: [
+      { code: "const tank = world.spawn(Transform, rect(60, 40, '#fff'))\nconst turret = tank.spawn(\n  Transform.with({ y: -10 }),\n  rect(50, 8, '#ffd60a', { z: 1 }),\n)\n\nturret.get(Transform).rotation = 0.5   // turns on the tank\nworldPlace(turret)                     // where it really is\nturret.attachTo(null)                  // or to another entity\ntank.children\ntank.destroy()                         // and all of its children" },
+      'Only place, rotation and scale are passed on. Colors and `z` are not, and a `Label` ignores the size and angle of its parent. `Body` is for entities without a parent.',
+      { h: 'Things that cover the screen' },
+      '`scene.overlay` is an entity that stays in the middle of the screen wherever the camera goes. Curtains, flashes and cut-ins belong there.',
+      { code: "function* blink(scene: Scene): Script {\n  const white = rect(4000, 4000, '#ffffff', { z: 999 })\n  const flash = scene.overlay.spawn(Transform, white)\n  yield* tween(flash.get(Shape), { fill: '#ffffff00' }, 0.3)\n  flash.destroy()\n}" },
+    ],
+    demo: Planets, hint: 'The moon is a child of a child.', note: 'Nothing here computes an orbit. Each parent turns, and carries its children.', source: [planets],
+  },
+  {
+    id: 'sprites', group: 'World', title: 'Sprites and labels',
+    lead: 'A `Sheet` is an image cut into equal frames. A `Sprite` shows one of them, and a clip plays several.',
+    body: [
+      { code: "import heroPng from './hero.png'\n\nconst size = { frameWidth: 32, frameHeight: 32 }\nconst sheet = new Sheet(heroPng, size)\nconst walk = clip([0, 1, 2, 1], 8)          // frames, per second\nconst strike = clip([4, 5, 6], 12, false)   // plays once\n\nclass Level extends Scene {\n  assets = [sheet]      // loaded before enter()\n  systems = [animate]   // plays the clips\n  enter() {\n    this.world.spawn(\n      Transform,\n      Sprite.with({ sheet, anchorY: 1 }),\n      Animated.with({ clip: walk }),\n    )\n  }\n}" },
+      { list: [
+        ['width, height', 'Zero means the size of the frame.'],
+        ['anchorX, anchorY', 'The point of the image that sits on the `Transform`, from 0 to 1. `anchorY: 1` puts the feet there.'],
+        ['flip', 'Mirrors it.'],
+        ['tint, flash', '`tint` multiplies the colors. `flash` covers the image with a color, for hits.'],
+      ] },
+      'Pixel art stays crisp at any size and angle. For photos, give the sheet `smooth: true`.',
+      { h: 'Labels' },
+      'A `Label` is text in the world. Screen readers do not see it, so say important things in the UI as well.',
+      { code: "const yellow = rgb(255, 214, 10)\nworld.spawn(Transform, Label.with({ text: '42', color: yellow }))" },
+    ],
+    demo: Hero, hint: 'Click to strike.', note: 'The name is a child of the hero.', source: [hero],
+  },
+  {
+    id: 'scripts', group: 'World', title: 'Scripts and tweens',
+    lead: 'A script is a story: this, then that, then both of these. It is a generator, and `yield` waits.',
+    body: [
+      { list: [
+        ['yield 0.5', 'Wait half a second.'],
+        ['yield () => door.open', 'Wait until this is true.'],
+        ['yield [a(), b()]', 'Run several scripts side by side, and wait for all of them.'],
+        ['yield* other()', 'Run another script, then go on.'],
+        ['yield', 'Wait for the next step.'],
+      ] },
+      { code: "class Level extends Scene {\n  hero = this.world.spawn(Transform, rect(20, 20, '#fff'))\n\n  private *jump(): Script {\n    const at = this.hero.get(Transform)\n    yield* tween(at, { y: -60 }, 0.25, ease.out)\n    yield* tween(at, { y: 0 }, 0.25, ease.in)\n  }\n  enter() {\n    const task = this.play(this.jump())   // starts it\n    task.stop()                           // ends it early\n  }\n}" },
+      'Scripts run in simulation time. They pause with the scene, follow its `speed`, and repeat exactly in tests. All of them end when the scene does. If one is stopped, its `finally` blocks still run, so that is where to clean up.',
+      'If a script comes right after a field in a class, write `private` in front of its star, or end the line above with a semicolon. Otherwise JavaScript reads the star as a multiplication.',
+      { h: 'Tweens' },
+      '`tween(target, values, seconds, easing)` changes numbers of any object. Colors work too if you write them as text, such as `{ fill: \'#ff000000\' }`. The easings are `ease.linear`, `ease.in`, `ease.out` and `ease.inOut`, or a function of your own.',
+    ],
+    demo: Story, hint: 'It starts over by itself.', note: 'Read `run` from top to bottom: that is what you see.', source: [story],
+  },
+  {
+    id: 'physics', group: 'World', title: 'Physics',
+    lead: 'Circles that fall, bounce and pile up.',
+    body: [
+      { code: "class Pit extends Scene {\n  systems = [new Physics({\n    gravity: { x: 0, y: 900 },\n    bounds: () => this.camera.bounds,   // walls\n    substeps: 4,                        // more: stiffer piles\n  })]\n  enter() {\n    const body = Body.with({ radius: 20, bounce: 0.6 })\n    this.world.spawn(Transform, body, circle(20, '#fff'))\n  }\n}" },
+      { list: [
+        ['radius', 'Of the circle. It is not taken from the shape.'],
+        ['mass', 'Zero never moves. Use it for the ground.'],
+        ['bounce', 'From 0 to 1.'],
+        ['vx, vy', 'Velocity, in units per second.'],
+      ] },
+      'There are no boxes, joints or friction yet.',
+    ],
+    demo: Balls, hint: 'Click to drop more.', note: 'The two large circles have no mass, so they stay.', source: [balls],
+  },
+  {
+    id: 'sound', group: 'World', title: 'Sound',
+    lead: 'Play files, or make sounds from a formula.',
+    body: [
+      { code: "import doorWav from './door.wav'\n\nconst door = new Sound(doorWav)\nconst beep = synth(0.2, (t) =>\n  Math.sin(t * 5000) * Math.exp(-t * 20))\n\nclass Level extends Scene {\n  assets = [door, beep]\n  enter() {\n    const { audio } = this\n    const voice = audio.play(door, { loop: true, volume: 0.4 })\n    voice.setVolume(0.2)\n    voice.stop(1)               // fades out for a second\n    audio.play(beep, { pan: -0.5, rate: 1.5 })\n    audio.volume.value = 0.8    // everything\n  }\n}" },
+      'For `synth` you write a function that gives the sample at `t` seconds, from -1 to 1. `rate: 2` plays an octave higher and twice as fast.',
+      'Sounds end with their scene, unless you play them with `keep: true`. Browsers stay silent until the first click or key. In tests, scenes are silent.',
+      'Browsers play every format they know. Native games play WAV files and `synth`.',
+    ],
+    demo: Piano, hint: 'Click the keys, or press 1 to 6.', note: 'One sound, played at six speeds.', source: [piano],
+  },
+  {
+    id: 'ui', group: 'Interface', title: 'Building an interface',
+    lead: 'UI functions run once and return elements. Signals then change single things in place, so nothing is built twice.',
+    body: [
+      { code: "const score = signal(0)\n\nconst Hud = () => column({ gap: 8 }, [\n  // Follows the signal.\n  text(() => `Score ${score.value}`),\n  button({}, () => { score.value++ }, 'Add one'),\n  // Comes and goes.\n  when(() => score.value > 9, () => text('Ten!')),\n])\n\nclass Level extends Scene {\n  ui() { return Hud() }\n}" },
+      { h: 'Signals' },
+      { list: [
+        ['signal(value)', 'Holds a value. Read and write `.value`. `.peek()` reads without following.'],
+        ['computed(() => …)', 'A value that follows others.'],
+        ['effect(() => …)', 'Runs now, and again when something it read changes. Returns a function that ends it.'],
+        ['live(() => …)', 'Reads the simulation once per frame, for things that are not signals: `live(() => world.count)`.'],
+      ] },
+      { h: 'Elements' },
+      { list: [
+        ['row, column, stack, box', 'Containers. A `stack` lays its children on top of each other.'],
+        ['text, heading', 'Words. `.selectable()` lets people select them.'],
+        ['span', "A part with its own look: `text(['Press ', span('Enter', { weight: 700 })])`."],
+        ['button, link, input', 'A `link` is a real one in browsers. An `input` writes into a signal.'],
+        ['image', 'A frame of a `Sheet`.'],
+      ] },
+      { h: 'Things that change' },
+      { list: [
+        ['when(condition, then, otherwise)', 'One thing or another.'],
+        ['each(items, key, render)', 'One element per item. An item keeps its element while its key stays.'],
+        ['swap(value, render)', 'Builds its content again for each new value.'],
+      ] },
+      { h: 'For everyone' },
+      'In browsers an invisible copy of the interface lies exactly on top of the drawn one. That is why search, focus, screen readers and typing work. Help it along: `.label()` names what has no words, `.role()` says what a box is, `.arrows()` lets the arrow keys move between the buttons inside, and `.autoFocus()` focuses a button when it appears.',
+    ],
+    demo: Counter, hint: 'Press the buttons, also with Tab and Enter.', note: 'The dots are an `each`, and the sentence is a `when`.', source: [counter],
+  },
+  {
+    id: 'layout', group: 'Interface', title: 'Layout',
+    lead: 'Boxes in rows, columns and stacks. If you know flexbox, you know most of it.',
+    body: [
+      { h: 'Sizes' },
+      { list: [
+        ["width: 'fit'", 'As large as the content. This is the default.'],
+        ["width: 'grow'", 'Takes the space that is left, shared equally with others that grow.'],
+        ['width: 200', 'Pixels.'],
+        ["width: '50%'", 'Of the parent.'],
+        ['minWidth, maxWidth, minHeight, maxHeight', 'Limits, in pixels.'],
+      ] },
+      { h: 'Placing children' },
+      { list: [
+        ['gap, padding', 'Space between children, and around them. `padding` takes one number, `[vertical, horizontal]`, or all four sides from the top clockwise.'],
+        ['justify', "Along the direction: `'start'`, `'center'`, `'end'` or `'between'`."],
+        ['align', "Across it: `'start'`, `'center'`, `'end'` or `'stretch'`."],
+        ['place', "Inside a `stack`: `'center'`, `'top-right'`, `'bottom'` and so on."],
+        ['scroll: true', 'Scrolls when the content is too tall. Give the box a height, or let it grow.'],
+      ] },
+      { code: "const full = style({ width: 'grow', height: 'grow', padding: 16 })\n\nconst Screen = () => stack(full, [\n  row({ width: 'grow', justify: 'between' }, [\n    text('Lives 3'),\n    text('Level 2'),\n  ]),\n  column({ place: 'bottom-right', gap: 6 }, ['Map', 'Bag']),\n])" },
+      { h: 'Small screens' },
+      'There are no breakpoints. Read the width of the screen, and choose. This site does it like this:',
+      { code: "class Page extends Scene {\n  ui() {\n    const narrow = live(() => this.camera.width < 760)\n    return swap(() => narrow.value, (small) =>\n      small ? column({}, 'Small') : row({}, 'Large'))\n  }\n}" },
+    ],
+    demo: Boxes, hint: 'Try the four ways to justify.', note: 'The upper row changes one property. In the lower one, two boxes share what is left.', source: [boxes],
+  },
+  {
+    id: 'styles', group: 'Interface', title: 'Styles',
+    lead: 'A style is an object. There are no selectors and no cascade: what you pass is what you get.',
+    body: [
+      { code: "const panel = style({ padding: 16, radius: 12, fill: '#fff' })\nconst wide = style(panel, { width: 'grow' })   // later values win\n\n// Lists merge, and false is skipped.\nconst Box = (warn: () => boolean) =>\n  column(() => [wide, warn() && { fill: '#ffd60a' }], 'Hello')" },
+      'Only text properties pass down to children: `font`, `size`, `weight`, `lineHeight`, `letterSpacing` and `color`.',
+      { h: 'Looks' },
+      { list: [
+        ['fill', 'A color, a `gradient(angle, from, to)`, or a shader.'],
+        ['radius, border, shadow', '`border` is `{ width, color }`. `shadow` is `{ x, y, blur, color }`.'],
+        ['opacity', 'Of the element and everything in it.'],
+      ] },
+      { h: 'States and transitions' },
+      '`hover`, `press`, `focus` and `disabled` hold changes for that state. `transition` is how many seconds a change of looks takes. If you give a style for `focus`, the usual focus ring is left out, so make it easy to see.',
+      { code: "const go = style({\n  padding: [10, 18], radius: 8, fill: '#2340ff', color: '#fff',\n  transition: 0.15,\n  hover: { fill: '#4a62ff' },\n  press: { fill: '#1428b8' },\n  disabled: { opacity: 0.4 },\n})" },
+      { h: 'Colors' },
+      "Write `'#rgb'`, `'#rrggbb'` or `'#rrggbbaa'`, or use `rgb()` with values to 255, `hsl()`, `alpha(color, 0.5)` and `mix(a, b, 0.5)`. Components store colors as numbers, so there you use `color('#fff')` or one of these functions.",
+    ],
+    demo: Buttons, hint: 'Point, press and type.', note: 'Three styles share one base.', source: [buttons],
+  },
+  {
+    id: 'shaders', group: 'Interface', title: 'Shaders',
+    lead: 'A shader is a TypeScript function that gives the color of one pixel. The GPU runs it for all of them at once.',
+    body: [
+      { code: "const stripes = shader(({ px, py, time, color }) =>\n  fract((px + py) / 24 - time) < 0.5 ? color : '#ffffff')\n\nconst Banner = () => box({ height: 60, fill: stripes })\nconst look = rect(100, 100, '#ffd60a', { shader: stripes })\nworld.spawn(Transform, look)" },
+      'You do not need another language. When you build the game, `glyde` compiles the function to WGSL for the web, and to HLSL for Direct3D on Windows.',
+      { h: 'What it knows' },
+      { list: [
+        ['x, y', 'Place in the shape, from 0 to 1.'],
+        ['px, py', 'The same in pixels of the screen.'],
+        ['width, height', 'Size of the shape in pixels of the screen.'],
+        ['time', 'Seconds since the game started.'],
+        ['color, opacity', 'The fill of the shape, and how opaque it is.'],
+      ] },
+      { h: 'What it can do' },
+      'Use numbers, booleans and colors, with `if`, `for`, `while` and `? :`. Most of `Math` works, and so do `mix`, `alpha`, `rgb` and `hsl`. These help too, in shaders and anywhere else:',
+      { list: [
+        ['clamp(x, low, high)', 'Keeps a number between two others, or between 0 and 1.'],
+        ['lerp(a, b, t)', 'A number between two others. `mix` is the same for colors.'],
+        ['smoothstep(from, to, x)', 'Goes from 0 to 1, with a soft start and end.'],
+        ['fract(x)', 'The part after the decimal point, for things that repeat.'],
+        ['hash(x, y)', 'A random number for each pair of whole numbers. It is always the same one.'],
+        ['noise(x, y)', 'Soft randomness, for clouds, fire and water.'],
+      ] },
+      'Call functions of your own, also from other files, and use constants from the top of a file:',
+      { code: "const TILE = 16\nconst ring = (d: number, r: number) =>\n  smoothstep(0.03, 0, Math.abs(d - r))\n\nconst target = shader(({ x, y, px, py }) => {\n  const d = Math.hypot(x - 0.5, y - 0.5)\n  let light = 0\n  for (let i = 1; i <= 3; i++) light += ring(d, i * 0.15)\n  const speck = hash(px / TILE, py / TILE) * 0.2\n  return mix('#101a6b', '#ffffff', clamp(light + speck))\n})" },
+      { h: 'What it cannot do' },
+      'A pixel knows nothing about the others, and nothing about your game except its color and the time. To change a shader while the game runs, change the fill of the shape. There are no lists, objects or text in shaders. If you use something that does not work, the build shows the line and says what to do instead.',
+      'A shader is still a function, so you can call `stripes.paint({ … })` in a test.',
+    ],
+    demo: Water, hint: 'Every pixel is computed.', note: 'The shader, and a scene that uses it.', source: [water],
+  },
+  {
+    id: 'platforms', group: 'Ship it', title: 'Web and native',
+    lead: 'A game imports only `glyde`. The build adds `glyde/web` or `glyde/native`, and never both.',
+    body: [
+      { code: '# a folder of files for any web server\nbunx glyde build web mygame\n\n# a Windows program, from any system\nbunx glyde build native mygame\n\n# on Windows: open it in a window right away\nbunx glyde native mygame' },
+      'After bundling, the tool checks which files went in. If anything of the other platform is there, the build fails.',
+      { h: 'Differences' },
+      { list: [
+        ['Graphics', 'WebGPU on the web. Direct3D 11 on Windows, called directly.'],
+        ['Images and sounds', 'Browsers read what they know. Native games read PNG and WAV, and play `synth`.'],
+        ['Text', 'Emoji have one color in native games.'],
+        ['Accessibility', 'Screen readers, search and selecting text work on the web, but not yet in native games.'],
+      ], plain: true },
+      { h: 'The Windows program' },
+      'It is one file of about 110 MB, because it contains the Bun runtime. It is not signed, so Windows may warn about it. F11 and Alt+Enter switch to the full screen. `width` and `height` in your `App` set the size of the window.',
+      { h: 'Starting it yourself' },
+      'To put a game into a page of your own, import `launch` and give the app a `parent`.',
+      { code: "import { launch } from 'glyde/web'\nimport { Scene, type App } from 'glyde'\n\nclass Small implements App {\n  scene = Scene\n  parent = document.querySelector<HTMLElement>('#game')!\n}\nconst game = await launch(Small)\ngame.stop()" },
+      'WebGPU is missing in some browsers. Add `failed()` to your `App` to show something else there. This site then shows its pages as plain text.',
+    ],
+    demo: Swarm, hint: 'Move the pointer over it.', note: 'The same scene runs in both.', source: [swarm],
+  },
+  {
+    id: 'reference', group: 'Ship it', title: 'Everything by name',
+    lead: 'All that `glyde` exports. Your editor shows the details.',
+    body: [
+      { h: 'Game' },
+      { list: [
+        ['App', 'What your entry class implements: `scene`, `title`, `description`, `width`, `height`, `parent`, `ready()`, `failed()`.'],
+        ['Game', 'The running game: `scene`, `go()`, `stop()`, `wake()`, `audio`, `input`.'],
+        ['Scene, SceneClass, Camera', 'One screen, its type, and what it looks at.'],
+        ['Input, Pointer', 'Keys, and what pointer events carry.'],
+        ['simulate', 'Runs a scene without a screen.'],
+      ] },
+      { h: 'World' },
+      { list: [
+        ['World, WorldOptions, Entity, Component, Part', 'Things and their data. A `Part` is a component with values, ready to spawn.'],
+        ['System, Step, Runner', 'Rules, what they are told about the current entity, and anything else that can run.'],
+        ['Transform, worldPlace', 'Where something is.'],
+        ['Shape, rect, circle', 'Rounded rectangles.'],
+        ['Sprite, Animated, animate, Sheet, SheetOptions, clip, Clip', 'Images and clips.'],
+        ['Label', 'Words in the world.'],
+        ['Physics, PhysicsOptions, Body, Bounds', 'Circles that collide.'],
+        ['Script, Wait, Task, tween, ease, Ease', 'Things that happen in order.'],
+        ['Audio, Sound, synth, PlayOptions, Voice', 'Sound.'],
+      ] },
+      { h: 'Interface' },
+      { list: [
+        ['box, row, column, stack', 'Containers.'],
+        ['text, heading, span, Span, TextContent', 'Words.'],
+        ['button, link, input, image', 'Controls and pictures.'],
+        ['when, each, swap', 'Content that comes and goes.'],
+        ['UINode, Child, StyleValue', 'What these functions return and take.'],
+        ['style, Style, BaseStyle, StyleInput, Size, Fill, gradient, Gradient', 'Looks.'],
+        ['shader, Shader, Paint', 'A fill computed for every pixel, and what it knows about the pixel.'],
+      ] },
+      { h: 'Values' },
+      { list: [
+        ['signal, Signal, computed, effect, live, Readable, Value', 'Values that others follow.'],
+        ['flush, untrack, scope, onCleanup', 'Run waiting effects now, read without following, and clean up.'],
+        ['color, rgb, hsl, alpha, mix, Color, ColorInput', 'Colors.'],
+        ['clamp, lerp, smoothstep, fract, hash, noise', 'Numbers, in shaders and elsewhere.'],
+      ] },
+    ],
+    demo: Swarm, hint: 'Move the pointer over it.', note: 'The scene from the first page.', source: [swarm],
+  },
+]
+
+const flat = (b: Block): string => (typeof b === 'string' ? b : 'h' in b ? b.h : 'code' in b ? b.code : (('links' in b) ? b.links : b.list).flat().join(' '))
+export const pages: Page[] = entries.map((e) => ({ ...e, words: [e.title, e.headline ?? '', e.lead, ...e.body.map(flat)].join(' ').toLowerCase() }))
+export const groups = [...new Set(pages.map((p) => p.group))]

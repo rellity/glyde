@@ -1,0 +1,78 @@
+// What the engine needs from the place it runs in. `glyde/web` and
+// `glyde/native` each provide one, and nothing else knows where it is.
+
+import type { Color } from './core/color'
+import type { Atlas } from './gpu/atlas'
+import type { Quads } from './gpu/quads'
+import type { SoundOut } from './sound/sound'
+import type { Focus, InkInput } from './ui/focus'
+import type { UINode } from './ui/node'
+import type { Measurer } from './ui/text'
+import type { App } from './game'
+
+export interface View { scale: number; x: number; y: number }
+
+/** Draws lists of quads. */
+export interface Drawer {
+  readonly atlas: Atlas
+  /** False while the GPU is lost. */
+  readonly ok: boolean
+  /** Largest texture side. */
+  readonly maxSize: number
+  /** Called when the GPU is back after it was lost. */
+  onRestore: () => void
+  draw(lists: { quads: Quads; view: View }[], background: Color, time: number): void
+}
+
+/** What a host tells the game. */
+export interface HostEvents {
+  frame(now: number): void
+  key(code: string, down: boolean): void
+  /** Keys that are held will not send their release. */
+  blur(): void
+  /** Only what missed the UI. The position is in CSS pixels. */
+  pointer(kind: 'down' | 'move' | 'up', id: number, x: number, y: number, button: number): void
+  resized(): void
+  /** The UI looks different but nothing moved in the layout. */
+  repaint(): void
+}
+
+/** The window or page of one game. */
+export interface Host {
+  readonly renderer: Drawer
+  readonly sound: SoundOut
+  /** In CSS pixels. */
+  readonly width: number
+  readonly height: number
+  readonly dpr: number
+  /** In device pixels. */
+  readonly pixelWidth: number
+  readonly pixelHeight: number
+  /** Either what has the focus, for the engine to draw, or a function for inputs that draw themselves. */
+  readonly inputs: Focus | InkInput
+  open(title: string | undefined): Promise<void>
+  /** Start sending events. */
+  listen(): void
+  resize(): void
+  /** The layout changed. */
+  sync(root: UINode): void
+  requestFrame(): void
+  close(): void
+}
+
+export interface Platform {
+  host(app: App, events: HostEvents): Host
+  /** Pixels are premultiplied. */
+  image(url: string): Promise<{ width: number; height: number; pixels: Uint8ClampedArray<ArrayBuffer> }>
+  /** One array per channel. */
+  sound(url: string): Promise<{ channels: Float32Array[]; rate: number }>
+  measurer(): Measurer
+  openLink(url: string): void
+}
+
+let current: Platform | null = null
+export const setPlatform = (p: Platform): void => { current = p }
+export function platform(): Platform {
+  if (!current) throw new Error('Start the game with `launch` from glyde/web or glyde/native')
+  return current
+}

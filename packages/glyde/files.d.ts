@@ -1,0 +1,9 @@
+// What importing a file gives, when `glyde` builds the game.
+declare module '*.png' { const url: string; export default url }
+declare module '*.jpg' { const url: string; export default url }
+declare module '*.webp' { const url: string; export default url }
+declare module '*.wav' { const url: string; export default url }
+declare module '*.ogg' { const url: string; export default url }
+declare module '*.mp3' { const url: string; export default url }
+/** The text of a file. */
+declare module '*?source' { const text: string; export default text }

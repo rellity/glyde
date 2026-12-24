@@ -1,0 +1,198 @@
+# glyde
+
+A small 2D game engine. The same game runs in browsers, on WebGPU, and as a Windows program that calls Direct3D 11
+itself, with no browser inside. On the web the UI is as good as a page's: find in page, focus, typing and screen readers
+work, although the GPU draws everything.
+
+**[Documentation](https://rellity.github.io/glyde/)**, made with glyde itself, with live examples. Also there:
+[a turn-based battle](https://rellity.github.io/glyde/battle/) and [a sandbox](https://rellity.github.io/glyde/sandbox/).
+
+```ts
+// src/main.ts
+import type { App } from 'glyde'
+import { Sandbox } from './sandbox'
+
+export default class Main implements App {
+  title = 'My game'
+  scene = Sandbox
+}
+```
+
+```sh
+glyde web .                 # play it in a browser; reloads when a file changes
+glyde build web .           # dist/web
+glyde build native .        # dist/<folder>.exe, from any system
+glyde native .              # on Windows: open it in a window straight away
+```
+
+There is nothing to configure, and no HTML page to write. For TypeScript to know image and sound files, add
+`"types": ["glyde/files"]`.
+
+## Which tool for what
+
+| You have | Use |
+|---|---|
+| Many similar things | **ECS**: `Component`, `System` |
+| One thing with a lifetime | **Classes**: `App`, `Scene`, `Entity` |
+| A description of a screen | **Functions**: `column`, `text`, `button`, with signals |
+
+## World
+
+```ts
+const Fuel = new Component({ amount: 100 })
+
+// Written for one entity, run for all of them, at a fixed rate.
+const burn = new System([Fuel], (fuel, { dt, entity }) => {
+  fuel.amount -= 10 * dt
+  if (fuel.amount <= 0) entity.destroy()
+})
+
+class Level extends Scene {
+  systems = [new Physics({ gravity: { x: 0, y: 900 } }), burn]
+  enter() { this.world.spawn(Transform.with({ y: -200 }), Body.with({ radius: 20 }), circle(20, '#ff8a3d'), Fuel) }
+}
+```
+
+- The arguments of a system are cursors: use them inside the function, and keep `entity` if you need one for later.
+- Anything with `run(world, dt)` can be in `systems`. `world.query()` and `world.store()` give direct access to the arrays.
+- `simulate(new Level(), 5)` runs five seconds without a browser. `world.random()` is seeded, so runs repeat exactly.
+
+## Sprites
+
+```ts
+import heroPng from './hero.png'
+const hero = new Sheet(heroPng, { frameWidth: 32, frameHeight: 32 })  // pixel art stays crisp; `smooth: true` for photos
+const walk = clip([0, 1, 2, 1], 8)                                    // frames, frames per second, loop
+
+class Level extends Scene {
+  assets = [hero]        // loaded before enter()
+  systems = [animate]    // plays clips
+  enter() {
+    this.world.spawn(Transform, Sprite.with({ sheet: hero, anchorY: 1 }), Animated.with({ clip: walk }))
+    this.world.spawn(Transform.with({ y: -40 }), Label.with({ text: '42', size: 20 }))   // text in the world
+  }
+}
+```
+
+`tint`, `flash` (cover with a color), `flip`, `width`, `height` and `z` are on `Sprite`. `z` orders shapes, sprites and
+labels together. In the UI, use `image(sheet, style, frame).label('What it shows')`.
+
+## Parents
+
+```ts
+const ship = this.world.spawn(Transform, hull)
+const gun = ship.spawn(Transform.with({ x: 20 }), barrel)   // x counts from the ship, and turns and grows with it
+gun.attachTo(null)                                          // or to another entity
+ship.destroy()                                              // takes its children along
+worldPlace(gun)                                             // where it really is
+```
+
+`scene.overlay` is an entity that stays in the middle of the screen: spawn curtains, flashes and cut-ins on it.
+Colors, `z` and the size and angle of a `Label` are not passed on. `Body` is only for entities without a parent.
+
+## Sound
+
+```ts
+import theme from './theme.wav'
+const music = new Sound(theme)
+const hit = synth(0.2, (t) => Math.sin(t * 900) * Math.exp(-t * 20))   // or made from a formula
+
+assets = [music, hit]                                                  // in the scene
+this.audio.play(music, { loop: true, volume: 0.4 })
+this.audio.play(hit, { pan: -0.5, rate: 1.2 })                         // returns a Voice with setVolume() and stop(fade)
+this.audio.volume.value = 0.5                                          // everything
+```
+
+Sounds end with their scene unless they have `keep: true`. Browsers stay silent until the first click or key.
+
+## Scripts
+
+For things that happen in order. `yield` waits, in simulation time, so scripts pause and repeat exactly like systems.
+
+```ts
+*strike(target: Entity): Script {
+  yield* tween(this.hero.get(Transform), { x: 80 }, 0.3, ease.out)   // run another script, then go on
+  yield 0.1                                                          // seconds
+  yield () => this.ready.value                                       // until this is true
+  yield [this.flash(target), this.shake()]                           // side by side, until all are done
+}
+this.play(this.strike(slime))                                        // start one; returns a Task with stop()
+```
+
+`tween` also fades colors: `tween(shape, { fill: '#fff0' }, 0.2)`. `finally` blocks run when a script is stopped, so that is where to clean up.
+
+## UI
+
+```ts
+const Hud = (level: Level) =>
+  column(panel, [
+    text(() => `Score ${level.score.value}`),             // updates when the signal changes
+    text(live(() => `${level.world.count} things`)),      // simulation data, read once per frame
+    button(primary, () => level.score.value++, 'Add'),
+    when(() => level.score.value > 10, () => text('You win!')),
+    each(() => level.items.value, (i) => i.id, (i) => text(() => i.value.name)),
+  ])
+```
+
+A text can have parts with their own look: `text(['Press ', span('Enter', { weight: 700 })])`. `link(style, 'https://…', 'Read more')`
+is a real link in browsers.
+
+UI functions run once. There is no re-rendering. `swap(value, render)` is the exception: it builds its content again for
+each new value, for things like menus.
+
+`.arrows()` on a box moves focus between its buttons with the arrow keys, `.autoFocus()` focuses a button when it appears,
+and `.active(fn)` tells you when a button is pointed at or focused.
+
+## Styles
+
+Typed objects that merge left to right: `column([panel, { width: 280 }], [...])`. Only text properties are inherited.
+Sizes are pixels, `'fit'`, `'grow'` or `'50%'`. `hover`, `press`, `focus` and `disabled` hold overrides, and
+`transition` is in seconds. A fill is a color, a `gradient()` or a WGSL file that defines `fn paint(p: Paint) -> vec4f`.
+
+## Shaders
+
+A shader is a TypeScript function that gives the color of one pixel. The build compiles it to WGSL for the web and to HLSL for Windows.
+
+```ts
+const stripes = shader(({ px, py, time, color }) =>
+  fract((px + py) / 24 - time) < 0.5 ? color : '#ffffff')
+
+box({ height: 60, fill: stripes })                    // in the UI
+rect(100, 100, '#ffd60a', { shader: stripes })        // in the world
+```
+
+It works with numbers, booleans and colors: `if`, loops, `Math`, `mix`, `noise`, and constants and functions of your own, also from other
+files. Anything that cannot work on a GPU is an error that shows the line.
+
+## Web and native
+
+| | `glyde/web` | `glyde/native` |
+|---|---|---|
+| Graphics | WebGPU | Direct3D 11 |
+| Text | Canvas | GDI; emoji have one color |
+| Images | anything the browser reads | PNG |
+| Sound | anything the browser reads | WAV and `synth` |
+| Screen readers, find in page, selecting text, IME | yes | not yet |
+
+Games import only `glyde`. The build adds one platform, and fails if any code of the other ends up in the result.
+In native games F11 and Alt+Enter switch to the full screen. `App.width` and `App.height` set the size of the window.
+The .exe is about 110 MB, nearly all of it Bun's runtime. It is not signed, so Windows may warn about it.
+
+## Commands
+
+```sh
+bun install
+bun run dev                # the sandbox
+bun run battle             # the turn-based battle
+bun run site               # the documentation
+bun run build:native       # battle/dist/battle.exe
+bun run build:web          # battle/dist/web
+bun run art                # draw the placeholder sprites again
+bun test tests
+bun run typecheck
+CHROME=/path/to/chrome node tests/browser.mjs 1 2          # the sandbox, at these pixel ratios
+CHROME=/path/to/chrome node tests/battle.mjs menu          # or wide, phone
+CHROME=/path/to/chrome node tests/web.mjs                  # sound and reloading
+CHROME=/path/to/chrome node tests/shader.mjs               # shaders, against the same functions in TypeScript
+CHROME=/path/to/chrome node tests/site.mjs                 # the documentation; or one part: wide, phone
+```

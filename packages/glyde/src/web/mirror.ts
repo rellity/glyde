@@ -1,0 +1,220 @@
+// The accessible side of the UI: real DOM elements, invisible but exactly on
+// top of what the GPU draws. Find in page, focus, screen readers, clicks,
+// scrolling and typing are the browser's own, so none of it is reimplemented.
+
+import { isElement, nearest } from '../ui/focus'
+import { Box, Button, Input, Link, Picture, Text, type UINode } from '../ui/node'
+import { edges } from '../ui/style'
+import { cssFont } from '../ui/text'
+
+const CSS = `
+.glyde, .glyde * { box-sizing: border-box; margin: 0; }
+.glyde { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+/* Transparent color, not opacity: opacity would hide the find highlight too. */
+.glyde * { position: absolute; padding: 0; border: 0; background: none; color: transparent; text-align: inherit;
+  text-rendering: geometricPrecision; font-kerning: normal; text-size-adjust: none; -webkit-text-size-adjust: none; }
+.glyde span, .glyde br { position: static; white-space: pre; }
+/* The lines keep their height, whatever font a part of them has. */
+.glyde span span { line-height: 0 !important; }
+.glyde .on { pointer-events: auto; }
+.glyde button, .glyde a { cursor: pointer; border-radius: inherit; text-decoration: none; }
+.glyde button:disabled { cursor: default; }
+.glyde .scroll { overflow: hidden auto; overscroll-behavior: contain; }
+.glyde input::placeholder { color: inherit; opacity: .5; }
+.glyde :focus-visible:not(.own-focus) { outline: 2px solid Highlight; outline-offset: 2px; }
+.glyde .own-focus { outline: none; }
+`
+
+export class Mirror {
+  readonly root = document.createElement('div')
+  private focusNext: HTMLElement | null = null
+  private sheet = document.createElement('style')
+
+  constructor(private snap: () => number, private onScroll: () => void) {
+    this.root.className = 'glyde'
+    this.sheet.textContent = CSS
+    document.head.append(this.sheet)
+  }
+
+  /** Update the DOM after a layout. */
+  sync(root: UINode): void {
+    this.fill(this.root, root.items(), 0, 0)
+    // Only now is it in the document.
+    this.focusNext?.focus({ preventScroll: true })
+    this.focusNext = null
+  }
+
+  dispose(): void {
+    this.root.remove()
+    this.sheet.remove()
+  }
+
+  /** Make `parent` contain the elements for `nodes`. `ox`, `oy` is where it starts in its document. */
+  private fill(parent: HTMLElement, nodes: UINode[], ox: number, oy: number): void {
+    const wanted: HTMLElement[] = []
+    const visit = (n: UINode) => {
+      const el = this.element(n)
+      if (!el) { for (const c of n.items()) visit(c); return }
+      wanted.push(el)
+      this.place(n, el, ox, oy)
+      if (!(n instanceof Box)) return
+      if (n.style.scroll) {
+        const inner = el.firstElementChild as HTMLElement
+        set(inner, 'height', n.content + 'px')
+        this.fill(inner, n.items(), 0, 0)
+        if (el.scrollTop !== n.scrollY) el.scrollTop = n.scrollY
+      } else this.fill(el, n.items(), n.pos[0], n.pos[1])
+    }
+    for (const n of nodes) visit(n)
+    // Remove first: moving an element would take focus away from it.
+    const keep = new Set<Element>(wanted)
+    for (const c of [...parent.children]) if (!keep.has(c)) c.remove()
+    let next = parent.firstElementChild
+    for (const el of wanted) {
+      if (el === next) next = next.nextElementSibling
+      else parent.insertBefore(el, next)
+    }
+  }
+
+  /** The element for a node, or null if only its children need one. */
+  private element(n: UINode): HTMLElement | null {
+    // Anything with a fill covers the world, so it also has to catch the pointer.
+    if (!isElement(n)) return (n.el = null)
+    const tag = n instanceof Text ? (insideButton(n) ? 'b' : n.tag) : n instanceof Link ? 'a' : n instanceof Button ? 'button' : n instanceof Input ? 'input' : 'div'
+    const wasScroll = n.el?.classList.contains('scroll') ?? false
+    if (n.el && n.el.localName === tag && wasScroll === Boolean(n.style.scroll)) return n.el
+    const el = (n.el = document.createElement(tag))
+    if (n instanceof Link) this.link(n, el as HTMLAnchorElement)
+    else if (n instanceof Button) this.button(n, el as HTMLButtonElement)
+    else if (n instanceof Input) this.input(n, el as HTMLInputElement)
+    else if (n instanceof Picture) n.ariaRole ||= 'img'
+    else if (n.style.scroll) {
+      el.className = 'scroll'
+      el.tabIndex = 0
+      el.append(document.createElement('div'))
+      el.addEventListener('scroll', () => { n.scrollY = el.scrollTop; this.onScroll() }, { passive: true })
+    }
+    if (n instanceof Box && n.hasArrows) el.onkeydown = (e) => arrows(el, e)
+    if (n instanceof Button && n.takesFocus) this.focusNext = el
+    return el
+  }
+
+  private button(n: Button, el: HTMLButtonElement): void {
+    el.type = 'button'
+    // `click` covers mouse, touch, keyboard and screen readers, once each.
+    el.onclick = () => n.onPress()
+    this.states(n, el)
+  }
+
+  /** The browser follows it, so that opening it in a new tab, copying it and going back work too. */
+  private link(n: Link, el: HTMLAnchorElement): void {
+    el.href = n.href
+    el.draggable = false
+    this.states(n, el)
+  }
+
+  private states(n: Button, el: HTMLElement): void {
+    el.onpointerenter = (e) => { if (e.pointerType === 'mouse') n.setState('hover', true) }
+    el.onpointerleave = () => { n.setState('hover', false); n.setState('press', false) }
+    el.onpointerdown = () => n.setState('press', true)
+    el.onpointerup = el.onpointercancel = () => n.setState('press', false)
+    this.focus(n, el)
+  }
+
+  private input(n: Input, el: HTMLInputElement): void {
+    el.oninput = () => { n.value.value = el.value }
+    this.focus(n, el)
+  }
+
+  private focus(n: UINode, el: HTMLElement): void {
+    el.onfocus = () => n.setState('focus', true)
+    el.onblur = () => n.setState('focus', false)
+  }
+
+  private pad(n: UINode, el: HTMLElement): void {
+    set(el, 'padding', edges(n.style.padding).map((p) => p + 'px').join(' '))
+  }
+
+  private place(n: UINode, el: HTMLElement, ox: number, oy: number): void {
+    const dpr = this.snap()
+    // The same whole device pixels that the canvas uses.
+    const at = (v: number, o: number) => (Math.round(v * dpr) - Math.round(o * dpr)) / dpr + 'px'
+    set(el, 'left', at(n.pos[0], ox))
+    set(el, 'top', at(n.pos[1], oy))
+    set(el, 'width', n.size[0] + 'px')
+    set(el, 'height', n.size[1] + 'px')
+    attr(el, 'aria-label', n.ariaLabel)
+    attr(el, 'role', n.ariaRole)
+    if (n instanceof Text) {
+      const f = n.font
+      set(el, 'font', `${cssFont(f).replace('px ', `px/${f.line}px `)}`)
+      set(el, 'letterSpacing', f.spacing + 'px')
+      set(el, 'textAlign', n.style.textAlign ?? 'left')
+      this.pad(n, el)
+      el.classList.toggle('on', n.isSelectable)
+      const key = n.lines.map((l) => l.text + (l.parts ? JSON.stringify(l.parts.map((p) => [p.text.length, p.font])) : '') + (l.hard ? '\n' : ' ')).join('')
+      if (el.dataset.key === key) return
+      el.dataset.key = key
+      // Each line is a span that cannot wrap. A plain space between them makes the
+      // browser break where we did, while a search can still match across lines.
+      el.replaceChildren(...n.lines.flatMap((l, i) => {
+        const span = document.createElement('span')
+        if (l.parts) span.append(...l.parts.map((p) => {
+          const part = document.createElement('span')
+          part.textContent = p.text
+          part.style.font = cssFont(p.font)
+          part.style.letterSpacing = p.font.spacing + 'px'
+          return part
+        }))
+        else span.textContent = l.text
+        const last = i === n.lines.length - 1
+        return last ? [span] : [span, l.hard ? document.createElement('br') : ' ']
+      }))
+      return
+    }
+    el.classList.add('on')
+    el.classList.toggle('own-focus', n.base.focus !== undefined)
+    if (n instanceof Link) attr(el, 'aria-current', n.isCurrent ? 'page' : '')
+    else if (n instanceof Button) (el as HTMLButtonElement).disabled = n.isDisabled
+    if (n instanceof Input) {
+      const input = el as HTMLInputElement
+      set(el, 'font', `${cssFont(n.font).replace('px ', `px/${n.font.line}px `)}`)
+      this.pad(n, el)
+      if (input.value !== n.value.peek()) input.value = n.value.peek()
+      if (input.placeholder !== n.hint) input.placeholder = n.hint
+    }
+  }
+}
+
+/** Focus the nearest control in the direction of an arrow key. */
+function arrows(area: HTMLElement, e: KeyboardEvent): void {
+  const from = document.activeElement
+  if (!from || (from.localName === 'input' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight'))) return
+  const middle = (el: Element) => { const b = el.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2] as const }
+  const places = [...area.querySelectorAll<HTMLElement>('button:not(:disabled), a, input')].filter((el) => el !== from).map((item) => {
+    const [x, y] = middle(item)
+    return { item, x, y }
+  })
+  const best = nearest(e.key, middle(from), places)
+  if (!best) return
+  e.preventDefault()
+  best.focus()
+}
+
+const written = new WeakMap<HTMLElement, Record<string, string>>()
+/** Set a style only if we have not already, because reading it back is slow and may be normalized. */
+function set(el: HTMLElement, name: 'left' | 'top' | 'width' | 'height' | 'font' | 'letterSpacing' | 'textAlign' | 'padding', value: string): void {
+  let have = written.get(el)
+  if (!have) written.set(el, (have = {}))
+  if (have[name] === value) return
+  have[name] = value
+  el.style[name] = value
+}
+function attr(el: HTMLElement, name: string, value: string): void {
+  if (value) { if (el.getAttribute(name) !== value) el.setAttribute(name, value) }
+  else if (el.hasAttribute(name)) el.removeAttribute(name)
+}
+function insideButton(n: UINode): boolean {
+  for (let p = n.parent; p; p = p.parent) if (p instanceof Button) return true
+  return false
+}
