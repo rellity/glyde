@@ -467,7 +467,7 @@ export class Game {
     if (moved) lists.push({ quads: this.curtains, view: flat })
     const cover = this.host.cover?.()
     if (cover) lists.push({ quads: cover, view: flat })
-    renderer.draw(lists, color(scene.background), (now - this.started) / 1000, scene.filter, scene.lens?.on ? scene.lens : null, dpr)
+    renderer.draw(lists, color(scene.background), (now - this.started) / 1000, scene.filter, scene.lens?.on ? scene.lens : null, dpr, scene.view?.solids)
     if (!this.frames++) this.host.splash?.leave()
     debug?.note(dt * 1000, {
       step: stepping, draw: performance.now() - drawing - stepping,

@@ -100,6 +100,14 @@ same as in a game that is seen from the side, and games without a `view` do not 
 - Upstairs one sees down over the edge, but from below nobody sees onto a floor.
 - A piece of land only keeps what differs from what the game made. That is small to save, and the game can change what it makes.
 
+## A world with depth
+
+This is an experiment. `perspective` is a second `WorldView`, so all rules about the ground stay flat: a body is a shape on the map, and `up` is only for looks and jumps. That gives up things above each other that one can stand on, and in return nothing in physics, rays or paths had to change.
+
+Meshes are made in code, since games here are TypeScript only. Equal meshes are drawn with one call, and the matrix of each thing is worked out on the CPU, where the parents are known. The sun has one shadow map around what the camera follows. Lamps have no shadows, so they shine through walls: up to 16 of the nearest are lit. Things that are half solid leave out pixels in a pattern, because sorting them would undo the drawing in one call.
+
+The shader is WGSL inside the engine, and the build translates it for Direct3D. Quads, text and `lens` come after it and are the same as in flat games.
+
 ## Particles
 Not entities: nobody asks for one of them, and leaving that out makes them cheap. They are not part of what repeats
 with a seed.

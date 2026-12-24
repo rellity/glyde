@@ -80,6 +80,13 @@ function glyde({ root, target, dev }: BuildOptions, source?: string): BunPlugin 
       // `import code from './level.ts?source'` gives the text of a file.
       build.onResolve({ filter: /\?source$/ }, ({ path, importer }) => ({ path: resolve(dirname(importer), path), namespace: 'source' }))
       build.onLoad({ filter: /.*/, namespace: 'source' }, async ({ path }) => ({ loader: 'text', contents: await Bun.file(path.replace('?source', '')).text() }))
+      build.onResolve({ filter: /\?hlsl$/ }, ({ path, importer }) => ({ path: resolve(dirname(importer), path), namespace: 'hlsl' }))
+      build.onLoad({ filter: /.*/, namespace: 'hlsl' }, async () => {
+        const [{ translate }, { SOLID }] = await Promise.all([import('naga-wasm'), import('../space/wgsl')])
+        const { code } = translate({ from: 'wgsl', to: 'hlsl', source: SOLID, writeOptions: { shaderModel: '5_0' } })
+        // As code, because the .exe keeps text as a file, and would not find this one.
+        return { loader: 'js', contents: `export default ${JSON.stringify(code.replace(/, space\d+\)/g, ')'))}` }
+      })
       build.onLoad({ filter: /\.woff2?$/ }, ({ path }) => { throw new Error(`Windows cannot read ${basename(path)}. Use the .ttf or .otf file of this font.`) })
       // A drawing becomes a sheet of all its frames, and code that knows its clips.
       build.onLoad({ filter: /\.(aseprite|ase)$/, namespace: 'file' }, async ({ path }) => {

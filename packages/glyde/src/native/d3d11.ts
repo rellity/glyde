@@ -8,6 +8,8 @@ import type { Lens } from '../gpu/lens'
 import { Shader } from '../gpu/shader'
 import type { Sheet } from '../gpu/sheet'
 import type { Drawer, View } from '../platform'
+import type { Solids } from '../space/solids'
+import { SolidRenderer } from './solid'
 import { ascii, check, Com, fromSlot, library, P, ptr, Struct, toArrayBuffer, u32, u64, i32, VOID, WindowsError, type Pointer } from './ffi'
 import { GdiInk } from './gdi'
 
@@ -28,6 +30,9 @@ export class Direct3D implements Drawer {
   private context!: Com
   private swap!: Com
   private target: Com | null = null
+  private back: Com | null = null
+  private solid: SolidRenderer | null = null
+  private raster!: Com
   private layout!: Com
   private programs = new Map<number, { vertex: Com; pixel: Com }>()
   private images = new Map<number, Com>()
@@ -64,6 +69,7 @@ export class Direct3D implements Drawer {
     this.images.clear()
     this.atlasTexture = null
     this.pictures = []
+    this.solid = null
     this.layers = []
     this.atlas.reset()
     this.state()
@@ -79,11 +85,12 @@ export class Direct3D implements Drawer {
     const blend = new Struct(264).u32(8, 1, ONE, REST, ADD, ONE, REST, ADD, 15) // premultiplied alpha
     context.call(35, [P, P, u32], VOID, device.make('A blend state', 20, [P], blend.bytes).ptr, null, 0xffffffff)
     const raster = new Struct(40).u32(0, 3, 1).u32(24, 1) // solid, both sides
-    context.call(43, [P], VOID, device.make('A rasterizer state', 22, [P], raster.bytes).ptr)
+    this.raster = device.make('A rasterizer state', 22, [P], raster.bytes)
+    context.call(43, [P], VOID, this.raster.ptr)
     context.call(24, [u32], VOID, 5) // triangle strip
   }
 
-  private compile(code: string, entry: string, target: string): Com {
+  compile(code: string, entry: string, target: string): Com {
     const out = new BigUint64Array(2)
     const source = ascii(code)
     const result = this.compiler.D3DCompile(source, source.length - 1, null, null, null, ascii(entry), ascii(target), 1 << 15, 0, ptr(out), ptr(out, 8))
@@ -143,9 +150,8 @@ export class Direct3D implements Drawer {
   private targetView(): void {
     // IID_ID3D11Texture2D
     const id = new Uint8Array([0xf2, 0xaa, 0x15, 0x6f, 0x08, 0xd2, 0x89, 0x4e, 0x9a, 0xb4, 0x48, 0x95, 0x35, 0xd3, 0x4f, 0x9c])
-    const back = this.swap.make('The back buffer', 9, [u32, P], 0, id)
-    this.target = this.device.make('The render target', 9, [P, P], back.ptr, null)
-    back.release()
+    this.back = this.swap.make('The back buffer', 9, [u32, P], 0, id)
+    this.target = this.device.make('The render target', 9, [P, P], this.back.ptr, null)
   }
 
   resize(width: number, height: number): void {
@@ -156,6 +162,8 @@ export class Direct3D implements Drawer {
     this.context.call(33, [u32, P, P], VOID, 0, null, null)
     this.target?.release()
     this.target = null
+    this.back?.release()
+    this.back = null
     for (const p of this.pictures.splice(0)) this.drop(p)
     this.swap.do('Resizing', 13, [u32, u32, u32, u32, u32], 0, width, height, 0, 0)
     this.targetView()
@@ -171,7 +179,7 @@ export class Direct3D implements Drawer {
     return (this.pictures[i] = { width, height, ...made, target: this.device.make('A render target', 9, [P, P], made.texture.ptr, null) })
   }
 
-  draw(lists: { quads: Quads; view: View }[], background: Color, time: number, filter: Shader | null, lens: Lens | null, dpr: number): void {
+  draw(lists: { quads: Quads; view: View }[], background: Color, time: number, filter: Shader | null, lens: Lens | null, dpr: number, solids: Solids | null = null): void {
     if (!this.ok) return
     const { context } = this
     this.uploadAtlas()
@@ -179,13 +187,23 @@ export class Direct3D implements Drawer {
     // The back buffer has to be set again after every present.
     const { width, height } = this
     let size: readonly [number, number] = [width, height]
-    const begin = (target: Com, to: readonly [number, number] = [width, height]) => {
+    const begin = (target: Com, to: readonly [number, number] = [width, height], over = false) => {
       size = to
       context.call(44, [u32, P], VOID, 1, new Float32Array([0, 0, to[0], to[1], 0, 1]))
       context.call(33, [u32, P, P], VOID, 1, new BigUint64Array([BigInt(target.ptr)]), null)
-      context.call(50, [P, P], VOID, target.ptr, new Float32Array([r / 255, g / 255, b / 255, 1]))
+      if (!over) context.call(50, [P, P], VOID, target.ptr, new Float32Array([r / 255, g / 255, b / 255, 1]))
     }
     const screen = filter && this.offscreen(0, width, height)
+    /** Begins with the world, whose meshes need a depth of their own. */
+    const world = (texture: Com, target: Com) => {
+      if (solids) {
+        (this.solid ??= new SolidRenderer(this.device, context, (code, entry, kind) => this.compile(code, entry, kind))).draw(solids, texture, width, height)
+        context.call(43, [P], VOID, this.raster.ptr)
+        context.call(24, [u32], VOID, 5)
+        context.call(17, [P], VOID, this.layout.ptr)
+      }
+      begin(target, undefined, solids !== null)
+    }
     let next = 0
     const show = ({ quads, view }: { quads: Quads; view: View }, picture?: Com) => {
       const i = next++
@@ -215,7 +233,7 @@ export class Direct3D implements Drawer {
     if (lens) {
       const { sizes, passes, last } = lens.plan(width, height, dpr), flat = { scale: 1, x: 0, y: 0 }
       const pictures = sizes.map(([w, h], i) => this.offscreen(i + 1, w, h))
-      begin(pictures[0].target)
+      world(pictures[0].texture, pictures[0].target)
       show(lists[0])
       for (const p of passes) {
         begin(pictures[p.to].target, sizes[p.to])
@@ -225,7 +243,7 @@ export class Direct3D implements Drawer {
       for (const p of last) show({ quads: p.quads, view: flat }, pictures[p.from].view)
       for (const l of lists.slice(1)) show(l)
     } else {
-      begin(screen?.target ?? this.target!)
+      world(screen?.texture ?? this.back!, screen?.target ?? this.target!)
       for (const l of lists) show(l)
     }
     if (screen) {
@@ -260,5 +278,5 @@ export class Direct3D implements Drawer {
   }
 }
 
-const blob = (b: Com): Uint8Array =>
+export const blob = (b: Com): Uint8Array =>
   new Uint8Array(toArrayBuffer(b.call(3, [], P) as Pointer, 0, Number(b.call(4, [], u64))))

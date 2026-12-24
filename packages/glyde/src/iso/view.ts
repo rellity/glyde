@@ -4,6 +4,7 @@
 import type { Scene } from '../scene'
 import type { Atlas } from '../gpu/atlas'
 import type { Quads } from '../gpu/quads'
+import type { WorldView } from '../view'
 import { Painter } from './paint'
 
 export interface IsometricOptions {
@@ -17,7 +18,7 @@ export interface IsometricOptions {
 }
 
 /** The `view` of a scene that is seen at an angle. +x goes down to the right, and +y down to the left. */
-export class Isometric {
+export class Isometric implements WorldView {
   readonly tile: number
   readonly width: number
   readonly height: number
@@ -37,6 +38,8 @@ export class Isometric {
     const across = x / this.width * this.tile, down = (y + level * this.level) / this.height * this.tile
     return { x: down + across, y: down - across }
   }
+
+  side(x: number, y: number): number { return (x - y) * Math.SQRT1_2 }
 
   /** The scene calls this to draw itself. */
   paint(scene: Scene, quads: Quads, blend: number, atlas: Atlas | null, dpr: number): boolean { return this.painter.paint(scene, quads, blend, atlas, dpr) }

@@ -147,6 +147,27 @@ const way = land.path(from, { ...to, level: 1 }, { size: 18 })          // over 
 const save = land.save(); land.load(save)                               // only what is different from what `piece` makes
 ```
 
+## Worlds with depth (an experiment)
+
+`perspective` is another `view`. The game still counts flat, with `x`, `y` and `rotation`, so physics, rays, paths and scripts stay the same. Only the picture has depth.
+
+```ts
+const pine = Mesh.join(Mesh.tube(4, 14, '#4a3326'), Mesh.cone(22, 60, '#24503f').move(0, 0, 12))
+
+class Forest extends Scene {
+  view = perspective({ away: 175, down: 0.3, ground: (x, y) => Math.sin(x / 200) * 20, sun: { from: 1, high: 0.6 } })
+  hero = this.world.spawn(Transform, Model.with({ mesh: Mesh.box(10, 14, 40, '#2f6b4f') }))
+  enter() {
+    this.world.spawn(Transform.with({ x: 90 }), Model.with({ mesh: pine, clears: 44 }))   // fades when it is in the way
+    this.world.spawn(Transform.with({ x: 40, up: 30 }), Light.with({ radius: 160 }))
+    this.camera.follow(this.hero)
+  }
+  update(dt: number) { this.view.looks += this.input.axis('left', 'right') * dt }         // away = 0 looks through their eyes
+}
+```
+
+`Lens` works on it, and `Label` stands at its entity. Not there yet: sprites, particles and `Land` in such a scene, model files, skeletons, and shadows from lamps. Lanterns (`bun run lanterns`) is a small walk made with it.
+
 ## When something goes wrong
 
 An error in a step ends the scene and shows a screen that says what happened, with a button to start again. While you develop,

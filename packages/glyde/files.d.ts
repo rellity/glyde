@@ -12,5 +12,7 @@ declare module '*.aseprite' { const drawing: import('glyde').Aseprite; export de
 declare module '*.ase' { const drawing: import('glyde').Aseprite; export default drawing }
 /** A map of the Tiled editor, for `tiled()`. */
 declare module '*.tmj' { const map: unknown; export default map }
+/** A shader of the engine, translated for Direct3D. */
+declare module '*?hlsl' { const code: string; export default code }
 /** The text of a file. */
 declare module '*?source' { const text: string; export default text }

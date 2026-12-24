@@ -1,0 +1,8 @@
+{
+  "name": "lanterns",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "glyde": "workspace:*"
+  }
+}

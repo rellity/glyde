@@ -17,6 +17,7 @@ import { faceOf, type Font } from './font'
 import type { Bounds } from './physics'
 import type { Land } from './iso/land'
 import type { Isometric } from './iso/view'
+import type { WorldView } from './view'
 import { Tiles } from './tiles'
 import { Audio, type Sound } from './sound/sound'
 import { DEFAULT_FONT } from './ui/layout'
@@ -32,9 +33,9 @@ export class Scene {
   /** Images and sounds to load before the scene starts. */
   assets: (Sheet | Sound | Font)[] = []
   camera = new Camera()
-  /** How the world is seen. Without one it is flat. `isometric()` looks at it from an angle. */
-  view: Isometric | null = null
-  /** Ground, walls and houses, for scenes with a `view`. */
+  /** How the world is seen. Without one it is flat. `isometric()` looks at it from an angle, and `perspective()` from a place in it, with real depth. */
+  view: WorldView | null = null
+  /** Ground, walls and houses, for scenes with an `isometric` view. */
   land: Land | null = null
   /** Kept when the scene is not running in a browser, so scenes can be tested. */
   input = new Input()
@@ -102,7 +103,8 @@ export class Scene {
   /** Tell the others about `view`. The game calls this before anybody needs it. */
   setView(): void {
     this.camera.view = this.view
-    if (this.land) this.land.view = this.view
+    if (this.view && 'camera' in this.view) this.view.camera = this.camera
+    if (this.land) this.land.view = this.view as Isometric | null
   }
 
   /** Advance the simulation by one step. */
@@ -141,7 +143,7 @@ export class Scene {
   }
 
   /** Between the last two steps, but not for what did not exist or had another parent at the last one. */
-  private between(e: number, blend: number, at: Place): void {
+  between(e: number, blend: number, at: Place): void {
     const { world, before } = this
     const t = world.store(Transform)
     at.x = t.x[e]; at.y = t.y[e]; at.rotation = t.rotation[e]; at.scale = t.scale[e]; at.level = t.level[e]; at.up = t.up[e]

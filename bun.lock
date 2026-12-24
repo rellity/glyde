@@ -30,6 +30,12 @@
         "glyde": "workspace:*",
       },
     },
+    "lanterns": {
+      "name": "lanterns",
+      "dependencies": {
+        "glyde": "workspace:*",
+      },
+    },
     "lastlight": {
       "name": "lastlight",
       "dependencies": {
@@ -132,6 +138,8 @@
     "firstsnow": ["firstsnow@workspace:firstsnow"],
 
     "glyde": ["glyde@workspace:packages/glyde"],
+
+    "lanterns": ["lanterns@workspace:lanterns"],
 
     "lastlight": ["lastlight@workspace:lastlight"],
 

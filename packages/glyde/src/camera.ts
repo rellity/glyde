@@ -1,5 +1,5 @@
 import type { Entity } from './ecs/world'
-import type { Isometric } from './iso/view'
+import type { WorldView } from './view'
 import type { Bounds } from './physics'
 
 export interface FollowOptions {
@@ -21,7 +21,7 @@ export class Camera {
   /** Which floor it looks at, with an `isometric` view. In between on stairs. */
   level = 0
   /** The scene sets it, from its own `view`. */
-  view: Isometric | null = null
+  view: WorldView | null = null
   zoom = 1
   /** Screen size in CSS pixels. */
   width = 800
@@ -97,7 +97,7 @@ export class Camera {
   get viewY(): number { return this.picture().y }
   private picture(): { x: number; y: number } {
     const x = this.inside(this.x, this.limits?.left, this.limits?.right, this.width), y = this.inside(this.y, this.limits?.top, this.limits?.bottom, this.height)
-    const at = this.view ? this.view.project(x, y, this.level) : { x, y }
+    const at = this.view?.camera ? { x: 0, y: 0 } : this.view ? this.view.project(x, y, this.level) : { x, y }
     at.x += this.offX
     at.y += this.offY
     return at
@@ -130,6 +130,6 @@ export class Camera {
   hear(x: number, y: number): { far: number; side: number } {
     const { view } = this
     const dx = x - (view ? this.x : this.viewX), dy = y - (view ? this.y : this.viewY)
-    return { far: Math.hypot(dx, dy), side: view ? (dx - dy) * Math.SQRT1_2 : dx }
+    return { far: Math.hypot(dx, dy), side: view ? view.side(dx, dy) : dx }
   }
 }

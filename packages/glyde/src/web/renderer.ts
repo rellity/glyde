@@ -6,6 +6,8 @@ import type { Shader } from '../gpu/shader'
 import type { Sheet } from '../gpu/sheet'
 import { PLAIN, WGSL } from '../gpu/wgsl'
 import type { Drawer, View } from '../platform'
+import type { Solids } from '../space/solids'
+import { SolidRenderer } from './solid'
 import { CanvasInk } from './text'
 
 
@@ -32,6 +34,7 @@ export class Renderer implements Drawer {
   private layers: Layer[] = []
   /** The picture before a filter comes first, and then those of a lens. */
   private pictures: Picture[] = []
+  private solid: SolidRenderer | null = null
   private disposed = false
 
   constructor(readonly canvas: HTMLCanvasElement) {
@@ -59,6 +62,7 @@ export class Renderer implements Drawer {
     this.layers = []
     this.texture = null
     this.pictures = []
+    this.solid = null
     this.atlas.reset()
     this.ok = true
     void device.lost.then((info) => {
@@ -137,19 +141,24 @@ export class Renderer implements Drawer {
     return (this.pictures[i] = { texture, view, bind: device.createBindGroup({ layout: this.imageLayout, entries: [{ binding: 0, resource: view }] }) })
   }
 
-  draw(lists: { quads: Quads; view: View }[], background: Color, time: number, filter: Shader | null, lens: Lens | null, dpr: number): void {
+  draw(lists: { quads: Quads; view: View }[], background: Color, time: number, filter: Shader | null, lens: Lens | null, dpr: number, solids: Solids | null = null): void {
     if (!this.ok) return
     const { device, canvas } = this
     this.upload()
     const [r, g, b] = channels(background)
     const encoder = device.createCommandEncoder()
-    const begin = (view: GPUTextureView) => encoder.beginRenderPass({ colorAttachments: [{
-      view, loadOp: 'clear', storeOp: 'store', clearValue: [r / 255, g / 255, b / 255, 1],
+    const begin = (view: GPUTextureView, over = false) => encoder.beginRenderPass({ colorAttachments: [{
+      view, loadOp: over ? 'load' : 'clear', storeOp: 'store', clearValue: [r / 255, g / 255, b / 255, 1],
     }] })
     const front = this.context.getCurrentTexture().createView()
     const { width, height } = canvas
     const screen = filter && this.offscreen(0, width, height)
     let pass: GPURenderPassEncoder
+    /** Begins with the world, whose meshes need a depth of their own. */
+    const world = (view: GPUTextureView) => {
+      if (solids) (this.solid ??= new SolidRenderer(device, this.format)).draw(encoder, solids, view, width, height)
+      return begin(view, solids !== null)
+    }
     /** Each has its own numbers and quads, because all are written before anything is drawn. */
     let next = 0
     const show = ({ quads, view }: { quads: Quads; view: View }, picture?: GPUBindGroup, size: readonly [number, number] = [width, height]) => {
@@ -179,7 +188,7 @@ export class Renderer implements Drawer {
     if (lens) {
       const { sizes, passes, last } = lens.plan(width, height, dpr), flat = { scale: 1, x: 0, y: 0 }
       const pictures = sizes.map(([w, h], i) => this.offscreen(i + 1, w, h))
-      pass = begin(pictures[0].view)
+      pass = world(pictures[0].view)
       show(lists[0])
       pass.end()
       for (const p of passes) {
@@ -191,7 +200,7 @@ export class Renderer implements Drawer {
       for (const p of last) show({ quads: p.quads, view: flat }, pictures[p.from].bind)
       for (const l of lists.slice(1)) show(l)
     } else {
-      pass = begin(screen?.view ?? front)
+      pass = world(screen?.view ?? front)
       for (const l of lists) show(l)
     }
     if (screen) {
