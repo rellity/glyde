@@ -10,6 +10,8 @@ declare module '*.otf' { const url: string; export default url }
 /** A drawing of Aseprite, with its frames and tags. */
 declare module '*.aseprite' { const drawing: import('glyde').Aseprite; export default drawing }
 declare module '*.ase' { const drawing: import('glyde').Aseprite; export default drawing }
+/** A model of Blender or others, with its animations. */
+declare module '*.glb' { const model: import('glyde').Figure; export default model }
 /** A map of the Tiled editor, for `tiled()`. */
 declare module '*.tmj' { const map: unknown; export default map }
 /** A shader of the engine, translated for Direct3D. */

@@ -3,6 +3,7 @@ import { Component, System, type Entity, type Part } from './ecs/world'
 import type { Shader } from './gpu/shader'
 import type { Font } from './font'
 import type { Clip, Sheet } from './gpu/sheet'
+import type { Channel } from './space/skeleton'
 
 /**
  * Where something is in the world, or from its parent if it has one. y points down and rotation is in radians.
@@ -59,16 +60,55 @@ function frameAt(times: readonly number[], time: number, loop: boolean): number 
   return loop ? 0 : times.length
 }
 
-/** Plays a Clip on the entity's Sprite. Needs `animate` in the scene's systems. */
-export const Animated = new Component({ clip: null as Clip | null, time: 0, speed: 1 })
+/** An animation of a model from a file. */
+export interface Motion {
+  readonly name: string
+  /** How long it is. */
+  readonly seconds: number
+  readonly loop: boolean
+  /** The same, but it stops at its end. */
+  readonly once: Motion
+  /** Null until it is loaded. */
+  readonly channels: readonly Channel[] | null
+}
+/** A motion that covers the ones before it by `much`, from 0 to 1. */
+export interface Playing { clip: Motion; time: number; much: number }
 
-export const animate = new System([Sprite, Animated], (sprite, state, { dt }) => {
-  const { clip } = state
+/**
+ * Plays a Clip on the entity's Sprite, or a motion on its Model. Needs `animate` in the scene's systems.
+ * Another motion starts at its beginning, and in `fade` seconds the model moves over to it.
+ */
+export const Animated = new Component({ clip: null as Clip | Motion | null, time: 0, speed: 1, fade: 0.2, /** Set by `animate`. */ playing: [] as Playing[] })
+
+export const animate = new System([Animated], (state, step) => {
+  const { clip } = state, { dt } = step
   if (!clip) return
+  if (!('frames' in clip)) { move(state, clip, dt); return }
+  if (!step.world.has(step.index, Sprite)) return
+  const sprite = step.world.view(step.index, Sprite)
   const at = clip.times ? frameAt(clip.times, state.time, clip.loop) : Math.floor(state.time * clip.fps + 1e-6)
   sprite.frame = clip.frames[clip.loop ? at % clip.frames.length : Math.min(at, clip.frames.length - 1)]
   state.time += dt * state.speed
 })
+
+function move(state: { time: number; speed: number; fade: number; playing: Playing[] }, clip: Motion, dt: number): void {
+  const { playing } = state, last = playing.at(-1)
+  if (last?.clip !== clip) {
+    // A time that the game just set is where it starts.
+    if (last && state.time === last.time) state.time = 0
+    playing.push({ clip, time: state.time, much: last && state.fade > 0 ? 0 : 1 })
+  }
+  const top = playing.at(-1)!
+  top.time = state.time
+  for (const p of playing) p.time += dt * state.speed
+  state.time = top.time
+  for (const p of playing) if (p.much < 1) p.much = Math.min(1, p.much + dt / state.fade)
+  // What is fully covered is over. A game that changes its mind in every step should not collect them.
+  let first = playing.length - 1
+  while (first > 0 && playing[first].much < 1) first--
+  first = Math.max(first, playing.length - 6)
+  if (first > 0) playing.splice(0, first)
+}
 
 /** Text in the world, centred on the Transform. For short-lived things like damage numbers: it is not in the mirror. */
 export const Label = new Component({ text: '', font: null as Font | string | null, size: 16, weight: 700, color: 0xffffffff, shadow: 0, opacity: 1, z: 0 })

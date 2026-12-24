@@ -1,9 +1,41 @@
 // Shapes with depth. x and y are those of the map, and the third number is up.
 
 import { color, type ColorInput } from '../core/color'
+import type { Skeleton } from './skeleton'
 
-/** Words for each corner: place, direction, color. */
-export const MESH_STRIDE = 7
+/** Words for each corner: place, direction, color, place in the picture, four joints, how much each of them counts, and how much it shines. */
+export const MESH_STRIDE = 12
+
+let pictures = 0
+/** What a mesh from a file wears. */
+export class Picture {
+  readonly id = ++pictures
+  /** Itself, and then always half as large. Only one for pixel art, which is never blended. */
+  readonly levels: { width: number; height: number; pixels: Uint8ClampedArray<ArrayBuffer> }[]
+  constructor(width: number, height: number, pixels: Uint8ClampedArray<ArrayBuffer>, crisp: boolean) {
+    this.levels = [{ width, height, pixels }]
+    while (!crisp && Math.max(width, height) > 1) {
+      const from = this.levels.at(-1)!, w = Math.max(1, width >> 1), h = Math.max(1, height >> 1), out = new Uint8ClampedArray(w * h * 4)
+      const right = width > 1 ? 4 : 0, below = height > 1 ? width * 4 : 0
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const a = (y * 2 * width * (below ? 1 : 0) + x * 2 * (right ? 1 : 0)) * 4, o = (y * w + x) * 4, p = from.pixels
+        for (let k = 0; k < 4; k++) out[o + k] = (p[a + k] + p[a + right + k] + p[a + below + k] + p[a + right + below + k]) / 4
+      }
+      this.levels.push({ width: w, height: h, pixels: out })
+      width = w; height = h
+    }
+  }
+}
+/** Some triangles of a mesh that are drawn together. */
+export interface MeshPart {
+  first: number
+  count: number
+  picture: Picture | null
+  /** Seen from behind too. */
+  both: boolean
+  /** One can see through some of it. */
+  holes: boolean
+}
 
 export interface MeshOptions {
   /** How many sides something round has. Up to 8 they stay flat, for a carved look. */
@@ -27,11 +59,28 @@ let ids = 0
 export class Mesh {
   readonly id = ++ids
   /** From 0, 0, 0 to the corner that is farthest away. */
-  readonly radius: number
-  constructor(readonly corners: Float32Array<ArrayBuffer>, readonly triangles: Uint32Array<ArrayBuffer>) {
+  radius = 0
+  /** Of a model that can move. */
+  skeleton: Skeleton | null = null
+  private file = false
+  constructor(public corners: Float32Array<ArrayBuffer>, public triangles: Uint32Array<ArrayBuffer>, public parts: MeshPart[] = [{ first: 0, count: triangles.length, picture: null, both: false, holes: seeThrough(corners) }]) {
     let far = 0
     for (let i = 0; i < corners.length; i += MESH_STRIDE) far = Math.max(far, corners[i] ** 2 + corners[i + 1] ** 2 + corners[i + 2] ** 2)
     this.radius = Math.sqrt(far)
+  }
+  /** For a file, which comes later. */
+  static empty(): Mesh { const m = new Mesh(new Float32Array(0), new Uint32Array(0)); m.file = true; return m }
+  fill(corners: Float32Array<ArrayBuffer>, triangles: Uint32Array<ArrayBuffer>, parts: MeshPart[], skeleton: Skeleton | null, radius: number): void {
+    Object.assign(this, { corners, triangles, parts, skeleton, radius })
+  }
+  /** Counts up when the corners changed after they were made. */
+  version = 0
+  /** For `tall` of a file. A skeleton does it for its corners. */
+  resize(k: number): void {
+    this.radius *= k
+    if (this.skeleton) { this.skeleton.scale *= k; return }
+    for (let i = 0; i < this.corners.length; i += MESH_STRIDE) for (let n = 0; n < 3; n++) this.corners[i + n] *= k
+    this.version++
   }
 
   /** A box: along x, along y, and how high. */
@@ -97,18 +146,27 @@ export class Mesh {
 
   static join(...meshes: Mesh[]): Mesh {
     const corners = new Float32Array(meshes.reduce((n, m) => n + m.corners.length, 0)), triangles = new Uint32Array(meshes.reduce((n, m) => n + m.triangles.length, 0))
+    const parts: MeshPart[] = []
     let c = 0, t = 0
     for (const m of meshes) {
+      m.own()
+      for (const p of m.parts) {
+        const last = parts.at(-1)
+        if (last && last.picture === p.picture && last.both === p.both && last.holes === p.holes) last.count += p.count
+        else parts.push({ ...p, first: t + p.first })
+      }
       // As words, because a color read as a number can be NaN, and come out as another one.
       new Uint32Array(corners.buffer).set(new Uint32Array(m.corners.buffer), c)
       for (let i = 0; i < m.triangles.length; i++) triangles[t + i] = m.triangles[i] + c / MESH_STRIDE
       c += m.corners.length
       t += m.triangles.length
     }
-    return new Mesh(corners, triangles)
+    return new Mesh(corners, triangles, parts)
   }
 
+  private own(): void { if (this.file) throw new Error('The mesh of a file cannot be changed or joined. Use tall(), the Transform, or children.') }
   private each(change: (corner: Float32Array, words: Uint32Array) => void, mirrored = false): Mesh {
+    this.own()
     const corners = new Float32Array(this.corners.buffer.slice(0)), triangles = this.triangles.slice()
     for (let i = 0; i < corners.length; i += MESH_STRIDE) change(corners.subarray(i, i + MESH_STRIDE), new Uint32Array(corners.buffer, i * 4, MESH_STRIDE))
     // The front of a triangle is where its corners go around clockwise.
@@ -143,6 +201,13 @@ export function turned<T extends Float32Array | Float64Array>(m: T, x: number, y
   m[4] = s * ct * scale; m[5] = (c * cr - s * st * sr) * scale; m[6] = (-s * st * cr - c * sr) * scale; m[7] = y
   m[8] = st * scale; m[9] = ct * sr * scale; m[10] = ct * cr * scale; m[11] = up
   return m
+}
+
+/** Has any color some alpha? */
+function seeThrough(corners: Float32Array<ArrayBuffer>): boolean {
+  const words = new Uint32Array(corners.buffer)
+  for (let i = 6; i < words.length; i += MESH_STRIDE) if (words[i] >>> 24 < 255) return true
+  return false
 }
 
 class Builder {

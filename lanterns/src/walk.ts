@@ -1,4 +1,7 @@
-import { Body, button, clamp, column, heading, layers, lens, lerp, Light, live, mix, Model, Mover, perspective, ray, row, Scene, signal, smoothstep, stack, style, text, Transform, when, type Entity, type Pointer } from 'glyde'
+import { animate, Animated, Body, button, clamp, column, heading, Held, layers, lens, lerp, Light, live, mix, Model, Mover, perspective, ray, row, Scene, signal, smoothstep, stack, style, text, Transform, when, type Entity, type Pointer } from 'glyde'
+import deer from './deer.glb'
+import robot from './robot.glb'
+import walker from './walker.glb'
 import * as models from './models'
 import { sounds } from './sounds'
 import { ground, height, POSTS, REACH, scattered } from './valley'
@@ -7,11 +10,12 @@ const { wall } = layers('wall')
 const FLAKES = 380, STARS = 130, PRINTS = 90
 const turnTo = (from: number, to: number) => { const d = (to - from) % (Math.PI * 2); return d > Math.PI ? d - Math.PI * 2 : d < -Math.PI ? d + Math.PI * 2 : d }
 
-interface Deer { at: Entity; legs: Entity[]; looks: number; speed: number; left: number; walked: number }
+interface Deer { at: Entity; looks: number; speed: number; left: number; eats: boolean }
 interface Post { x: number; y: number; flame: Entity; light: Entity; beam: Entity; lit: boolean; since: number }
 
 export class Walk extends Scene {
-  assets = Object.values(sounds)
+  assets = [...Object.values(sounds), walker.tall(54), deer.tall(76), robot.tall(50)]
+  systems = [animate]
   background = '#1a2542' as `#${string}`
   // The game is a flat map, as always. Only this line makes it a world with depth.
   view = perspective({ ground: height, away: 175, high: 40, looks: -Math.PI / 2 - 0.35, down: 0.24, sight: 1500, shadows: 420, sky: '#0a1230', sun: { from: 2.5, high: 0.75, color: '#9db8ff', strength: 0.5 } })
@@ -27,14 +31,10 @@ export class Walk extends Scene {
   first = signal(false)
   done = signal(false)
 
-  private hero = this.world.spawn(Transform.with({ x: 0, y: 175, rotation: 1.2 }), Body.with({ width: 16, height: 16, mass: 0 }))
-  private parts = [
-    this.hero.spawn(Transform, Model.with({ mesh: models.walker.body })),
-    ...[-1, 1].map((s) => this.hero.spawn(Transform.with({ y: s * 3.6, up: 15 }), Model.with({ mesh: models.walker.leg }))),
-    ...[-1, 1].map((s) => this.hero.spawn(Transform.with({ y: s * 9, up: 30 }), Model.with({ mesh: models.walker.arm, roll: s * -0.18 }))),
-  ]
-  private lamp = this.parts[4].spawn(Transform.with({ up: -18 }), Model.with({ mesh: models.handLamp, shadow: false }))
+  private hero = this.world.spawn(Transform.with({ x: 0, y: 175, rotation: 1.2 }), Body.with({ width: 16, height: 16, mass: 0 }), Model.with({ mesh: walker.mesh }), Animated.with({ clip: walker.clips.Stand }))
+  private lamp = this.hero.spawn(Transform.with({ up: -2 }), Held.with({ joint: 'Hand.R' }), Model.with({ mesh: models.handLamp, shadow: false }))
   private glow = this.lamp.spawn(Transform, Model.with({ mesh: models.handFlame, glow: 1, shadow: false }))
+  private robot = this.world.spawn(Transform.with({ x: 78, y: 128, rotation: 1.6 }), Body.with({ radius: 13, mass: 0 }), Model.with({ mesh: robot.mesh }), Animated.with({ clip: robot.clips.Idle }))
   private shine = this.hero.spawn(Transform.with({ x: 12, y: 9, up: 20 }), Light.with({ radius: 150, color: 0xff6ab4ff, strength: 0.6 }))
   private mover = new Mover(this.hero)
   private posts: Post[] = []
@@ -45,6 +45,8 @@ export class Walk extends Scene {
   private walked = 0
   private strode = 0
   private rise = 0
+  /** Seconds that the hand is still up at a lantern. */
+  private reach = 0
   private time = 0
   private distance = 175
   private touched = 9
@@ -80,9 +82,8 @@ export class Walk extends Scene {
     }
     for (let i = 0; i < 7; i++) {
       const a = i * 1.9 + 0.6, far = 420 + i * 110
-      const at = world.spawn(Transform.with({ x: Math.cos(a) * far, y: Math.sin(a) * far, rotation: a, scale: 0.85 + i % 3 * 0.12 }), Model.with({ mesh: models.deer.body }))
-      const legs = [[13, 4], [13, -4], [-14, 4], [-14, -4]].map(([x, y]) => at.spawn(Transform.with({ x, y, up: 27 }), Model.with({ mesh: models.deer.leg })))
-      this.herd.push({ at, legs, looks: a, speed: 0, left: i, walked: 0 })
+      const at = world.spawn(Transform.with({ x: Math.cos(a) * far, y: Math.sin(a) * far, rotation: a, scale: 0.85 + i % 3 * 0.12 }), Model.with({ mesh: deer.mesh }), Animated.with({ clip: deer.clips.Stand, time: i, fade: 0.35 }))
+      this.herd.push({ at, looks: a, speed: 0, left: i, eats: i % 2 > 0 })
     }
     for (let i = 0; i < FLAKES; i++) this.flakes.push(world.spawn(Transform.with({ x: Math.random() * 900, y: Math.random() * 900, up: Math.random() * 400, scale: 0.7 + Math.random() * 0.8 }), Model.with({ mesh: models.flake, glow: 0.35, floats: true, shadow: false })))
     for (let i = 0; i < STARS; i++) this.stars.push(world.spawn(Transform.with({ rotation: i * 2.4, level: 0, scale: 1.4 + (i * 7 % 5) * 0.5 }), Model.with({ mesh: models.star, glow: 2, floats: true, shadow: false })))
@@ -116,6 +117,7 @@ export class Walk extends Scene {
       if (at.up <= 0) { at.up = 0; this.rise = 0; this.audio.play(sounds.land, { volume: 0.5 }) }
     }
     this.stride(Math.hypot(at.x - from.x, at.y - from.y), dt)
+    this.greet(dt)
 
     const post = this.posts.find((p) => !p.lit && Math.hypot(p.x - at.x, p.y - at.y) < 58)
     this.near.value = Boolean(post)
@@ -148,7 +150,7 @@ export class Walk extends Scene {
     this.distance += (want - this.distance) * Math.min(1, dt * (want < this.distance ? 14 : 4))
     view.away = this.distance < 2 ? 0 : this.distance
     view.wide = lerp(1.05, 0.9, clamp(this.distance / 100))
-    for (const [i, p] of this.parts.entries()) p.get(Model).mesh = this.distance < 14 ? null : i === 0 ? models.walker.body : i < 3 ? models.walker.leg : models.walker.arm
+    this.hero.get(Model).mesh = this.distance < 14 ? null : walker.mesh
     this.lamp.get(Model).mesh = this.distance < 14 ? null : models.handLamp
     this.glow.get(Model).mesh = this.distance < 14 ? null : models.handFlame
     if (this.first.peek()) at.rotation = view.looks
@@ -159,11 +161,12 @@ export class Walk extends Scene {
     const { at } = this
     this.strode += (far / dt - this.strode) * Math.min(1, dt * 10)
     if (at.up === 0) this.walked += far
-    const swing = Math.sin(this.walked / 9) * Math.min(0.75, this.strode / 160)
-    const [body, l, r, a, b] = this.parts.map((p) => p.get(Model))
-    l.tilt = swing; r.tilt = -swing; a.tilt = -swing * 0.8; b.tilt = 0.55 + swing * 0.2
-    body.tilt = -this.strode / 1600
-    this.lamp.get(Model).tilt = -b.tilt + Math.sin(this.time * 3) * 0.05
+    this.reach = Math.max(0, this.reach - dt)
+    const acts = this.hero.get(Animated), { Stand, Walk, Run, Jump, Light: lights, Cheer } = walker.clips, { strode } = this
+    const next = at.up > 2 ? Jump : this.reach && strode < 60 ? lights.once : strode > 150 ? Run : strode > 12 ? Walk : this.dawn > 0.5 ? Cheer : Stand
+    acts.clip = next
+    // As fast as the feet need, or they would slide.
+    acts.speed = next === Walk ? strode * Walk.seconds / 54 : next === Run ? strode * Run.seconds / 92 : 1
     if (Math.floor(this.walked / 28) === Math.floor((this.walked - far) / 28) || at.up > 0) return
     const side = Math.floor(this.walked / 28) % 2 ? 4 : -4
     this.audio.play(sounds.step, { volume: 0.35, rate: 0.9 + Math.random() * 0.2 })
@@ -175,6 +178,8 @@ export class Walk extends Scene {
 
   kindle(p: Post) {
     p.lit = true
+    this.reach = walker.clips.Light.seconds
+    this.at.rotation = Math.atan2(p.y - this.at.y, p.x - this.at.x)
     p.flame.get(Model).mesh = models.flame
     this.lit.value++
     this.hint.value = ''
@@ -189,22 +194,29 @@ export class Walk extends Scene {
     this.done.value = true
   }
 
+  /** The robot came with its own animations. It waves to who comes near, and dances in the morning. */
+  private greet(dt: number) {
+    const at = this.robot.get(Transform), acts = this.robot.get(Animated), { Idle, Wave, Dance } = robot.clips
+    const dx = this.at.x - at.x, dy = this.at.y - at.y, near = Math.hypot(dx, dy) < 120
+    if (near) at.rotation += turnTo(at.rotation, Math.atan2(dy, dx)) * Math.min(1, dt * 3)
+    acts.clip = this.dawn > 0.4 ? Dance : near ? Wave : Idle
+  }
+
   private graze(d: Deer, dt: number) {
     const at = d.at.get(Transform), { x, y } = this.at
     const dx = at.x - x, dy = at.y - y, far = Math.hypot(dx, dy)
     d.left -= dt
     if (far < 150 && d.speed < 200) { d.speed = 250; d.left = 2.2; d.looks = Math.atan2(dy, dx) + (Math.random() - 0.5) * 0.8 }
-    else if (d.left < 0) { d.speed = Math.random() < 0.5 ? 0 : 38; d.left = 2 + Math.random() * 5; d.looks += (Math.random() - 0.5) * 2 }
+    else if (d.left < 0) { d.speed = Math.random() < 0.6 ? 0 : 38; d.eats = Math.random() < 0.7; d.left = 2 + Math.random() * 5; d.looks += (Math.random() - 0.5) * 2 }
     if (Math.hypot(at.x, at.y) > REACH * 0.8 || Math.hypot(at.x, at.y) < 240) d.looks = Math.atan2(at.y, at.x) + (Math.hypot(at.x, at.y) < 240 ? 0 : Math.PI)
     // Around trees and posts.
     if (d.speed && ray(this.world, at, { x: at.x + Math.cos(d.looks) * 60, y: at.y + Math.sin(d.looks) * 60 }, { ignore: this.hero })) d.looks += dt * 6
     at.rotation += turnTo(at.rotation, d.looks) * Math.min(1, dt * 6)
     at.x += Math.cos(at.rotation) * d.speed * dt
     at.y += Math.sin(at.rotation) * d.speed * dt
-    d.walked += d.speed * dt
-    const run = d.speed > 100
-    at.up = run ? Math.abs(Math.sin(d.walked / 34)) * 11 : 0
-    d.legs.forEach((leg, i) => { leg.get(Model).tilt = d.speed ? Math.sin(d.walked / (run ? 17 : 10) + (run ? (i < 2 ? 0 : 2) : [0, 3.1, 3.1, 0][i])) * (run ? 0.8 : 0.4) : 0 })
+    const acts = d.at.get(Animated), { Stand, Graze, Walk, Run } = deer.clips
+    acts.clip = d.speed > 100 ? Run : d.speed ? Walk : d.eats ? Graze : Stand
+    acts.speed = d.speed > 100 ? 1 : d.speed ? 1.1 : 1
   }
 
   private weather(dt: number) {

@@ -14,7 +14,8 @@ import { imageSize, type Played } from './page'
 export async function play(load: () => Promise<{ default: new () => Window }>): Promise<void> {
   setPlatform({
     host: () => { throw new Error('there is no window yet') },
-    image: async (url) => ({ ...imageSize(readFileSync(join(import.meta.dir, basename(url)))), pixels: new Uint8ClampedArray(0) }),
+    bytes: async (url) => new Uint8Array(readFileSync(join(import.meta.dir, basename(url)))),
+    image: async (from) => ({ ...(typeof from === 'string' ? imageSize(readFileSync(join(import.meta.dir, basename(from)))) : { width: 1, height: 1 }), pixels: new Uint8ClampedArray(0) }),
     font: async () => {},
     sound: async () => ({ channels: [new Float32Array(1)], rate: 44_100 }),
     // The page lays its text out by itself, so this only has to be about right.

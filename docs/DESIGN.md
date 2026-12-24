@@ -106,6 +106,10 @@ This is an experiment. `perspective` is a second `WorldView`, so all rules about
 
 Meshes are made in code, since games here are TypeScript only. Equal meshes are drawn with one call, and the matrix of each thing is worked out on the CPU, where the parents are known. The sun has one shadow map around what the camera follows. Lamps have no shadows, so they shine through walls: up to 16 of the nearest are lit. Things that are half solid leave out pixels in a pattern, because sorting them would undo the drawing in one call.
 
+Models come as `.glb`, because everything can write it, and one file has all. The build reads each once, to know its height and the names of its clips and to explain mistakes, and the game reads it again when it loads. All meshes of a file become one, with a part for each picture, so a model is one thing to draw. What is not on a skeleton but moves, such as a wheel, is treated as if it had a joint of its own. Poses are worked out on the CPU, where children that are held need them too, and the GPU bends the corners. So a crowd in different poses is still one call.
+
+`Animated` keeps a list of what plays. A new clip goes on top and covers the others little by little, and what is covered is dropped. This way nothing jumps, even if the clip changes again before that is done.
+
 The shader is WGSL inside the engine, and the build translates it for Direct3D. Quads, text and `lens` come after it and are the same as in flat games.
 
 ## Particles

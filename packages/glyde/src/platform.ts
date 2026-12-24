@@ -92,8 +92,10 @@ export interface Host {
 
 export interface Platform {
   host(window: Window, events: HostEvents): Host
-  /** Pixels are premultiplied. */
-  image(url: string): Promise<{ width: number; height: number; pixels: Uint8ClampedArray<ArrayBuffer> }>
+  /** What is in a file. */
+  bytes(url: string): Promise<Uint8Array<ArrayBuffer>>
+  /** Of a file, or the bytes of one. Pixels are premultiplied. */
+  image(from: string | Uint8Array<ArrayBuffer>): Promise<{ width: number; height: number; pixels: Uint8ClampedArray<ArrayBuffer> }>
   /** Makes the font in a file known as `name`. */
   font(url: string, name: string): Promise<void>
   /** One array per channel. */

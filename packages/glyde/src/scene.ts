@@ -17,6 +17,7 @@ import { faceOf, type Font } from './font'
 import type { Bounds } from './physics'
 import type { Land } from './iso/land'
 import type { Isometric } from './iso/view'
+import type { Figure } from './space/figure'
 import type { WorldView } from './view'
 import { Tiles } from './tiles'
 import { Audio, type Sound } from './sound/sound'
@@ -30,8 +31,8 @@ export class Scene {
   world = new World()
   /** Run in order, once per step. */
   systems: Runner[] = []
-  /** Images and sounds to load before the scene starts. */
-  assets: (Sheet | Sound | Font)[] = []
+  /** Images, sounds, fonts and models to load before the scene starts. */
+  assets: (Sheet | Sound | Font | Figure)[] = []
   camera = new Camera()
   /** How the world is seen. Without one it is flat. `isometric()` looks at it from an angle, and `perspective()` from a place in it, with real depth. */
   view: WorldView | null = null

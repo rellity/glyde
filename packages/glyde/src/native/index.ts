@@ -164,7 +164,7 @@ class WindowsHost implements Host {
   }
 }
 
-const load = async (path: string): Promise<Uint8Array> => new Uint8Array(await Bun.file(path).arrayBuffer())
+const load = async (path: string): Promise<Uint8Array<ArrayBuffer>> => new Uint8Array(await Bun.file(path).arrayBuffer())
 
 const fileOf = (name: string) => join(process.env.APPDATA ?? '.', 'glyde', `${name}.json`)
 
@@ -183,7 +183,8 @@ setPlatform({
   measurer: gdiMeasurer,
   // Web addresses only: Windows would start a program just as happily.
   openLink: (url) => { if (/^https?:\/\//.test(url)) shell().ShellExecuteW(null, wide('open'), wide(url), null, null, 1) },
-  image: async (path) => readPng(await load(path)),
+  bytes: load,
+  image: async (from) => readPng(typeof from === 'string' ? await load(from) : from),
   font: async (path, name) => addFont(name, await load(path)),
   sound: async (path) => readWav(await load(path)),
 })

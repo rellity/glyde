@@ -4,7 +4,7 @@
 import { alpha, channels, color, type ColorInput } from '../core/color'
 import { smoothstep } from '../core/math'
 import { Component, type World } from '../ecs/world'
-import { Label, place, Shape, Sprite, Transform, type Place } from '../components'
+import { Animated, Label, place, Shape, Sprite, Transform, type Place, type Playing } from '../components'
 import type { Camera } from '../camera'
 import type { Atlas } from '../gpu/atlas'
 import type { Quads } from '../gpu/quads'
@@ -12,6 +12,7 @@ import type { Scene } from '../scene'
 import { Light } from '../iso/light'
 import type { WorldView } from '../view'
 import { Mesh, turned } from './mesh'
+import type { Pose } from './skeleton'
 import { LAMPS, SHADOW, Solids } from './solids'
 
 /**
@@ -21,6 +22,12 @@ import { LAMPS, SHADOW, Solids } from './solids'
  * With `floats` it does not follow the hills, and without `shadow` the sun shines through it.
  */
 export const Model = new Component({ mesh: null as Mesh | null, color: 0xffffffff, glow: 0, tilt: 0, roll: 0, floats: false, shadow: true, clears: 0 })
+
+/**
+ * For a child of a model from a file: it is held by that joint, and moves and turns with it. Its Transform is where it is from there.
+ * `Held.with({ joint: 'Hand.R' })`
+ */
+export const Held = new Component({ joint: '' })
 
 export interface Sun {
   /** Where it stands: a direction on the map, and how high, both in radians. */
@@ -55,6 +62,7 @@ export interface PerspectiveOptions {
 
 const LINEAR = Float32Array.from({ length: 256 }, (_, i) => (i / 255) ** 2.2)
 const NEAR = 4
+const NOTHING: readonly Playing[] = []
 /** All around, and seen from inside. */
 const HEAVEN = /* @__PURE__ */ Mesh.ball(1, '#fff', { sides: 24 }).move(0, 0, -1)
 
@@ -140,6 +148,23 @@ export class Perspective implements WorldView {
   private own = new Float64Array(12)
   private sum = new Float64Array(12)
   private outer = new Float64Array(12)
+  private held = new Float64Array(12)
+
+  /** Of all that move, by row. They are used again in the next picture, and `paint` is when they were worked out. */
+  private poses = new Map<number, { pose: Pose; mesh: Mesh; paint: number; first: number }>()
+  private paints = 0
+  private posed(world: World, e: number) {
+    const mesh = world.has(e, Model) ? world.store(Model).mesh[e] : null, skeleton = mesh?.skeleton
+    if (!mesh || !skeleton) return null
+    let had = this.poses.get(e)
+    if (had?.mesh !== mesh) this.poses.set(e, (had = { pose: { rows: new Float32Array(skeleton.count * 12), worlds: new Float32Array(skeleton.names.length * 12) }, mesh, paint: -1, first: -1 }))
+    if (had.paint !== this.paints) {
+      had.paint = this.paints
+      had.first = -1
+      skeleton.pose(world.has(e, Animated) ? world.store(Animated).playing[e] : NOTHING, had.pose)
+    }
+    return had
+  }
 
   /** The matrix of a row, with all its parents. */
   private matrix(scene: Scene, world: World, e: number, blend: number): Float64Array {
@@ -150,18 +175,25 @@ export class Perspective implements WorldView {
     const own = world.has(e, Model)
     scene.between(e, blend, at)
     turned(m, at.x, at.y, at.up + at.level * this.level, at.rotation, own ? tilt[e] : 0, own ? roll[e] : 0, at.scale)
-    for (let p = world.parents[e]; p >= 0; p = world.parents[p]) {
-      if (!world.has(p, Transform)) continue
-      root = p
-      const leans = world.has(p, Model)
-      scene.between(p, blend, at)
-      const o = turned(this.outer, at.x, at.y, at.up + at.level * this.level, at.rotation, leans ? tilt[p] : 0, leans ? roll[p] : 0, at.scale)
+    const over = (o: Float64Array) => {
       const to = m === this.own ? this.sum : this.own
       for (let r = 0; r < 12; r += 4) {
         for (let c = 0; c < 4; c++) to[r + c] = o[r] * m[c] + o[r + 1] * m[4 + c] + o[r + 2] * m[8 + c]
         to[r + 3] += o[r + 3]
       }
       m = to
+    }
+    for (let p = world.parents[e], child = e; p >= 0; child = p, p = world.parents[p]) {
+      if (world.has(child, Held)) {
+        const joint = world.store(Held).joint[child], by = this.posed(world, p)
+        if (by && !by.mesh.skeleton!.hold(joint, by.pose, this.held)) throw new Error(`There is no joint "${joint}". There are: ${by.mesh.skeleton!.names.join(', ')}`)
+        if (by) over(this.held)
+      }
+      if (!world.has(p, Transform)) continue
+      root = p
+      const leans = world.has(p, Model)
+      scene.between(p, blend, at)
+      over(turned(this.outer, at.x, at.y, at.up + at.level * this.level, at.rotation, leans ? tilt[p] : 0, leans ? roll[p] : 0, at.scale))
     }
     if (this.ground && !(world.has(root, Model) && floats[root])) m[11] += this.ground(at.x, at.y)
     return m
@@ -174,7 +206,9 @@ export class Perspective implements WorldView {
     // Behind the one it follows, it hides nothing.
     if (t > 1) return c
     const k = Math.max(0, t), off = Math.hypot(eye.x + dx * k - x, eye.y + dy * k - y)
-    return alpha(c, channels(c)[3] * (0.12 + 0.88 * smoothstep(wide * 0.7, wide * 1.3, off)))
+    // Right in front of the eye even a little of it would be everywhere.
+    const least = 0.12 * smoothstep(wide * 1.2, wide * 2.2, Math.hypot(eye.x - x, eye.y - y))
+    return alpha(c, channels(c)[3] * (least + (1 - least) * smoothstep(wide * 0.7, wide * 1.3, off)))
   }
 
   private groups = new Map<Mesh, number[]>()
@@ -184,6 +218,9 @@ export class Perspective implements WorldView {
     if (!camera) return true
     this.aim()
     solids.clear()
+    this.paints++
+    // Rows of things that are gone, now and then.
+    if (this.paints % 600 === 0) for (const [e, { paint }] of this.poses) if (this.paints - paint > 600) this.poses.delete(e)
     const w = camera.width / 2 / this.focus / camera.zoom, h = camera.height / 2 / this.focus / camera.zoom
     const leanX = Math.hypot(1, w), leanY = Math.hypot(1, h)
     const model = world.store(Model), transform = world.store(Transform)
@@ -192,7 +229,7 @@ export class Perspective implements WorldView {
     for (const list of this.groups.values()) list.length = 0
     for (let i = 0; i < found.count; i++) {
       const e = found.entities[i], mesh = model.mesh[e]
-      if (!mesh) continue
+      if (!mesh?.triangles.length) continue
       if (world.parents[e] < 0) {
         // Most things are far away or behind, and are left out before anything is calculated.
         const r = mesh.radius * transform.scale[e] + 60, dx = transform.x[e] - eye.x, dy = transform.y[e] - eye.y
@@ -209,7 +246,8 @@ export class Perspective implements WorldView {
         for (const e of list) {
           if (Boolean(model.shadow[e]) !== casts) continue
           const m = this.matrix(scene, world, e, blend)
-          const r = mesh.radius * Math.hypot(m[0], m[4], m[8])
+          // Something that moves can reach farther than when it rests.
+          const r = mesh.radius * Math.hypot(m[0], m[4], m[8]) * (mesh.skeleton ? 1.6 : 1)
           const dx = m[3] - eye.x, dy = m[7] - eye.y, dh = m[11] - eye.up
           const far = dx * ax + dy * ay + dh * ah
           const seen = far > -r && far < sight + r && Math.abs(dx * rx + dy * ry) < far * w + r * leanX && Math.abs(dx * ux + dy * uy + dh * uh) < far * h + r * leanY
@@ -220,6 +258,9 @@ export class Perspective implements WorldView {
           const clears = model.clears[e] * Math.hypot(m[0], m[4], m[8])
           solids.words[o + 12] = clears > 0 ? this.cleared(model.color[e], m[3], m[7], clears) : model.color[e]
           solids.things[o + 13] = model.glow[e]
+          const moved = this.posed(world, e)
+          if (moved && moved.first < 0) moved.first = solids.pose(moved.pose.rows)
+          solids.things[o + 14] = moved ? moved.first : -1
         }
         if (solids.count > start) solids.batches.push({ mesh, start, count: solids.count - start, casts })
       }
@@ -228,6 +269,7 @@ export class Perspective implements WorldView {
     solids.things.set([-size, 0, 0, eye.x, 0, size, 0, eye.y, 0, 0, size, eye.up], o)
     solids.words[o + 12] = 0xffffffff
     solids.things[o + 13] = -1
+    solids.things[o + 14] = -1
     solids.batches.push({ mesh: HEAVEN, start: solids.count - 1, count: 1, casts: false })
     this.numbers(scene, blend, w, h)
 

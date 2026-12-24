@@ -204,8 +204,9 @@ setPlatform({
     document.fonts.add(await face.load())
   },
   sound: async (url) => decodeSound(await (await read(url)).arrayBuffer()),
-  async image(url) {
-    const bitmap = await createImageBitmap(await (await read(url)).blob())
+  bytes: async (url) => new Uint8Array(await (await read(url)).arrayBuffer()),
+  async image(from) {
+    const bitmap = await createImageBitmap(typeof from === 'string' ? await (await read(from)).blob() : new Blob([from]))
     const { width, height } = bitmap
     const ctx = new OffscreenCanvas(width, height).getContext('2d')!
     ctx.drawImage(bitmap, 0, 0)

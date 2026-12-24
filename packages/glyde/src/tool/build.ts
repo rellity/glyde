@@ -59,7 +59,7 @@ async function drawing(path: string) {
 
 function glyde({ root, target, dev }: BuildOptions, source?: string): BunPlugin {
   const shaders = new ShaderCompiler()
-  /** Drawn from files of Aseprite. */
+  /** Drawn from files of Aseprite, and models. */
   const sheets = new Map<string, Uint8Array>()
   return {
     name: 'glyde',
@@ -98,6 +98,16 @@ function glyde({ root, target, dev }: BuildOptions, source?: string): BunPlugin 
       })
       build.onResolve({ filter: /\?sheet$/ }, ({ path }) => ({ path: path.slice(0, -6), namespace: 'aseprite' }))
       build.onLoad({ filter: /.*/, namespace: 'aseprite' }, ({ path }) => ({ loader: 'file', contents: sheets.get(path)! }))
+      // A model stays a file. The code knows how high it is, and its animations.
+      build.onLoad({ filter: /\.glb$/, namespace: 'file' }, async ({ path }) => {
+        const { figureCode, forWindows } = await import('./glb')
+        const bytes = await Bun.file(path).bytes()
+        const code = figureCode(path, bytes, 'url')
+        // Another name, or the bundler takes the file for the code about it.
+        const file = path.replace(/\.glb$/, '.model.glb')
+        sheets.set(file, target === 'native' ? forWindows(basename(path), bytes) : bytes)
+        return { loader: 'js', contents: `import url from ${JSON.stringify(`${file}?sheet`)}\n${code}` }
+      })
       build.onLoad({ filter: /\.ts$/, namespace: 'file' }, async ({ path }) => {
         const text = await Bun.file(path).text()
         const contents = await shaders.transform(path, text, async (wgsl) => {
@@ -177,7 +187,7 @@ async function bundle(options: BuildOptions, source: string): Promise<Map<string
   if (!result.success) throw new AggregateError(result.logs, 'The build failed')
   return new Map(result.outputs.map((o) => [basename(o.path), o]))
 }
-const LOADERS = { '.tmj': 'json', ...Object.fromEntries(['.png', '.jpg', '.jpeg', '.webp', '.wav', '.ogg', '.mp3', '.ttf', '.otf'].map((e) => [e, 'file' as const])) } as Record<string, Bun.Loader>
+const LOADERS = { '.tmj': 'json', ...Object.fromEntries(['.png', '.jpg', '.jpeg', '.webp', '.wav', '.ogg', '.mp3', '.ttf', '.otf', '.glb'].map((e) => [e, 'file' as const])) } as Record<string, Bun.Loader>
 
 /** A game is a windowed program. Bun makes console programs, which open a black window next to it. */
 async function hideConsole(exe: string): Promise<string> {

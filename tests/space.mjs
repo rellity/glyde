@@ -39,7 +39,7 @@ async function depth() {
       return {
         first: at(-80, 5, 40), second: at(80, 5, 40), behind: [at(-80, -55, 55), at(80, -55, 55)],
         edges: [at(-93, 5.5, 30), at(-97, 5.5, 30), at(-80, 5.5, 2), at(-80, 5.5, -2)],
-        shade: at(-24, 60), lit: at(24, 60), lamp: at(0, -215), plain: at(-150, 100), overlay: dots(700, 70),
+        sign: [[-115, 75], [-85, 75], [-115, 45], [-85, 45], [-100, 20], [-70.7, 45]].map(([x, up]) => at(x, 90, up)), shade: at(-24, 60), lit: at(24, 60), lamp: at(0, -215), plain: at(-150, 100), overlay: dots(700, 70),
         word: Math.max(...c.getImageData(400 - 15, Math.round(game.scene.camera.toScreen(0, 0, 0, 60).y) - 6, 30, 12).data.filter((_, i) => i % 4 === 0)),
       }
     }, data)
@@ -53,6 +53,9 @@ async function depth() {
   check(seen.lamp[0] > seen.plain[0] + 15 && seen.lamp[0] > seen.lamp[2] + 15, `a red lamp shines on the ground (${seen.lamp})`)
   check(seen.overlay.join() === '255,255,0', `the overlay is flat, and on top (${seen.overlay})`)
   check(seen.word > 240, 'words stand where their entity is')
+  const [a, b, c, d, e, rim] = seen.sign
+  check(red(a) && green(b) && c[2] > 200 && c[0] < 90, `a model from a file wears its picture, the right way around (${a}, ${b}, ${c})`)
+  check(Math.abs(d[0] - d[1]) < 60 && d[2] < 200 && Math.abs(e[0] - e[1]) < 60 && Math.abs(rim[0] - rim[1]) < 30, `one can see through its hole, and it is where its animation puts it (${d} and ${e})`)
   await page.evaluate(() => { game.scene.camera.zoom = 1.6; Object.assign(game.scene.view, { looks: -1.2, down: 0.4 }); game.wake() })
   const turned = await see('turned')
   check(green(turned.first) && green(turned.second) && red(turned.behind[1]), 'the same from another side, with zoom')

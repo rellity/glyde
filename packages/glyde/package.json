@@ -20,6 +20,7 @@
   ],
   "dependencies": {
     "@babel/parser": "^8.1.9",
+    "jpeg-js": "0.4.4",
     "naga-wasm": "31.1.0"
   }
 }

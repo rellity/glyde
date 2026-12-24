@@ -166,7 +166,33 @@ class Forest extends Scene {
 }
 ```
 
-`Lens` works on it, and `Label` stands at its entity. Not there yet: sprites, particles and `Land` in such a scene, model files, skeletons, and shadows from lamps. Lanterns (`bun run lanterns`) is a small walk made with it.
+`Lens` works on it, and `Label` stands at its entity. Not there yet: sprites, particles and `Land` in such a scene, and shadows from lamps. Lanterns (`bun run lanterns`) is a small walk made with it.
+
+### Models from files
+
+Import a `.glb`, which Blender and most others can write, and which most free models come as.
+
+```ts
+import robot from './robot.glb'
+
+class Yard extends Scene {
+  assets = [robot.tall(50)]          // 50 units high. Files count in meters, so without this it would be tiny
+  systems = [animate]
+  view = perspective()
+  hero = this.world.spawn(Transform, Model.with({ mesh: robot.mesh }), Animated.with({ clip: robot.clips.Idle }))
+  enter() {
+    this.hero.spawn(Transform, Held.with({ joint: 'Hand.R' }), Model.with({ mesh: Mesh.ball(3) }))   // moves with the hand
+  }
+  step() {
+    this.hero.get(Animated).clip = this.input.down('up') ? robot.clips.Running : robot.clips.Idle     // moves over in 0.2 seconds, see `fade`
+  }
+}
+```
+
+- `clips` has the names of the file. A wrong one says which there are. `robot.clips.Jump.once` stops at its end, and `seconds` is how long it is.
+- Colors, pictures, see-through parts, both-sided and shining surfaces are read. Shiny metal, normal maps and faces that change by morph targets are not.
+- The front of the file, +Z, is where `rotation` points.
+- Mistakes are found by the build: compressed files (Draco, meshopt) have to be exported without that. Pictures inside may be PNG or JPEG.
 
 ## When something goes wrong
 

@@ -19,32 +19,8 @@ const pine = (height: number, wide: number, green: `#${string}`, layers: number)
 export const pines = [pine(150, 42, '#1f4a40', 4), pine(190, 50, '#1b4338', 5), pine(110, 36, '#2a574a', 3), pine(170, 40, '#234b45', 4)]
 export const rock = join(ball(20, STONE, { sides: 6 }).scale(1.2, 0.9, 0.7), ball(15, SNOW, { sides: 6 }).scale(1.2, 0.9, 0.5).move(0, 0, 17))
 
-/** The parts of someone who walks. Arms and legs hang from where they turn. */
-export const walker = {
-  body: join(
-    tube(9.5, 20, '#2f6a58', { sides: 10, top: 6.5 }).move(0, 0, 13), tube(9.8, 2.5, '#e9dcc0', { sides: 10 }).move(0, 0, 13),
-    ball(6, '#e8b48c').move(0, 0, 32), box(2.5, 2.5, 2, '#d99a72').move(6, 0, 36.5),
-    box(1.2, 1.6, 2, '#20242e').move(5.4, 2.4, 39), box(1.2, 1.6, 2, '#20242e').move(5.4, -2.4, 39),
-    tube(6.6, 3, '#f1e6d0').move(0, 0, 39.5), cone(6.2, 11, '#c8452f').move(0, 0, 42), ball(2.2, '#f1e6d0').move(0, 0, 51.5),
-    tube(7.6, 3.4, '#c8452f').move(0, 0, 30.5), box(4, 11, 13, DARK).move(-9, 0, 16),
-  ),
-  leg: join(box(5.5, 5, 13, '#4b4456').move(0, 0, -13), box(8, 5.6, 4, DARK).move(1, 0, -14)),
-  arm: join(box(4.4, 4.4, 14, '#2f6a58').move(0, 0, -14), ball(2.5, '#c8452f').move(0, 0, -17.5)),
-}
 export const handLamp = join(tube(3.4, 1.2, IRON, { sides: 6 }), cone(3.8, 3, IRON, { sides: 6 }).move(0, 0, 7), box(0.8, 0.8, 4, IRON).move(0, 0, 9.5)).move(0, 0, -13)
 export const handFlame = tube(2.7, 6, '#ffc866', { sides: 6 }).move(0, 0, -11.8)
-
-export const deer = {
-  body: join(
-    box(36, 13, 14, '#8a5f3e').move(0, 0, 25), box(8, 11, 9, '#e4d6bf').move(-15.5, 0, 28.4), box(9, 8, 22, '#8a5f3e').turn(0, -0.5).move(15, 0, 32),
-    box(16, 7.5, 8, '#94694a').move(29, 0, 50), box(3, 5, 4, '#2c2320').move(37, 0, 51), box(3, 14, 3, '#7a5236').move(23, 0, 57),
-    ...[-1, 1].flatMap((s) => [
-      box(1.8, 1.8, 17, '#d8c8a4').turn(0, 0.3, -s * 0.45).move(24, s * 3, 57), box(1.6, 1.6, 10, '#d8c8a4').turn(0, -0.6, -s * 0.2).move(23, s * 7, 65),
-      box(1.4, 1.2, 2, '#15161c').move(31, s * 3.6, 54),
-    ]),
-  ),
-  leg: box(4, 4, 27, '#6f4a30').move(0, 0, -27),
-}
 
 export const post = join(
   tube(15, 7, STONE, { sides: 8, top: 13 }), tube(6.5, 38, STONE, { sides: 6, top: 5 }).move(0, 0, 7), tube(12, 5, STONE, { sides: 6 }).move(0, 0, 45),

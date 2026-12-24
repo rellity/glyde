@@ -1,7 +1,10 @@
 // Things with depth whose place and light can be checked to the pixel, for tests/space.mjs. Nothing moves.
-import { Label, Light, Mesh, Model, perspective, rect, Scene, Transform, type Game, type Window } from 'glyde'
+import { Animated, Label, Light, Mesh, Model, perspective, rect, Scene, Transform, type Game, type Window } from 'glyde'
+
+import sign from './sign.glb'
 
 class Depth extends Scene {
+  assets = [sign.tall(60)]
   background = '#406080' as const
   view = perspective({ looks: -Math.PI / 2, down: 0.6, away: 300, high: 0, sky: '#406080', sun: { from: 0, high: 0.6, color: '#ffffff', strength: 1 } })
   enter() {
@@ -15,6 +18,8 @@ class Depth extends Scene {
     put(0, 60, Mesh.box(20, 20, 30, '#ffffff'))
     world.spawn(Transform.with({ x: 0, y: -220, up: 20 }), Light.with({ radius: 90, color: 0xff0000ff }))
     world.spawn(Transform.with({ x: 0, y: 0, up: 60 }), Label.with({ text: 'word', color: 0xffffffff }))
+    // Its picture has red and green above, and blue and nothing below. Half a second in, it is half its height above the ground.
+    world.spawn(Transform.with({ x: -100, y: 90, rotation: Math.PI / 2 }), Model.with({ mesh: sign.mesh, glow: 1 }), Animated.with({ clip: sign.clips.Rise, time: 0.5, playing: [{ clip: sign.clips.Rise, time: 0.5, much: 1 }] }))
     this.overlay.spawn(Transform.with({ x: 300, y: -180 }), rect(40, 20, '#ffff00'))
   }
 }

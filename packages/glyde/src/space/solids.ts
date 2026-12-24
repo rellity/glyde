@@ -1,7 +1,7 @@
 import type { Mesh } from './mesh'
 
-/** Words for each thing: three rows of a matrix, its color, and how much it shines by itself. */
-export const SOLID_STRIDE = 14
+/** Words for each thing: three rows of a matrix, its color, how much it shines by itself, and the first of its joints, or -1. */
+export const SOLID_STRIDE = 15
 /** Numbers for the whole picture, as `Space` in `wgsl.ts` has them. */
 export const SPACE_SIZE = 184
 export const LAMPS = 16
@@ -15,7 +15,18 @@ export class Solids {
   words = new Uint32Array(this.things.buffer)
   count = 0
   batches: { mesh: Mesh; start: number; count: number; /** Does it keep the sun away from others? */ casts: boolean }[] = []
-  clear(): void { this.count = 0; this.batches.length = 0 }
+  /** Three rows of a matrix for every joint of everything that moves. */
+  joints = new Float32Array(256 * 12)
+  jointCount = 0
+  /** Takes the joints of one thing, and returns the first. */
+  pose(rows: Float32Array): number {
+    const at = this.jointCount, end = at * 12 + rows.length
+    if (end > this.joints.length) { const old = this.joints; this.joints = new Float32Array(Math.max(end, old.length * 2)); this.joints.set(old) }
+    this.joints.set(rows, at * 12)
+    this.jointCount = end / 12
+    return at
+  }
+  clear(): void { this.count = 0; this.jointCount = 0; this.batches.length = 0 }
   /** Where the next thing goes. */
   next(): number {
     const at = this.count++ * SOLID_STRIDE
