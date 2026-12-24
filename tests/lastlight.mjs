@@ -1,12 +1,12 @@
 // Plays Last Light in a real browser: the menus by keyboard, pointer and touch, and a dawn.
-// Usage: node tests/lastlight.mjs [wide|phone ...]   (CHROME=/path/to/chrome, SITE=address of a running game)
+// Usage: node tests/lastlight.mjs [wide|phone ...]   (CHROME=/path/to/chrome)
 import { mkdirSync } from 'node:fs'
 import { chromium } from 'playwright-core'
 import { serve } from './server.mjs'
 
 mkdirSync('tests/out', { recursive: true })
 const parts = process.argv.length > 2 ? process.argv.slice(2) : ['wide', 'phone']
-const server = process.env.SITE ? { url: process.env.SITE, close() {} } : await serve('lastlight')
+const server = await serve('lastlight')
 const browser = await chromium.launch({
   executablePath: process.env.CHROME ?? '/usr/bin/google-chrome',
   args: ['--enable-unsafe-webgpu', '--enable-unsafe-swiftshader', '--use-webgpu-adapter=swiftshader', '--enable-features=Vulkan',
