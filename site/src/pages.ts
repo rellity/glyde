@@ -19,6 +19,7 @@ import { Sparks } from './demos/sparks'
 import { Steps } from './demos/steps'
 import { Story } from './demos/story'
 import { Swarm } from './demos/swarm'
+import { Fireflies } from './demos/lens'
 import { Water } from './demos/water'
 import balls from './demos/balls.ts?source'
 import boxes from './demos/boxes.ts?source'
@@ -40,6 +41,7 @@ import sparks from './demos/sparks.ts?source'
 import steps from './demos/steps.ts?source'
 import story from './demos/story.ts?source'
 import swarm from './demos/swarm.ts?source'
+import fireflies from './demos/lens.ts?source'
 import water from './demos/water.ts?source'
 
 export type Block = string | { links: [title: string, href: string, about: string][] } | { h: string } | { code: string } | { list: [name: string, about: string][]; /** The names are words, not code. */ plain?: boolean }
@@ -71,6 +73,7 @@ const entries: Entry[] = [
         ['Last Light', './lastlight/', 'A small game with a main menu, options, a pause menu and saved progress.'],
         ['Ember', './platformer/', 'A platformer with a level from the Tiled editor, gamepads and buttons to touch.'],
         ['Night Shift', './nightshift/', 'A stealth game: guards who see, hear and search, light, and drawings from Aseprite.'],
+        ['First Snow', './firstsnow/', 'A hunting game seen at an angle: a large valley, a forest that is new each time, tracks, and nights.'],
         ['A sandbox', './sandbox/', 'Physics, and a page of text.'],
         ['Source code', 'https://github.com/rellity/glyde', 'On GitHub.'],
       ] },
@@ -546,6 +549,24 @@ const entries: Entry[] = [
     demo: Water, hint: 'Every pixel is computed.', note: 'The shader, and a scene that uses it.', source: [water],
   },
   {
+    id: 'lens', group: 'Interface', title: 'Blur and glow', headline: 'Look through a lens',
+    lead: 'A `lens` changes the finished picture of the world: blur, glow around bright things, and dark corners.',
+    body: [
+      { code: "class Forest extends Scene {\n  lens = lens({ bloom: 0.35, vignette: 0.3 })\n\n  step() {\n    this.lens.blur = this.paused.value ? 5 : 0\n  }\n  paused = signal(false)\n}" },
+      'The interface stays sharp, so a menu over a blurred game needs no other work.',
+      { list: [
+        ['blur', 'How far the picture is smeared, in pixels. It is a Gaussian blur, and this is its standard deviation. A large blur costs hardly more than a small one.'],
+        ['focus', 'Keeps the middle sharp up to this far from it. 1 is the height of the picture. 0 blurs all of it.'],
+        ['bloom', 'How much bright things shine beyond their edges, from 0 to 1.'],
+        ['vignette', 'How dark the corners are, from 0 to 1.'],
+        ['saturation', '0 is black and white, and 1 leaves the colors as they are.'],
+      ] },
+      'All of these are plain numbers that you can change in any step. While none of them does anything, the lens costs nothing.',
+      'A lens comes before the `filter` of a scene, which also colors the interface. First Snow uses one to blur what is far from the middle while you aim a rifle.',
+    ],
+    demo: Fireflies, hint: 'Click to blur all of it, or to keep the middle sharp.', note: 'Blur, glow and dark corners in one line.', source: [fireflies],
+  },
+  {
     id: 'platforms', group: 'Ship it', title: 'Web and native',
     lead: 'A game imports only `glyde`. The build adds `glyde/web` or `glyde/native`, and never both.',
     body: [
@@ -634,6 +655,7 @@ const entries: Entry[] = [
         ['when, each, swap', 'Content that comes and goes.'],
         ['UINode, Child, StyleValue', 'What these functions return and take.'],
         ['style, Style, BaseStyle, StyleInput, Size, Fill, gradient, Gradient', 'Looks.'],
+        ['lens, Lens, LensOptions', 'Blur, glow and dark corners for the world of a scene.'],
         ['shader, Shader, Paint', 'A fill computed for every pixel, or the `filter` of a scene, and what it knows about the pixel.'],
       ] },
       { h: 'Values' },

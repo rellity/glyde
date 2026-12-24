@@ -31,7 +31,7 @@ export class Lighthouse extends Scene {
   private ended: { shade: Entity; arrived: boolean }[] = []
 
   private water = this.world.spawn(Transform, rect(SEA, SEA, '#ffe2a0', { shader: sea, z: -10 }))
-  private lens = this.build()
+  private lantern = this.build()
 
   private swim = new System([Transform, Shade, Shape], (at, s, look, { dt, entity }) => {
     const far = Math.hypot(at.x, at.y)
@@ -68,9 +68,9 @@ export class Lighthouse extends Scene {
     world.spawn(Transform, circle(27, '#f3e6c8', { z: 1, border: '#04100f', borderWidth: 3 }))
     world.spawn(Transform, circle(19, '#d9432f', { z: 1 }))
     world.spawn(Transform, circle(13, '#04100f', { z: 1 }))
-    const lens = world.spawn(Transform)
-    lens.spawn(Transform.with({ x: 5 }), rect(15, 12, '#ffcf5c', { radius: 4, z: 2 }))
-    return lens
+    const lantern = world.spawn(Transform)
+    lantern.spawn(Transform.with({ x: 5 }), rect(15, 12, '#ffcf5c', { radius: 4, z: 2 }))
+    return lantern
   }
 
   enter() {
@@ -96,7 +96,7 @@ export class Lighthouse extends Scene {
   }
 
   private point() {
-    this.lens.get(Transform).rotation = this.angle
+    this.lantern.get(Transform).rotation = this.angle
     const look = this.water.get(Shape)
     look.value = beamValue(this.angle, this.lamp.width)
     // How brightly it burns is the alpha of the color.

@@ -94,6 +94,8 @@ export interface Shot {
 export function render(model: Model, w: number, h: number, { x: ox, y: oy, turn = 0, outline = 0x15131f }: Shot): Picture {
   const out = new Picture(w, h)
   const s = Math.sin(-turn), k = Math.cos(-turn), { shapes, size } = model
+  // Behind the eye of everything that fits into the picture, or high things would lose their tops.
+  const from = max(size, oy * 1.7 + 40)
   let hit = 0
   const field = (X: number, Y: number, z: number): number => {
     const x = X * k - Y * s, y = X * s + Y * k
@@ -112,8 +114,8 @@ export function render(model: Model, w: number, h: number, { x: ox, y: oy, turn 
     const px = i + 0.5 - ox, py = j + 0.5 - oy
     // A point of the ray, and then from the front to the back.
     const bx = py + px / 2, by = py - px / 2
-    let t = size, found = false
-    for (let n = 0; n < 160 && t > -size; n++) {
+    let t = from, found = false
+    for (let n = 0; n < 200 && t > -size; n++) {
       const d = field(bx + EYE[0] * t / EYE_LONG, by + EYE[1] * t / EYE_LONG, EYE[2] * t / EYE_LONG)
       if (d < 0.06) { found = true; break }
       t -= max(d * 0.8, 0.08)

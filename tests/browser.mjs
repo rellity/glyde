@@ -162,8 +162,8 @@ for (const dpr of dprs) {
   check(await page.evaluate(() => { const s = document.querySelector('.glyde .scroll').getBoundingClientRect(); return s.left >= 0 && s.right <= innerWidth }), 'fits a phone')
 
   await page.getByRole('button', { name: 'Back to the sandbox' }).click()
-  await page.waitForTimeout(300)
-  check(await page.evaluate(() => document.querySelectorAll('.glyde .scroll').length === 0 && game.scene.steps > 0), 'switching back leaves nothing behind')
+  // Not a fixed time, which was too short on a busy machine.
+  check(await page.waitForFunction(() => document.querySelectorAll('.glyde .scroll').length === 0 && game.scene.steps > 0, null, { timeout: 5000 }).then(() => true, () => false), 'switching back leaves nothing behind')
   check(!errors.length, errors.length ? 'errors: ' + errors.join(' | ') : 'no console errors')
   await page.close()
 }

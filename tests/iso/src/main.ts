@@ -11,7 +11,7 @@ export class Place extends Scene {
   view = isometric({ tile: 32, width: 64, height: 32, level: 48 })
   land = makeLand({ columns: 40, rows: 40, levels: 3 })
   systems = [new Physics({ gravity: { x: 0, y: 0 } })]
-  hero = this.world.spawn(Transform.with({ x: 20.5 * 32, y: 24 * 32 }), Body.with({ radius: 8 }), Sprite.with({ sheet: hunter.sheet, anchorY: 46 / 60 }))
+  hero = this.world.spawn(Transform.with({ x: 20.5 * 32, y: 24 * 32 }), Body.with({ radius: 8 }), Sprite.with({ sheet: hunter.sheet, anchorY: 58 / 72 }))
   angle = 0.9
   want = { x: 0, y: 0 }
   time = 0

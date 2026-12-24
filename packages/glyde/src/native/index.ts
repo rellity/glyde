@@ -127,7 +127,7 @@ class WindowsHost implements Host {
     if (visible && !this.listening && !this.wanted && this.splash) {
       this.resize()
       const quads = this.cover()
-      if (quads) this.renderer.draw([{ quads, view: { scale: 1, x: 0, y: 0 } }], 0xff000000, 0, null)
+      if (quads) this.renderer.draw([{ quads, view: { scale: 1, x: 0, y: 0 } }], 0xff000000, 0, null, null, 1)
     }
     if (!this.wanted) return
     this.wanted = false

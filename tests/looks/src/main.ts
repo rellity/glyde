@@ -1,5 +1,5 @@
 // Things whose look has to be right to the pixel, for tests/looks.mjs. Nothing moves.
-import { Backdrop, circle, fade, iris, line, rect, Scene, Sheet, Trail, Transform, transition, wipe, shader, type Game, type Window } from 'glyde'
+import { Backdrop, box, circle, fade, iris, lens, line, rect, Scene, Sheet, Trail, Transform, transition, wipe, shader, type Game, type Window } from 'glyde'
 import tilePng from './tile.png'
 
 const tile = new Sheet(tilePng)
@@ -25,13 +25,20 @@ export class Looks extends Scene {
     world.spawn(Transform.with({ y: 172, scale: 1.37 }), Backdrop.with({ sheet: tile, repeat: 'x' }))
   }
 }
+/** Black on the left and white on the right, with a red box of the interface over the edge. */
+class Edge extends Scene {
+  background = '#000' as const
+  lens = lens()
+  enter() { this.world.spawn(Transform.with({ x: 500 }), rect(1000, 1000, '#ffffff')); this.world.spawn(Transform.with({ x: -200, y: 100 }), rect(40, 40, '#ff8000')) }
+  ui() { return box({ place: 'center', width: 20, height: 20, fill: '#ff0000' }) }
+}
 class Second extends Scene { background = '#208040' as const }
 
 const blinds = shader(({ x, color, value }) => (x * 8 % 1 < value ? color : '#00000000'))
 Object.assign(globalThis, { ways: {
   fade: fade({ seconds: 2 }), wipe: wipe(0, { seconds: 2, color: '#ff0000' }), iris: iris({ seconds: 2, at: { x: -200, y: 0 } }),
   own: transition(blinds, 2, '#0000ff'),
-}, Second, Looks })
+}, Second, Looks, Edge })
 
 export default class Main implements Window {
   title = 'Looks'

@@ -6,7 +6,8 @@ work, although the GPU draws everything.
 
 **[Documentation](https://rellity.github.io/glyde/)**, made with glyde itself, with live examples. Also there:
 [a turn-based battle](https://rellity.github.io/glyde/battle/), [Last Light](https://rellity.github.io/glyde/lastlight/), a small game with menus,
-[Ember](https://rellity.github.io/glyde/platformer/), a platformer, [Night Shift](https://rellity.github.io/glyde/nightshift/), a stealth game, and [a sandbox](https://rellity.github.io/glyde/sandbox/).
+[Ember](https://rellity.github.io/glyde/platformer/), a platformer, [Night Shift](https://rellity.github.io/glyde/nightshift/), a stealth game,
+[First Snow](https://rellity.github.io/glyde/firstsnow/), a hunting game seen at an angle, and [a sandbox](https://rellity.github.io/glyde/sandbox/).
 
 ```ts
 // src/main.ts
@@ -303,6 +304,12 @@ rect(100, 100, '#ffd60a', { shader: stripes })        // in the world
 class Level extends Scene { filter = oldTelevision }    // over the finished picture, which it reads with `screen(x, y)`
 ```
 
+Blur, glow and dark corners need no shader. A `lens` changes the world and leaves the interface sharp:
+
+```ts
+class Forest extends Scene { lens = lens({ blur: 6, focus: 0.4, bloom: 0.35, vignette: 0.3 }) }
+```
+
 It works with numbers, booleans and colors: `if`, loops, `Math`, `mix`, `noise`, and constants and functions of your own, also from other
 files. Anything that cannot work on a GPU is an error that shows the line.
 
@@ -330,6 +337,7 @@ bun run battle             # the turn-based battle
 bun run lastlight          # a small game with a main menu
 bun run platformer         # a platformer with a level from Tiled
 bun run nightshift         # a stealth game with drawings of Aseprite
+bun run firstsnow          # a hunting game in a tilted world
 bun run site               # the documentation
 bun run build:native       # battle/dist/battle.exe
 bun run build:web          # battle/dist/web
@@ -342,6 +350,7 @@ CHROME=/path/to/chrome node tests/web.mjs                  # sound and reloading
 CHROME=/path/to/chrome node tests/lastlight.mjs            # Last Light; or one part: wide, phone
 CHROME=/path/to/chrome node tests/platformer.mjs          # Ember; or one part: wide, phone, crash
 CHROME=/path/to/chrome node tests/nightshift.mjs           # Night Shift; or one part: wide, phone
+CHROME=/path/to/chrome node tests/firstsnow.mjs            # First Snow; or one part: wide, forest, phone
 CHROME=/path/to/chrome node tests/splash.mjs               # the splash, and a hidden tab
 CHROME=/path/to/chrome node tests/shader.mjs               # shaders, against the same functions in TypeScript
 CHROME=/path/to/chrome node tests/site.mjs                 # the documentation; or one part: wide, phone

@@ -1,6 +1,21 @@
 // All pictures, and what the names in the land mean.
 
-import { Land, Sheet, type LandKind, type LandOptions } from 'glyde'
+import { Font, Land, Sheet, slice, type LandKind, type LandOptions } from 'glyde'
+import bearFile from '../art/bear.aseprite'
+import wolfFile from '../art/wolf.aseprite'
+import foxFile from '../art/fox.aseprite'
+import raccoonFile from '../art/raccoon.aseprite'
+import duckFile from '../art/duck.aseprite'
+import boarFile from '../art/boar.aseprite'
+import buttonLitUrl from '../art/button-lit.png'
+import buttonUrl from '../art/button.png'
+import deerFile from '../art/deer.aseprite'
+import hunterFile from '../art/hunter.aseprite'
+import jerseyUrl from '../art/jersey.ttf'
+import panelUrl from '../art/panel.png'
+import rabbitFile from '../art/rabbit.aseprite'
+import smallUrl from '../art/small.png'
+import stagFile from '../art/stag.aseprite'
 import groundUrl from '../art/ground.png'
 import largeUrl from '../art/large.png'
 import plantsUrl from '../art/plants.png'
@@ -18,6 +33,17 @@ const plants = new Sheet(plantsUrl, { frameWidth: 64, frameHeight: 64 })
 const things = new Sheet(thingsUrl, { frameWidth: 64, frameHeight: 96 })
 const large = new Sheet(largeUrl, { frameWidth: 128, frameHeight: 128 })
 const smokehouse = new Sheet(smokehouseUrl)
+export const small = new Sheet(smallUrl, { frameWidth: 32, frameHeight: 32 })
+export const jersey = new Font(jerseyUrl)
+export const hunter = hunterFile, deer = deerFile, stag = stagFile, boar = boarFile, rabbit = rabbitFile, bear = bearFile, wolf = wolfFile, fox = foxFile, raccoon = raccoonFile, duck = duckFile
+const panelSheet = new Sheet(panelUrl), buttonSheet = new Sheet(buttonUrl), litSheet = new Sheet(buttonLitUrl)
+/** Frames of `small`, in the order of `tools/make.ts`. An arrow has 16 directions, a stuck one 8, and prints 8 for each kind of foot. */
+export const SMALL = { arrow: 0, stuck: 16, bundle: 24, shadow: 28, leaf: 31, print: 32, sign: 64 }
+export const PAINT = { night: '#10151f', ink: '#1a1712', paper: '#f4ecdc', dim: '#b8b09c', gold: '#ffcf6b', red: '#e0634c', cold: '#a9c8e8' } as const
+export const plate = {
+  panel: slice(panelSheet, 4, { scale: 3 }), button: slice(buttonSheet, 3, { scale: 3 }), lit: slice(litSheet, 3, { scale: 3 }),
+}
+
 export const landSheets = [ground, walls, roofs, trees, plants, things, large, smokehouse]
 
 const logs = { sheet: walls, cut: [2, 3], post: [10, 11] } as const
@@ -55,3 +81,4 @@ export const kinds = {
 export type Kind = keyof typeof kinds
 
 export const makeLand = (options: Omit<LandOptions, 'kinds' | 'sheet' | 'tile'>): Land => new Land({ sheet: ground, tile: 32, kinds, ...options })
+export const art = [...landSheets, small, jersey, hunter.sheet, deer.sheet, stag.sheet, boar.sheet, rabbit.sheet, bear.sheet, wolf.sheet, fox.sheet, raccoon.sheet, duck.sheet, panelSheet, buttonSheet, litSheet]

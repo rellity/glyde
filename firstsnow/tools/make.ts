@@ -261,8 +261,9 @@ async function creature(file: string, w: number, h: number, foot: number, clips:
 
 const SKIN = 0xe0ac84, COAT = 0x4d6a48, COAT2 = 0x3d553c, FUR = 0xc9b48e, HAIR = 0x5b3a26, TROUSER = 0x5a4a3a, BOOT = 0x352a24, STRAP = 0x7a5232
 /** Looks along x. `draw` goes from 0 to 1, `low` is sneaking. */
-function hunter({ step = 0, stride = 0, draw = -1, low = 0, carry = false, breathe = 0 }: { step?: number; stride?: number; draw?: number; low?: number; carry?: boolean; breathe?: number }): Model {
-  const m = new Model(60)
+function hunter({ step = 0, stride = 0, draw = -1, low = 0, carry = false, breathe = 0, gun = -1, kick = 0, load = -1, work = -1 }: { step?: number; stride?: number; draw?: number; low?: number; carry?: boolean; breathe?: number; /** 0 is at the side, 1 at the shoulder. */ gun?: number; kick?: number; load?: number; work?: number }): Model {
+  if (work >= 0) return kneeling(work)
+  const m = new Model(90)
   const swing = sin(step * PI * 2) * stride, bob = abs(cos(step * PI * 2)) * stride * 0.09
   const hip = 13 - low * 3.5 + bob, chest = hip + 9.5 - low * 1.6 + breathe, lean = low * 4.5 + stride * 0.18
   for (const side of [-1, 1]) {
@@ -288,7 +289,23 @@ function hunter({ step = 0, stride = 0, draw = -1, low = 0, carry = false, breat
     for (const t of [-1, 1]) m.limb([at[0] - bend, at[1], at[2] + high * t], string, 0.4, 0xe8e0cc)
     if (pull) m.limb(pull, [at[0] + 5, at[1], at[2]], 0.55, 0xd9c08a).ball([at[0] + 5.4, at[1], at[2]], 1, 0xb8bec8)
   }
-  if (carry) {
+  const rifle = (at: Vec, to: Vec) => {
+    const on = (t: number, z = 0): Vec => [at[0] + (to[0] - at[0]) * t, at[1] + (to[1] - at[1]) * t, at[2] + (to[2] - at[2]) * t + z]
+    m.limb(on(0, -0.9), on(0.26), 1.35, 0x7a4a28, 0, 1.05).limb(on(0.24), on(0.6), 0.95, 0x8a5a32).limb(on(0.3, 0.7), on(1, 0.5), 0.6, 0x3a3e46)
+  }
+  if (gun >= 1) {
+    const back = kick * 2.6, open = load < 0 ? 0 : sin(load * PI), high = chest + 3.6 - open * 2.5
+    const from: Vec = [lean + 1.5 - back, 2.6, high - 0.6], tip: Vec = [lean + 21 - back, -0.6, high + kick * 3.4 - open * 4]
+    arm(-1, [lean + 5 - back, -3.6, chest - 0.6], [lean + 11 - back, 0.2, high - 0.8 - open * 1.4])
+    arm(1, [lean + 1 - back - open * 3, 7, chest - 1.6 - open], [lean + 5.6 - back - open * 4.4, 2.6, high - 0.7])
+    rifle(from, tip)
+  } else if (gun >= 0) {
+    // Across the body, with both hands.
+    const sway = swing * 0.12
+    arm(1, [lean + 0.8, 6.6, chest - 4.6], [lean + 4.6, 3.8, chest - 5.8 + sway])
+    arm(-1, [lean + 2, -6.4, chest - 3.6], [lean + 6.4, -3.6, chest - 1.4 - sway])
+    rifle([lean + 3.6, 8.4, chest - 8.6 + sway], [lean + 7.4, -10.5, chest + 4.4 - sway])
+  } else if (carry) {
     for (const s of [-1, 1]) arm(s, [lean + 2, s * 6.6, chest - 4], [lean + 5.5, s * 4.5, chest - 5])
     m.ball([lean + 6.5, 0, chest - 3], [4, 7, 3.6], 0x9a7450).limb([lean + 6.5, -3, chest], [lean + 6.5, -3, chest - 6], 0.9, 0xd9c9a0).limb([lean + 6.5, 3, chest], [lean + 6.5, 3, chest - 6], 0.9, 0xd9c9a0)
   } else if (draw >= 0) {
@@ -304,7 +321,24 @@ function hunter({ step = 0, stride = 0, draw = -1, low = 0, carry = false, breat
   }
   return m
 }
-await creature('hunter.aseprite', 56, 60, 14, [
+/** On one knee, with the hands at work on something on the ground. */
+function kneeling(t: number): Model {
+  const m = new Model(90), a = sin(t * PI * 2), b = cos(t * PI * 2), chest: Vec = [6.4 + a * 0.4, 0, 14.4 + b * 0.3], head: Vec = [10.4 + a * 0.5, 0, 21 + b * 0.3]
+  m.limb([0, 2.4, 8], [5.6, 3.4, 8.4], 2.5, TROUSER, 0, 2.1).limb([5.6, 3.4, 8.4], [5.2, 3.6, 1.8], 2, BOOT).limb([5.2, 3.6, 1.6], [8, 3.6, 1.5], 1.7, BOOT)
+  m.limb([0, -2.4, 8], [2.6, -3.2, 2.2], 2.5, TROUSER, 0, 2.1).limb([2.6, -3.2, 2], [-4.6, -3.2, 1.8], 1.9, BOOT)
+  m.limb([0, 0, 8.4], chest, 4.3, COAT, 0, 4.6).ball([0.4, 0, 8.4], [4.7, 5, 3.4], COAT2).limb([chest[0] + 1.4, 0, chest[2] + 2.4], [chest[0] + 2, 0, chest[2] + 3], 3.7, FUR)
+  m.ball(head, 4, SKIN).ball([head[0] - 1, 0, head[2] + 1.4], [4.3, 4.4, 3.8], CLOTH).ball([head[0] - 0.4, 0, head[2] + 0.4], [4.35, 4.5, 1.7], FUR).ball([head[0] - 2.4, 0, head[2] - 1.6], [2.6, 3.4, 2.6], HAIR)
+  m.ball([head[0] + 3.6, 0, head[2] - 1.4], 0.8, tone(SKIN, 0.9)).ball([head[0] + 3.4, 1.6, head[2] - 0.4], 0.65, 0x1b1511).ball([head[0] + 3.4, -1.6, head[2] - 0.4], 0.65, 0x1b1511)
+  for (const s of [1, -1]) {
+    // One hand holds, and the other goes to and fro.
+    const hand: Vec = s > 0 ? [13.5 + a * 3.4, 2.4 + b * 1.4, 5.4 + max(0, b) * 1.6] : [12.6, -3.6, 5]
+    const elbow: Vec = [(chest[0] + hand[0]) / 2 - 0.6, s * 6, 9.6]
+    m.limb([chest[0], s * 4.7, chest[2] + 0.4], elbow, 2, COAT, 0, 1.8).limb(elbow, hand, 1.7, COAT2, 0, 1.5).ball(hand, 1.7, SKIN)
+    if (s > 0) m.limb(hand, [hand[0] + 3.4, hand[1] - 0.8, hand[2] - 2], 0.7, 0xc8d0d8)
+  }
+  return m.limb([-4, -1.5, 11], [-3, 2.4, 19], 1.9, STRAP)
+}
+await creature('hunter.aseprite', 56, 72, 14, [
   { name: 'idle', ms: 550, count: 2, model: (_t, i) => hunter({ breathe: i * 0.5 }) },
   { name: 'walk', ms: 95, count: 6, model: (t) => hunter({ step: t, stride: 5 }) },
   { name: 'run', ms: 70, count: 6, model: (t) => hunter({ step: t, stride: 8 }) },
@@ -312,12 +346,27 @@ await creature('hunter.aseprite', 56, 60, 14, [
   { name: 'crouch', ms: 700, count: 1, model: () => hunter({ low: 1 }) },
   { name: 'draw', ms: 100, count: 3, model: (_t, i) => hunter({ draw: i / 2 }) },
   { name: 'carry', ms: 110, count: 6, model: (t) => hunter({ step: t, stride: 4, carry: true }) },
+  { name: 'gunidle', ms: 550, count: 2, model: (_t, i) => hunter({ gun: 0, breathe: i * 0.5 }) },
+  { name: 'gunwalk', ms: 95, count: 6, model: (t) => hunter({ gun: 0, step: t, stride: 5 }) },
+  { name: 'gunrun', ms: 70, count: 6, model: (t) => hunter({ gun: 0, step: t, stride: 8 }) },
+  { name: 'gunsneak', ms: 140, count: 6, model: (t) => hunter({ gun: 0, step: t, stride: 4, low: 1 }) },
+  { name: 'guncrouch', ms: 700, count: 1, model: () => hunter({ gun: 0, low: 1 }) },
+  { name: 'aim', ms: 60, count: 2, model: (_t, i) => hunter({ gun: 1, kick: i }) },
+  { name: 'load', ms: 120, count: 4, model: (t) => hunter({ gun: 1, load: t }) },
+  { name: 'work', ms: 130, count: 6, model: (t) => hunter({ work: t }) },
 ])
 
-interface Beast { long: number; high: number; thick: number; leg: number; fur: number; belly: number; dark: number; neck: number; head: number; antlers?: boolean; tusks?: boolean; hump?: number; tail: number }
+interface Beast { long: number; high: number; thick: number; leg: number; fur: number; belly: number; dark: number; neck: number; head: number; antlers?: boolean; tusks?: boolean; hump?: number; tail: number
+  /** How large its ears are. Those of a deer are 1. */
+  ear?: number
+  /** A long tail instead of a white dot: how long, how thick, and the color of its end. */
+  brush?: [long: number, thick: number, end: number, rings?: boolean]
+  /** A dark band over the eyes. */
+  mask?: boolean
+  chest?: number; thickLegs?: number }
 /** Something with four legs, looking along x. `down` lowers its head to the ground, `lie` lets it lie. */
 function beast(b: Beast, { step = 0, stride = 0, down = 0, lie = 0, jump = 0, look = 0, ears = 0 }: { step?: number; stride?: number; down?: number; lie?: number; jump?: number; look?: number; ears?: number }): Model {
-  const m = new Model(70), L = b.long / 2
+  const m = new Model(130), L = b.long / 2, legs = b.thickLegs ?? 1, ear = b.ear ?? 1
   const lift = jump * b.leg * 0.5, back = b.leg * (1 - lie * 0.72) + b.thick * 0.7 + lift
   const coat: Paint = (x, y, z) => (z < back - b.thick * 0.55 ? b.belly : chance(x, y, z) < 0.12 ? tone(b.fur, 0.9) : b.fur)
   for (const front of [1, -1]) for (const side of [-1, 1]) {
@@ -325,20 +374,26 @@ function beast(b: Beast, { step = 0, stride = 0, down = 0, lie = 0, jump = 0, lo
     const x = front * L * 0.72, y = side * b.thick * 0.45
     const foot: Vec = lie ? [x + b.leg * 0.35, y * 1.6, 1.2] : [x + s, y, 1.1 + lift + max(0, cos(phase * PI * 2)) * stride * 0.35]
     const knee: Vec = lie ? [x + b.leg * 0.1, y * 1.8, 2.4] : [x + s * 0.4 + (front > 0 ? 0.7 : -1), y, (back - b.thick * 0.4 + foot[2]) / 2]
-    m.limb([x, y, back - b.thick * 0.2], knee, b.thick * 0.3, coat, 0, b.thick * 0.2).limb(knee, foot, b.thick * 0.17, b.dark, 0, b.thick * 0.15)
+    m.limb([x, y, back - b.thick * 0.2], knee, b.thick * 0.3 * legs, coat, 0, b.thick * 0.2 * legs).limb(knee, foot, b.thick * 0.17 * legs, b.dark, 0, b.thick * 0.15 * legs)
   }
   m.ball([L * 0.5, 0, back + (b.hump ?? 0)], [L * 0.62, b.thick * 0.72, b.thick * 0.86 + (b.hump ?? 0)], coat).ball([-L * 0.5, 0, back], [L * 0.62, b.thick * 0.74, b.thick * 0.82], coat, 4)
-  m.ball([-L * 1.05, 0, back + b.thick * 0.3], b.tail, 0xeee6d4)
+  if (b.brush) {
+    const [long, thick, end, rings] = b.brush, from: Vec = [-L * 1, 0, back + b.thick * 0.25]
+    const wag = sin(step * PI * 2) * 1.5, to: Vec = [-L - long * (lie ? 0.5 : 0.9), wag + (lie ? long * 0.6 : 0), lie ? thick : max(thick, back - long * (stride > 5 ? 0.05 : 0.45))]
+    m.limb(from, to, thick * 0.6, (x, y) => { const t = Math.hypot(x - from[0], y - from[1]) / Math.hypot(to[0] - from[0], to[1] - from[1]); return rings ? (floor(t * 5.5) % 2 ? end : b.fur) : t > 0.74 ? end : b.fur }, 0, thick)
+  } else m.ball([-L * 1.05, 0, back + b.thick * 0.3], b.tail, b.tail > 1.5 ? 0xeee6d4 : b.fur)
+  if (b.chest) m.ball([L * 0.95, 0, back - b.thick * 0.1], [b.thick * 0.4, b.thick * 0.5, b.thick * 0.6], b.chest, 2)
   const neck: Vec = [L * 0.86, 0, back + b.thick * 0.3]
   const up = 1 - down
   const headAt: Vec = [L + b.neck * (0.55 + down * 0.35), sin(look) * b.neck * 0.5, max(b.head + 0.6, neck[2] + b.neck * (up * 0.95 - down * 0.95) * (1 - lie * 0.3))]
   m.limb(neck, headAt, b.thick * 0.42, coat, 3, b.head * 0.62)
   const c = cos(look), s = sin(look), nose = (f: number, y: number, z: number): Vec => [headAt[0] + f * c - y * s, headAt[1] + f * s + y * c, headAt[2] + z]
   const h = b.head, dip = -0.25 - down * 0.5
-  m.ball(headAt, h, b.fur).limb(headAt, nose(h * 1.5, 0, h * dip), h * 0.72, b.fur, 1.5, h * 0.55).ball(nose(h * 2, 0, h * (dip + 0.05)), h * 0.34, 0x201814)
+  m.ball(headAt, h, b.fur).limb(headAt, nose(h * 1.5, 0, h * dip), h * 0.72, b.mask || b.chest ? tone(b.belly, 1) : b.fur, 1.5, h * 0.55).ball(nose(h * 2, 0, h * (dip + 0.05)), h * 0.34, 0x201814)
   for (const e of [-1, 1]) {
     m.ball(nose(h * 0.55, e * h * 0.72, h * 0.3), h * 0.2 + 0.35, 0x17100c)
-    m.limb(nose(-h * 0.25, e * h * 0.6, h * 0.6), nose(-h * (0.5 + ears), e * h * (1.95 - ears * 0.7), h * (1.7 + ears * 0.5)), h * 0.42, tone(b.fur, 0.86), 0, h * 0.24)
+    m.limb(nose(-h * 0.25, e * h * 0.6, h * 0.6), nose(-h * (0.25 + 0.25 * ear + ears * ear), e * h * (0.6 + (1.35 - ears * 0.7) * ear * 0.8), h * (0.6 + (1.1 + ears * 0.5) * ear)), h * 0.42, tone(b.fur, 0.86), 0, h * 0.24)
+    if (b.mask) m.ball(nose(h * 0.6, e * h * 0.55, h * 0.2), [h * 0.5, h * 0.5, h * 0.3], 0x2a2524).ball(nose(h * 0.95, e * h * 0.55, h * 0.3), h * 0.16 + 0.3, 0xe8e4dc)
     if (b.tusks) m.limb(nose(h * 1.4, e * h * 0.5, h * dip), nose(h * 1.6, e * h * 0.85, h * 0.35), 0.6, 0xf2ead2)
     if (b.antlers) {
       const a = nose(-h * 0.1, e * h * 0.4, h * 0.8), p = nose(-h * 0.7, e * h * 1.6, h * 2.4), q = nose(-h * 0.2, e * h * 2.1, h * 3.7)
@@ -358,8 +413,12 @@ const animal = (file: string, w: number, h: number, foot: number, b: Beast, walk
 const DEER: Beast = { long: 22, high: 0, thick: 7, leg: 15, fur: 0xa9764a, belly: 0xd9c09a, dark: 0x6b4a30, neck: 9.5, head: 3.3, tail: 1.9 }
 await Promise.all([
   animal('deer.aseprite', 72, 76, 18, DEER, 4.5, 8),
-  animal('stag.aseprite', 80, 84, 20, { ...DEER, long: 25, thick: 8, leg: 16, fur: 0x8f6340, neck: 10.5, head: 3.6, antlers: true }, 4.5, 8.5),
-  animal('boar.aseprite', 64, 56, 16, { long: 21, high: 0, thick: 9, leg: 7.5, fur: 0x5b4a40, belly: 0x4a3c34, dark: 0x2f2621, neck: 7, head: 4.2, tusks: true, hump: 1.6, tail: 1 }, 3.4, 6),
+  animal('stag.aseprite', 80, 96, 20, { ...DEER, long: 25, thick: 8, leg: 16, fur: 0x8f6340, neck: 10.5, head: 3.6, antlers: true }, 4.5, 8.5),
+  animal('boar.aseprite', 64, 56, 16, { long: 21, high: 0, thick: 9, leg: 7.5, fur: 0x5b4a40, belly: 0x4a3c34, dark: 0x2f2621, neck: 7, head: 4.2, tusks: true, hump: 1.6, tail: 1, ear: 0.6 }, 3.4, 6),
+  animal('bear.aseprite', 108, 104, 24, { long: 32, high: 0, thick: 14.5, leg: 11.5, fur: 0x5e4230, belly: 0x4a3224, dark: 0x3a281d, neck: 8.5, head: 6, hump: 1.4, tail: 1.4, ear: 0.45, thickLegs: 1.15, chest: 0x86654a }, 4.4, 8),
+  animal('wolf.aseprite', 72, 60, 17, { long: 21, high: 0, thick: 7, leg: 11, fur: 0x7b7d80, belly: 0xb4b2ab, dark: 0x5a5a5c, neck: 7.5, head: 3.5, tail: 1, ear: 0.5, brush: [11, 2.1, 0x4a4b4e], chest: 0xb9b6ae }, 4.4, 8.5),
+  animal('fox.aseprite', 52, 44, 13, { long: 13.5, high: 0, thick: 4.6, leg: 6.4, fur: 0xc8682c, belly: 0xe9dcc8, dark: 0x33241c, neck: 5, head: 2.7, tail: 1, ear: 0.72, brush: [10, 2, 0xf3ead8], chest: 0xefe4d2 }, 3, 6),
+  animal('raccoon.aseprite', 48, 42, 13, { long: 12, high: 0, thick: 6.4, leg: 4.4, fur: 0x86827c, belly: 0xc6c0b4, dark: 0x3a3532, neck: 4, head: 3.3, tail: 1, ear: 0.38, brush: [9, 1.9, 0x2f2b29, true], mask: true }, 2.4, 4.4),
 ])
 /** A rabbit is round, with long ears, and only hops. */
 function rabbit({ hop = 0, down = 0, lie = 0, ears = 0 }: { hop?: number; down?: number; lie?: number; ears?: number }): Model {
@@ -383,17 +442,65 @@ await creature('rabbit.aseprite', 36, 36, 10, [
   { name: 'sleep', ms: 900, count: 1, model: () => rabbit({ lie: 1, down: 0.7 }) },
 ])
 
+/** A duck swims, walks, and flies up. `wing` is where its wings are, from -1 to 1. */
+function duck({ wing = -2, waddle = 0, down = 0, lie = 0 }: { wing?: number; waddle?: number; down?: number; lie?: number }): Model {
+  const m = new Model(34), fly = wing > -2, z = fly ? 6 : 4 - lie * 1.4, B = 0x8c7358
+  m.ball([0, waddle * 0.6, z], [5.4, 3.2, 3], (x, _y, h) => (x > 2.4 ? 0x5b3a2a : h < z - 0.8 ? 0xd2c8b4 : B)).limb([-4.6, 0, z + 0.6], [-7.6, 0, z + 1.8], 1.2, 0x2c2a28, 1, 0.6)
+  const h: Vec = fly ? [8.6, 0, z + 1] : [5.6 + down * 1.6, waddle * 0.4, z + 5.6 - down * 6.4 - lie * 2.4]
+  m.limb([3.8, 0, z + 1], h, 1.3, 0x2f6a48).ball(h, [2.2, 1.8, 1.9], 0x2f6a48).limb([h[0] + 1.6, h[1], h[2] - 0.3], [h[0] + 3.8, h[1], h[2] - 0.6], 0.8, 0xd9a13a)
+  m.limb([3.6, 0, z + 1.8], [4.3, 0, z + 2.6], 1.5, 0xefe8da)
+  for (const e of [-1, 1]) {
+    m.ball([h[0] + 0.8, h[1] + e * 1.5, h[2] + 0.5], 0.5, 0x17100c)
+    if (fly) m.limb([0.6, e * 2.4, z + 1], [-0.4, e * 7, z + 1 + wing * 4], 1.4, B, 0, 1.3).limb([-0.4, e * 7, z + 1 + wing * 4], [-2.4, e * 12, z + 1 + wing * 7.6], 1.2, 0x5b6f9a, 0, 0.7)
+    else m.ball([-1, e * 2.6, z + 0.6], [4.2, 1.1, 2.1], (x) => (x < -2.4 ? 0x4a3d30 : x < 0 ? 0x5b6f9a : B))
+  }
+  return m
+}
+await creature('duck.aseprite', 44, 44, 13, [
+  { name: 'idle', ms: 700, count: 2, model: (_t, i) => duck({ waddle: i * 0.5 }) },
+  { name: 'walk', ms: 130, count: 4, model: (t) => duck({ waddle: sin(t * PI * 2) }) },
+  { name: 'run', ms: 55, count: 4, model: (t) => duck({ wing: sin(t * PI * 2) }) },
+  { name: 'graze', ms: 400, count: 2, model: (_t, i) => duck({ down: 0.75 + i * 0.25 }) },
+  { name: 'alert', ms: 500, count: 1, model: () => duck({}) },
+  { name: 'sleep', ms: 900, count: 1, model: () => duck({ lie: 1, down: 0.35 }) },
+])
+
 // ---------------------------------------------------------- small things
 
 const arrow = (turn: number, stuck: boolean) => render(new Model(30).limb(stuck ? [-9, 0, 9] : [-9, 0, 0], stuck ? [0, 0, 0] : [8, 0, 0], 0.7, 0xc9a86a).ball(stuck ? [-9, 0, 9] : [-9, 0, 0], [2.6, 1.3, 1.3], 0xe8e2d2).ball(stuck ? [0, 0, 0] : [8.6, 0, 0], 1.1, 0xaab2bd), 32, 32, { x: 16, y: stuck ? 24 : 16, turn })
 const bundle = (r: number) => render(new Model(30).ball([0, 0, r * 0.7], [r, r * 0.75, r * 0.7], 0x9a7450).limb([0, -r * 0.75, r * 0.7], [0, r * 0.75, r * 0.7], r * 0.74, 0x8d6946).add((x, y, z) => max(abs(abs(x) - r * 0.42) - 0.7, (Math.hypot(x / r, y / (r * 0.8), (z - r * 0.7) / (r * 0.76)) - 1) * r * 0.8 - 0.4), 0xd9c9a0), 32, 32, { x: 16, y: 22 })
-const track = (turn: number, big: boolean) => { const p = new Picture(32, 32), c = cos(turn), s = sin(turn); for (const [x, y] of big ? [[-3, -3], [-2, -3], [-3, -5], [-2, -5], [4, 3], [5, 3], [4, 5], [5, 5]] : [[-3, -2], [-3, 2], [3, -1], [3, 1]]) { const u = x * c - y * s, v = x * s + y * c; p.set(Math.round(16 + u - v), Math.round(16 + (u + v) / 2), 0x3b2c20, 150) } return p }
+/** Feet in the soft ground, as they are from above: x forward, y to the side. */
+const FEET: Record<string, readonly (readonly [number, number])[]> = {
+  hoof: [[-5, -3], [-4, -3], [-3, -3], [-5, -1.6], [-4, -1.6], [-3, -1.6], [3, 2], [4, 2], [5, 2], [3, 3.4], [4, 3.4], [5, 3.4]],
+  hop: [[-4, -2], [-3, -2], [-4, 2], [-3, 2], [2, -0.6], [4, 0.6]],
+  paw: [[-5, -2.6], [-4, -3.4], [-4, -1.8], [-2.6, -4], [-2.2, -2.6], [-2.6, -1.2], [3, 2.6], [4, 1.8], [4, 3.4], [5.4, 1.2], [5.8, 2.6], [5.4, 4]],
+  bear: [[-6, -4], [-5, -5], [-5, -4], [-5, -3], [-4, -5], [-4, -4], [-4, -3], [-2, -6], [-1.6, -4.6], [-1.4, -3.4], [-2, -2], [3, 4], [4, 3], [4, 4], [4, 5], [5, 3], [5, 4], [5, 5], [7, 2], [7.4, 3.4], [7.6, 4.6], [7, 6]],
+}
+const print = (turn: number, feet: string) => { const p = new Picture(32, 32), c = cos(turn), s = sin(turn); for (const [x, y] of FEET[feet]) { const u = x * c - y * s, v = x * s + y * c; p.set(Math.round(16 + u - v), Math.round(16 + (u + v) / 2), 0x2e2018, 190) } return p }
+/** Other things that animals leave: droppings, a broken twig, hair on a thorn, scratched ground. */
+const droppings = render(new Model(20).ball([0, 0, 1], 1.5, 0x3a2a1c).ball([2.4, 1, 0.9], 1.3, 0x45321f).ball([-1.6, 2, 0.9], 1.3, 0x33251a).ball([1, -2, 0.8], 1.2, 0x3f2d1d), 32, 32, { x: 16, y: 18 })
+const twig = render(new Model(26).limb([0, 0, 0], [0, 1, 8], 0.7, 0x6b4a2c).limb([0, 1, 8], [5, 3, 5], 0.6, 0xc9a06a).limb([0, 0.6, 5], [-3, -1, 9], 0.5, 0x6b4a2c).ball([-3, -1, 9.6], 1.4, 0x7f8f45).ball([5.4, 3, 4.6], 1.4, 0xa58a3e), 32, 32, { x: 16, y: 22 })
+const tuft = render(new Model(20).limb([0, 0, 0], [0, 0, 5], 0.6, 0x5a4028).limb([0, 0, 4], [3, 1, 6], 0.5, 0x5a4028).ball([1.6, 0.6, 5.6], [2, 1.4, 1.2], 0xd8c8a8).limb([2, 1, 5], [3.4, 2, 3], 0.5, 0xd8c8a8), 32, 32, { x: 16, y: 20 })
 const drop = render(new Model(20).ball([0, 0, 4], [3.5, 3.5, 4], 0x7b8f4a), 32, 32, { x: 16, y: 20 })
 const shadow = (r: number) => { const p = new Picture(32, 32); for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) if (Math.hypot((x - 15.5) / r, (y - 15.5) / r * 2) < 1) p.set(x, y, 0x0a0c18, 90); return p }
 const leaf = (c: number) => { const p = new Picture(32, 32); p.set(15, 15, c); p.set(16, 15, tone(c, 1.1)); p.set(16, 16, tone(c, 0.85)); return p }
 await png('small.png', () => sheet([
   ...Array.from({ length: 16 }, (_, i) => arrow(i * PI / 8, false)), ...Array.from({ length: 8 }, (_, i) => arrow(i * PI / 4, true)),
-  ...Array.from({ length: 4 }, (_, i) => track(i * PI / 4, true)), ...Array.from({ length: 4 }, (_, i) => track(i * PI / 4, false)),
-  bundle(6), bundle(9), bundle(11), drop, shadow(7), shadow(12), shadow(16), leaf(0xc79a45),
+  bundle(5.5), bundle(7.2), bundle(9), drop, shadow(7), shadow(12), shadow(15.5), leaf(0xc79a45),
+  ...['hoof', 'hop', 'paw', 'bear'].flatMap((feet) => Array.from({ length: 8 }, (_, i) => print(i * PI / 4, feet))), droppings, twig, tuft,
 ]))
+// ------------------------------------------------------------- interface
+
+const plank = (w: number, light: number, base: number, dark: number, nails = false) => {
+  const p = new Picture(w, w)
+  for (let y = 0; y < w; y++) for (let x = 0; x < w; x++) {
+    if ((x === 0 || x === w - 1) && (y === 0 || y === w - 1)) continue
+    p.set(x, y, x === 0 || y === 0 || x === w - 1 || y === w - 1 ? dark : y === 1 ? light : base)
+  }
+  if (nails) for (const [x, y] of [[2, 2], [w - 3, 2], [2, w - 3], [w - 3, w - 3]]) p.set(x, y, 0xffcf6b)
+  return p
+}
+await png('panel.png', () => plank(12, 0x4a3a2a, 0x2a211a, 0x8a6a44, true))
+await png('button.png', () => plank(10, 0x9a7650, 0x6b4c30, 0x1a1410))
+await png('button-lit.png', () => plank(10, 0xfff0c0, 0xffcf6b, 0x1a1410))
 console.log('drawn')

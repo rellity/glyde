@@ -141,6 +141,10 @@ in the kind of a quad, and glowing things share draw calls with everything else.
 The pieces of a line are cut where they meet. Both work out from the same numbers on which side a pixel is, because rounding
 in two different ways left holes. A transition is one more quad over the interface, and below the filter.
 
+A lens halves the picture until the blur is only a few pixels wide, blurs that across and then down, and stretches it again.
+So the size of the blur hardly matters for the time. `tests/looks.mjs` compares it with an exact Gaussian edge.
+Bloom takes its bright parts before the blur, because in a blurred picture small lights are no longer bright.
+
 ## Scripts
 A battle is a sequence, and sequences are awkward as systems: each one becomes a state machine with timers. A script is
 a generator that the scene advances once per step. Promises would do the same, but they run in real time: they would not

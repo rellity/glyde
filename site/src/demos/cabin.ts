@@ -24,7 +24,7 @@ export class Cabin extends Scene {
   view = isometric({ tile: 32, width: 64, height: 32, level: 48 })
   land = new Land({ kinds, sheet: ground, columns: 24, rows: 24 })
   systems = [new Physics({ gravity: { x: 0, y: 0 } })]
-  private hero = this.world.spawn(Transform.with({ x: 400, y: 530 }), Body.with({ radius: 8 }), Sprite.with({ sheet: hunter.sheet, anchorY: 46 / 60 }), Light.with({ radius: 170, color: 0xff8ac8ff }))
+  private hero = this.world.spawn(Transform.with({ x: 400, y: 530 }), Body.with({ radius: 8 }), Sprite.with({ sheet: hunter.sheet, anchorY: 58 / 72 }), Light.with({ radius: 170, color: 0xff8ac8ff }))
   private way: LandPoint[] = []
   private looks = Math.PI / 4
   private time = 0

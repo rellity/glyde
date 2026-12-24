@@ -4,6 +4,7 @@
 import { channels, type Color } from '../core/color'
 import { Atlas } from '../gpu/atlas'
 import { cover, STRIDE, type Quads } from '../gpu/quads'
+import type { Lens } from '../gpu/lens'
 import { Shader } from '../gpu/shader'
 import type { Sheet } from '../gpu/sheet'
 import type { Drawer, View } from '../platform'
@@ -13,6 +14,8 @@ import { GdiInk } from './gdi'
 const RGBA8 = 28
 const ONE = 2, REST = 6 /* one minus source alpha */, ADD = 1
 const DYNAMIC = 0, VERTEX_BUFFER = 1, CONSTANT_BUFFER = 4, SHADER_RESOURCE = 8, RENDER_TARGET = 32
+
+interface Picture { width: number; height: number; texture: Com; view: Com; target: Com }
 
 export class Direct3D implements Drawer {
   readonly atlas = new Atlas(new GdiInk())
@@ -30,8 +33,8 @@ export class Direct3D implements Drawer {
   private images = new Map<number, Com>()
   private atlasTexture: { size: number; texture: Com; view: Com } | null = null
   private layers: { uniform: Com; quads: Com | null; size: number }[] = []
-  /** The picture before a filter. */
-  private screen: { texture: Com; view: Com; target: Com } | null = null
+  /** The picture before a filter comes first, and then those of a lens. */
+  private pictures: (Picture | undefined)[] = []
   private width = 1
   private height = 1
   private compiler = library('d3dcompiler_47.dll', { D3DCompile: [[P, u64, P, P, P, P, P, u32, u32, P, P], i32] })
@@ -59,7 +62,8 @@ export class Direct3D implements Drawer {
     this.context = fromSlot(out, 2)
     this.programs.clear()
     this.images.clear()
-    this.atlasTexture = this.screen = null
+    this.atlasTexture = null
+    this.pictures = []
     this.layers = []
     this.atlas.reset()
     this.state()
@@ -152,33 +156,39 @@ export class Direct3D implements Drawer {
     this.context.call(33, [u32, P, P], VOID, 0, null, null)
     this.target?.release()
     this.target = null
-    if (this.screen) for (const part of Object.values(this.screen)) part.release()
-    this.screen = null
+    for (const p of this.pictures.splice(0)) this.drop(p)
     this.swap.do('Resizing', 13, [u32, u32, u32, u32, u32], 0, width, height, 0, 0)
     this.targetView()
   }
 
-  /** Something to draw on that has the size of the window. */
-  private offscreen(): NonNullable<Direct3D['screen']> {
-    if (this.screen) return this.screen
-    const made = this.texture(this.width, this.height, null, SHADER_RESOURCE | RENDER_TARGET)
-    return (this.screen = { ...made, target: this.device.make('A render target', 9, [P, P], made.texture.ptr, null) })
+  private drop(p: Picture | undefined): void { p?.target.release(); p?.view.release(); p?.texture.release() }
+  /** Something to draw on. */
+  private offscreen(i: number, width: number, height: number): Picture {
+    const old = this.pictures[i]
+    if (old?.width === width && old.height === height) return old
+    this.drop(old)
+    const made = this.texture(width, height, null, SHADER_RESOURCE | RENDER_TARGET)
+    return (this.pictures[i] = { width, height, ...made, target: this.device.make('A render target', 9, [P, P], made.texture.ptr, null) })
   }
 
-  draw(lists: { quads: Quads; view: View }[], background: Color, time: number, filter: Shader | null): void {
+  draw(lists: { quads: Quads; view: View }[], background: Color, time: number, filter: Shader | null, lens: Lens | null, dpr: number): void {
     if (!this.ok) return
     const { context } = this
     this.uploadAtlas()
     const [r, g, b] = channels(background)
     // The back buffer has to be set again after every present.
-    const begin = (target: Com) => {
+    const { width, height } = this
+    let size: readonly [number, number] = [width, height]
+    const begin = (target: Com, to: readonly [number, number] = [width, height]) => {
+      size = to
+      context.call(44, [u32, P], VOID, 1, new Float32Array([0, 0, to[0], to[1], 0, 1]))
       context.call(33, [u32, P, P], VOID, 1, new BigUint64Array([BigInt(target.ptr)]), null)
       context.call(50, [P, P], VOID, target.ptr, new Float32Array([r / 255, g / 255, b / 255, 1]))
     }
-    const screen = filter && this.offscreen()
-    begin(screen?.target ?? this.target!)
-    context.call(44, [u32, P], VOID, 1, new Float32Array([0, 0, this.width, this.height, 0, 1]))
-    const show = ({ quads, view }: { quads: Quads; view: View }, i: number, picture?: Com) => {
+    const screen = filter && this.offscreen(0, width, height)
+    let next = 0
+    const show = ({ quads, view }: { quads: Quads; view: View }, picture?: Com) => {
+      const i = next++
       const layer = (this.layers[i] ??= { uniform: this.buffer(32, CONSTANT_BUFFER), quads: null, size: 0 })
       if (!quads.count) return
       const bytes = quads.count * STRIDE * 4
@@ -189,7 +199,7 @@ export class Direct3D implements Drawer {
       }
       const update = [P, u32, P, P, u32, u32]
       context.call(48, update, VOID, layer.quads.ptr, 0, new Uint32Array([0, 0, 0, bytes, 1, 1]), quads.floats, 0, 0)
-      context.call(48, update, VOID, layer.uniform.ptr, 0, null, new Float32Array([this.width, this.height, view.x, view.y, view.scale, time, 0, 0]), 0, 0)
+      context.call(48, update, VOID, layer.uniform.ptr, 0, null, new Float32Array([size[0], size[1], view.x, view.y, view.scale, time, 0, 0]), 0, 0)
       const uniform = new BigUint64Array([BigInt(layer.uniform.ptr)])
       context.call(7, [u32, u32, P], VOID, 0, 1, uniform)
       context.call(16, [u32, u32, P], VOID, 0, 1, uniform)
@@ -202,10 +212,25 @@ export class Direct3D implements Drawer {
         context.call(21, [u32, u32, u32, u32], VOID, 4, batch.count, 0, batch.start)
       }
     }
-    lists.forEach((l, i) => show(l, i))
+    if (lens) {
+      const { sizes, passes, last } = lens.plan(width, height, dpr), flat = { scale: 1, x: 0, y: 0 }
+      const pictures = sizes.map(([w, h], i) => this.offscreen(i + 1, w, h))
+      begin(pictures[0].target)
+      show(lists[0])
+      for (const p of passes) {
+        begin(pictures[p.to].target, sizes[p.to])
+        show({ quads: p.quads, view: flat }, pictures[p.from].view)
+      }
+      begin(screen?.target ?? this.target!)
+      for (const p of last) show({ quads: p.quads, view: flat }, pictures[p.from].view)
+      for (const l of lists.slice(1)) show(l)
+    } else {
+      begin(screen?.target ?? this.target!)
+      for (const l of lists) show(l)
+    }
     if (screen) {
       begin(this.target!)
-      show(cover(this.width, this.height, filter), lists.length, screen.view)
+      show(cover(width, height, filter), screen.view)
     }
     // Waits for the screen, which sets the pace of the game.
     const code = this.swap.call(8, [u32, u32], i32, 1, 0)

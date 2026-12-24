@@ -11,7 +11,7 @@ export const GLOW = 8
 
 export type Rect = readonly [left: number, top: number, right: number, bottom: number]
 export const NO_CLIP: Rect = [-1e9, -1e9, 1e9, 1e9]
-const NO_UV: Rect = [0, 0, 0, 0]
+export const NO_UV: Rect = [0, 0, 0, 0]
 
 export interface Batch { shader: Shader | null; sheet: Sheet | null; start: number; count: number }
 

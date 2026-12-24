@@ -6,6 +6,7 @@ import { World, type Entity, type Runner } from './ecs/world'
 import type { Game } from './game'
 import type { Atlas } from './gpu/atlas'
 import { GLOW, KIND, NO_CLIP, type Quads } from './gpu/quads'
+import type { Lens } from './gpu/lens'
 import type { Shader } from './gpu/shader'
 import type { Sheet } from './gpu/sheet'
 import { actionsOf, Input, type Actions, type Pointer } from './input'
@@ -44,6 +45,8 @@ export class Scene {
   background: ColorInput = '#000'
   /** Colors the finished picture again, UI included: the look of an old screen, or a fade to grey. It reads the picture with `screen(x, y)`. */
   filter: Shader | null = null
+  /** Blur, bloom and dark corners for the world, made with `lens()`. The interface stays sharp. */
+  lens: Lens | null = null
   /** Simulation steps per second. */
   stepRate = 120
   /** 0.5 is slow motion. */

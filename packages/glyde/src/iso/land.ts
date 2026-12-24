@@ -293,7 +293,7 @@ export class Land {
     return piece
   }
   /** Add one of the `things`. In `piece` it belongs to the land from the start, and elsewhere to the game that is played. Far away it sleeps. */
-  add(name: string, data: { x: number; y: number }): Entity | null {
+  add<T extends { x: number; y: number }>(name: string, data: T): Entity | null {
     const thing = this.things[name]
     if (!thing) throw new Error(`The land knows no thing "${name}". It has: ${Object.keys(this.things).join(', ')}.`)
     const { column, row } = this.at(data.x, data.y), { part } = this

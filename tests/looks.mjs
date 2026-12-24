@@ -88,6 +88,33 @@ check(!fade[0].second && fade[1].second && same(fade[1].left, [0, 0, 0], 16) && 
 check(same(wipe[0].left, [255, 0, 0]) && same(wipe[0].right, green) && same(wipe[2].left, [0, 0, 0]) && same(wipe[2].right, [255, 0, 0]) && same(wipe[3].right, [0, 0, 0]), 'wipe: an edge goes from left to right, twice')
 check(same(iris[0].right, [0, 0, 0]) && same(iris[2].left, [0, 0, 0]) && same(iris[2].middle, green, 255) && same(iris[3].left, green), 'iris: closes and opens')
 check(same(own[0].left, [0, 0, 255]) && same(own[0].right, green) && same(own[3].left, [0, 0, 0]), 'one of your own works too')
+
+// Blur, against the numbers that a Gaussian blur of an edge must have.
+await page.evaluate(() => { window.requestAnimationFrame = (f) => setTimeout(() => f(clock += 16), 16); setTimeout(() => { const f = window.next; window.next = null; f?.(clock) }) ; game.go(Edge) })
+await page.waitForFunction(() => game.scene instanceof Edge, null, { timeout: 5000 }).catch(() => {})
+const edge = async (name, options) => {
+  await page.evaluate((o) => { Object.assign(game.scene.lens, { blur: 0, focus: 0, bloom: 0, vignette: 0, saturation: 1 }, o); game.wake() }, options)
+  await page.waitForTimeout(250)
+  await picture(`lens-${name}`)
+  return page.evaluate(() => ({ row: [...Array(161)].map((_, i) => at(i - 80, -100)[0]), box: [at(-9, 0), at(-12, 0), at(9, 0)], corner: at(345, -195), middle: at(60, -60), orange: at(-200, 100), beside: at(-200, 126) }))
+}
+const bell = (x) => { let s = 0; const n = 2000; for (let i = 0; i < n; i++) s += Math.exp(-(((-6 + (x + 6) * (i + 0.5) / n)) ** 2) / 2) * (x + 6) / n; return s / Math.sqrt(2 * Math.PI) }
+const none = await edge('none', {})
+check(none.row[79] === 0 && none.row[81] === 255, 'without anything to do, a lens changes nothing')
+for (const blur of [2, 6, 15, 30]) {
+  const { row, box } = await edge(blur, { blur })
+  const off = Math.max(...row.map((v, i) => Math.abs(v - 255 * bell((i - 79.5) / blur))))
+  check(off < 9, `a blur of ${blur} pixels is a Gaussian one (at most ${off.toFixed(1)} of 255 off)`)
+  check(same(box[0], [255, 0, 0]) && same(box[2], [255, 0, 0]), 'and the interface stays sharp')
+}
+const sharp = await edge('focus', { blur: 12, focus: 0.6 })
+check(sharp.row[79] < 3 && sharp.row[81] > 252, 'with a focus the middle stays sharp')
+const glows = await edge('bloom', { bloom: 1 })
+check(none.beside[0] === 0 && glows.beside[0] > 20 && glows.beside[2] < 6, `bloom shines beyond the edge, in its own color (${glows.beside})`)
+const dark = await edge('vignette', { vignette: 1 })
+check(dark.corner[0] < 40 && dark.middle[0] === 255, `a vignette makes only the corners dark (${dark.corner[0]})`)
+const grey = await edge('grey', { saturation: 0 })
+check(Math.max(...grey.orange) - Math.min(...grey.orange) <= 2, `without saturation there are no colors (${grey.orange})`)
 await browser.close()
 server.close()
 process.exit(failed ? 1 : 0)
