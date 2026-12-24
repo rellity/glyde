@@ -70,6 +70,13 @@ export class Docs extends Scene {
     camera.fit(400, 300, width, height)
     camera.x = (camera.width / 2 - hole.pos[0] - width / 2) / camera.zoom
     camera.y = (camera.height / 2 - hole.pos[1] - height / 2) / camera.zoom
+    // Tilted, that is a distance in the picture. A land is seen from its middle.
+    const { view, land } = this.demo.peek() ?? {}
+    if (view) {
+      const off = view.unproject(camera.x, camera.y)
+      camera.x = off.x + (land ? land.columns * land.tile / 2 : 0)
+      camera.y = off.y + (land ? land.rows * land.tile / 2 : 0)
+    }
     return this.demo.peek()?.paint(...args) ?? true
   }
   pointerDown(p: Pointer) { this.demo.peek()?.pointerDown(p) }

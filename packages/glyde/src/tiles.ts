@@ -8,11 +8,12 @@ import type { Bounds } from './physics'
 
 /** Ground that rises: how high it is at the left and right edge, from 0 to 1. `[0, 1]` goes up to the right. */
 export interface Slope { slope: readonly [left: number, right: number] }
-/** What a tile does to bodies. One-way tiles can be jumped through from below. */
-export type TileKind = 'open' | 'solid' | 'one-way' | Slope
-const KINDS: TileKind[] = ['open', 'solid', 'one-way']
+/** What a tile does to bodies. One-way tiles can be jumped through from below. Low ones, such as water or a fence, stop bodies but no rays. */
+export type TileKind = 'open' | 'solid' | 'one-way' | 'low' | Slope
+const KINDS: TileKind[] = ['open', 'solid', 'one-way', 'low']
+export const LOW = 3
 /** Codes from here on are slopes. After each comes the same one mirrored. */
-export const SLOPE = 3
+export const SLOPE = 4
 export const EMPTY = -1
 
 export interface TileMapOptions {
@@ -80,6 +81,8 @@ export class TileMap {
     this.tiles[row * this.columns + column] = tile
     this.flips[row * this.columns + column] = Number(flipX) + Number(flipY) * 2
   }
+  /** All tiles at once, row by row. */
+  fill(tiles: ArrayLike<number>): void { this.tiles.set(tiles) }
   /** Decide what all tiles with this frame do. */
   setKind(tile: number, kind: TileKind): void {
     if (typeof kind === 'string') { this.kinds.set(tile, KINDS.indexOf(kind)); return }
@@ -90,7 +93,7 @@ export class TileMap {
     this.steepest = Math.max(this.steepest, Math.abs(right - left))
   }
   kind(column: number, row: number): TileKind { const code = this.code(column, row); return KINDS[code] ?? this.slopes[code - SLOPE] }
-  /** The same as a number, for physics: 0 is open, 1 solid, 2 one-way, and others are slopes. */
+  /** The same as a number, for physics: 0 is open, 1 solid, 2 one-way, 3 low, and others are slopes. */
   code(column: number, row: number): number {
     const code = this.kinds.get(this.get(column, row)) ?? 0
     if (code < SLOPE) return code

@@ -29,9 +29,9 @@ const NEAR = 1.5
 /** Where a row is in the world. */
 function place(world: World, row: number): Place {
   const t = world.store(Transform)
-  const at = { x: t.x[row], y: t.y[row], rotation: t.rotation[row], scale: t.scale[row] }
+  const at = { x: t.x[row], y: t.y[row], rotation: t.rotation[row], scale: t.scale[row], level: 0, up: 0 }
   for (let p = world.parents[row]; p >= 0; p = world.parents[p]) {
-    if (world.has(p, Transform)) compose(at, { x: t.x[p], y: t.y[p], rotation: t.rotation[p], scale: t.scale[p] })
+    if (world.has(p, Transform)) compose(at, { x: t.x[p], y: t.y[p], rotation: t.rotation[p], scale: t.scale[p], level: 0, up: 0 })
   }
   return at
 }
@@ -87,19 +87,23 @@ export function stroke(quads: Quads, knots: readonly Knot[], closed: boolean, gl
   }
 }
 
+/** Moves points from the world to where they are drawn. */
+export type Project = (at: { x: number; y: number }) => void
+
 /** Draws the Line of a row, which is at `at`. */
-export function drawLine(quads: Quads, world: World, row: number, at: Place): void {
+export function drawLine(quads: Quads, world: World, row: number, at: Place, project?: Project): void {
   const l = world.store(Line)
   const c = Math.cos(at.rotation) * at.scale, s = Math.sin(at.rotation) * at.scale
   const points = l.points[row], knots: Knot[] = []
   for (let i = 0; i + 1 < points.length; i += 2) {
     knots.push({ x: at.x + points[i] * c - points[i + 1] * s, y: at.y + points[i] * s + points[i + 1] * c, half: l.width[row] * at.scale / 2, color: l.color[row] })
   }
+  if (project) knots.forEach(project)
   stroke(quads, knots, l.closed[row] === 1, l.glow[row] === 1)
 }
 
 /** Draws the Trail of a row, up to where the entity is drawn. `ago` is how long before the last step that is. */
-export function drawTrail(quads: Quads, world: World, row: number, at: Place, ago: number): void {
+export function drawTrail(quads: Quads, world: World, row: number, at: Place, ago: number, project?: Project): void {
   const t = world.store(Trail)
   const points = t.points[row]
   if (points.length < 3) return
@@ -120,5 +124,6 @@ export function drawTrail(quads: Quads, world: World, row: number, at: Place, ag
     add(x + (points[next] - x) * part, y + (points[next + 1] - y) * part, t.seconds[row])
   }
   add(at.x, at.y, 0)
+  if (project) knots.forEach(project)
   if (knots.length > 1) stroke(quads, knots, false, t.glow[row] === 1)
 }

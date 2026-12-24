@@ -1,6 +1,6 @@
 import { Body, Transform } from './components'
 import type { Component, Entity, Runner, World } from './ecs/world'
-import { SLOPE, Tiles, type TileMap } from './tiles'
+import { LOW, SLOPE, Tiles, type TileMap } from './tiles'
 
 export interface Bounds { left: number; top: number; right: number; bottom: number }
 export interface PhysicsOptions {
@@ -100,7 +100,7 @@ function meetSlope(a: Extent, tile: Extent, left: number, right: number, openLef
 /** Is there ground next to the side of a tile, as high as `height`? `way` is the side that it looks at: -1 for its left one. */
 function covers(map: TileMap, column: number, row: number, way: number, height: number): boolean {
   const code = map.code(column, row)
-  return code === 1 || (code >= SLOPE && map.slope(code)[way < 0 ? 0 : 1] >= height - 1e-6)
+  return code === 1 || code === LOW || (code >= SLOPE && map.slope(code)[way < 0 ? 0 : 1] >= height - 1e-6)
 }
 
 /** `meet` for a tile of any kind that is not open. */
@@ -203,7 +203,7 @@ function solver(options: PhysicsOptions): (world: World, dt: number, note: Note 
   return (world, dt, note) => {
     const { entities, count } = world.query([Transform, Body])
     if (!count) return
-    const { x, y } = world.store(Transform)
+    const { x, y, level } = world.store(Transform)
     const { vx, vy, radius, width, height, mass, bounce, friction, gravity: pull, sensor, oneWay, layer, hits } = world.store(Body)
     const bounds = typeof options.bounds === 'function' ? options.bounds() : options.bounds
     const maps = world.query([Transform, Tiles])
@@ -245,7 +245,7 @@ function solver(options: PhysicsOptions): (world: World, dt: number, note: Note 
 
     const read = (k: number, out: Extent) => { const e = entities[k]; out.x = x[e]; out.y = y[e]; out.ex = ex[k]; out.ey = ey[k]; out.round = round[k] === 1 }
     /** Do they take part in each other at all? */
-    const related = (a: number, b: number) => (hits[a] & layer[b]) !== 0 && (hits[b] & layer[a]) !== 0
+    const related = (a: number, b: number) => (hits[a] & layer[b]) !== 0 && (hits[b] & layer[a]) !== 0 && level[a] === level[b]
     const contact = (a: number, b: number, nx: number, ny: number, push: number) => {
       ca.push(a); cb.push(b); cx.push(nx); cy.push(ny); cp.push(push)
       cv.push((vx[a] - (b < 0 ? 0 : vx[b])) * nx + (vy[a] - (b < 0 ? 0 : vy[b])) * ny)
@@ -290,14 +290,14 @@ function solver(options: PhysicsOptions): (world: World, dt: number, note: Note 
       for (let m = 0; m < maps.count; m++) {
         const at = maps.entities[m]
         const map = tiles.map[at]
-        if (!map || !(hits[e] & tiles.layer[at])) continue
+        if (!map || level[at] !== level[e] || !(hits[e] & tiles.layer[at])) continue
         const area = { left: x[e] - ex[k] - TOUCH, top: y[e] - ey[k] - TOUCH, right: x[e] + ex[k] + TOUCH, bottom: y[e] + ey[k] + TOUCH }
         eachTile(map, place.x[at], place.y[at], place.scale[at], area, (kind, column, row, tile) => {
           read(k, A)
           meetTile(A, map, kind, column, row, tile, hit)
           let { nx, ny, depth } = hit
           if (depth <= -TOUCH) return
-          const solid = (c: number, r: number) => { const way = column - c; return way ? covers(map, c, r, way, 1) : map.code(c, r) === 1 }
+          const solid = (c: number, r: number) => { const way = column - c; return way ? covers(map, c, r, way, 1) : map.code(c, r) === 1 || map.code(c, r) === LOW }
           if (kind === 2) { if (!(ny < -0.5 && lands(e, k, ey[k], tile.y - tile.ey))) return }
           else if (kind >= SLOPE) { /* It knows its neighbours already. */ }
           else if (Math.abs(nx) > 1e-6 && solid(column + Math.sign(nx), row)) {
@@ -360,7 +360,7 @@ function solver(options: PhysicsOptions): (world: World, dt: number, note: Note 
       for (let m = 0; m < maps.count; m++) {
         const at = maps.entities[m]
         const map = tiles.map[at]
-        if (!map || !(hits[e] & tiles.layer[at])) continue
+        if (!map || level[at] !== level[e] || !(hits[e] & tiles.layer[at])) continue
         const scale = place.scale[at]
         const t = look(Math.min(map.tileWidth, map.tileHeight) * scale / 2, () => {
           let inside = false

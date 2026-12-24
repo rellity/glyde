@@ -84,6 +84,22 @@ Loose bodies push away from the floor of a slope at a right angle. Sides of tile
 `path` looks for places where the whole `size` fits. Someone two tiles wide walks on the lines between tiles, not in the middle
 of one. The way is then pulled straight with the same check that the test uses: the box, moved along each piece.
 
+## A tilted world
+The game counts flat, and only `Isometric` knows that the picture is tilted. So physics, movers, rays, paths and scripts are the
+same as in a game that is seen from the side, and games without a `view` do not pay for it.
+
+- Thin walls did not need new collision code. Each floor has a hidden `TileMap` with four parts to the side of a tile, and a wall
+  is a row of solid ones. Walls lie at the north and west edge of their tile, not on the line, so that no part is shared.
+- `low` is a kind of tile that stops bodies, but not rays: tables, water, windows, and the edge of an upper floor.
+- On stairs, a body is on level 0.5. So it meets neither the walls below nor those above, without an exception anywhere.
+- Sorting by depth alone is wrong for walls, which are long and thin: someone at the end of one is in front of it, although their
+  feet are further up. Things that overlap in the picture are compared by their boxes on the ground, and only those.
+- Tall things are cut at the height of each floor, or a tree would be all in front of an upper floor, or all behind it.
+- Light and sight are worked out for each tile on the CPU, again only where something moved. A quad then blends four corner colors.
+  A corner takes the mean of the tiles around it, but only of those that no wall separates from it, so no light leaks.
+- Upstairs one sees down over the edge, but from below nobody sees onto a floor.
+- A piece of land only keeps what differs from what the game made. That is small to save, and the game can change what it makes.
+
 ## Particles
 Not entities: nobody asks for one of them, and leaving that out makes them cheap. They are not part of what repeats
 with a seed.

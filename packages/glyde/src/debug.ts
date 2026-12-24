@@ -46,6 +46,30 @@ export class DebugView {
     const { world, camera } = scene
     const line = 1.5 / camera.zoom
     const view = camera.bounds
+    const { view: tilted } = scene
+    // Tilted, a circle is an ellipse, and a square a diamond: both are drawn as lines from corner to corner.
+    const around = (x: number, y: number, hx: number, hy: number, c: Color, radius: number, level: number, up: number) => {
+      const n = radius ? 12 : 4, points = Array.from({ length: n }, (_, i) => {
+        const a = i / n * Math.PI * 2
+        const [u, v] = radius ? [Math.cos(a) * radius, Math.sin(a) * radius] : [[-hx, -hy], [hx, -hy], [hx, hy], [-hx, hy]][i]
+        return tilted!.project(x + u, y + v, level, up)
+      })
+      if (points[0].x + 99 < view.left || points[0].x - 99 > view.right || points[0].y + 99 < view.top || points[0].y - 99 > view.bottom) return
+      points.forEach((p, i) => { const q = points[(i + 1) % n]; quads.add(KIND.line, p.x, p.y, q.x, q.y, c, NO_CLIP, line, 0, line, 0, line) })
+    }
+    if (tilted) {
+      const { entities, count } = world.query([Transform, Body])
+      const b = world.store(Body)
+      for (let i = 0; i < count; i++) {
+        const e = entities[i], at = scene.placeOf(world.entity(e), blend)
+        const c = b.sensor[e] ? SENSOR : b.mass[e] > 0 ? LOOSE : FIXED
+        const box = b.width[e] > 0 && b.height[e] > 0
+        around(at.x, at.y, b.width[e] / 2, b.height[e] / 2, c, box ? 0 : b.radius[e], at.level, at.up)
+      }
+      const { land, camera } = scene, level = Math.round(camera.level)
+      for (const t of land?.solids(level, camera.x, camera.y, 400) ?? []) around((t.left + t.right) / 2, (t.top + t.bottom) / 2, (t.right - t.left) / 2, (t.bottom - t.top) / 2, FIXED, 0, level, 0)
+      return
+    }
     const outline = (x: number, y: number, hx: number, hy: number, c: Color, radius = 0) => {
       if (x + hx < view.left || x - hx > view.right || y + hy < view.top || y - hy > view.bottom) return
       quads.add(KIND.shape, x, y, hx, hy, alpha(c, 0.15), NO_CLIP, radius, c, line)

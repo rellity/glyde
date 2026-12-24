@@ -1,7 +1,7 @@
 import { alpha, channels, type Color, type ColorInput } from './core/color'
 import { Task, type Script } from './core/script'
 import { signal, type Readable } from './core/signal'
-import { compose, Label, Shape, Sprite, Transform, type Place } from './components'
+import { compose, Label, place, Shape, Sprite, Transform, type Place } from './components'
 import { World, type Entity, type Runner } from './ecs/world'
 import type { Game } from './game'
 import type { Atlas } from './gpu/atlas'
@@ -13,6 +13,9 @@ import { Camera } from './camera'
 import { Backdrop, drawBackdrop } from './backdrop'
 import { drawLine, drawTrail, Line, Trail } from './line'
 import { faceOf, type Font } from './font'
+import type { Bounds } from './physics'
+import type { Land } from './iso/land'
+import type { Isometric } from './iso/view'
 import { Tiles } from './tiles'
 import { Audio, type Sound } from './sound/sound'
 import { DEFAULT_FONT } from './ui/layout'
@@ -28,6 +31,10 @@ export class Scene {
   /** Images and sounds to load before the scene starts. */
   assets: (Sheet | Sound | Font)[] = []
   camera = new Camera()
+  /** How the world is seen. Without one it is flat. `isometric()` looks at it from an angle. */
+  view: Isometric | null = null
+  /** Ground, walls and houses, for scenes with a `view`. */
+  land: Land | null = null
   /** Kept when the scene is not running in a browser, so scenes can be tested. */
   input = new Input()
   /** Names for keys and gamepad buttons, to use with `input`. A signal works too, so that players can change them. */
@@ -89,11 +96,19 @@ export class Scene {
   /** Ends all scripts. The game calls this when the scene ends. */
   stopScripts(): void { for (const t of this.tasks.splice(0)) t.stop() }
 
+  /** Tell the others about `view`. The game calls this before anybody needs it. */
+  setView(): void {
+    this.camera.view = this.view
+    if (this.land) this.land.view = this.view
+  }
+
   /** Advance the simulation by one step. */
   tick(): void {
     const dt = 1 / this.stepRate
+    if (this.camera.view !== this.view || this.land) this.setView()
     this.input.actions = actionsOf(this.actions)
     this.remember()
+    this.land?.run(this.world, this.camera)
     for (const s of this.systems) s.run(this.world, dt)
     for (const t of [...this.tasks]) t.step(dt)
     this.tasks = this.tasks.filter((t) => !t.done)
@@ -104,11 +119,11 @@ export class Scene {
 
   /** Does anything move without input? */
   get animated(): boolean {
-    return !this.paused.peek() && (this.systems.length > 0 || this.tasks.length > 0 || this.step !== Scene.prototype.step || this.frame !== Scene.prototype.frame)
+    return !this.paused.peek() && (this.land !== null || this.systems.length > 0 || this.tasks.length > 0 || this.step !== Scene.prototype.step || this.frame !== Scene.prototype.frame)
   }
 
   // Drawing happens between two steps, so it blends the last two positions.
-  private before = { x: new Float64Array(0), y: new Float64Array(0), rotation: new Float64Array(0), scale: new Float64Array(0), born: new Float64Array(0) }
+  private before = { x: new Float64Array(0), y: new Float64Array(0), rotation: new Float64Array(0), scale: new Float64Array(0), level: new Float64Array(0), up: new Float64Array(0), born: new Float64Array(0) }
 
   private remember(): void {
     const { world, before } = this
@@ -117,7 +132,7 @@ export class Scene {
     const { entities, count } = world.query([Transform])
     for (let i = 0; i < count; i++) {
       const e = entities[i]
-      before.x[e] = t.x[e]; before.y[e] = t.y[e]; before.rotation[e] = t.rotation[e]; before.scale[e] = t.scale[e]
+      before.x[e] = t.x[e]; before.y[e] = t.y[e]; before.rotation[e] = t.rotation[e]; before.scale[e] = t.scale[e]; before.level[e] = t.level[e]; before.up[e] = t.up[e]
       before.born[e] = world.stamps[e]
     }
   }
@@ -126,15 +141,19 @@ export class Scene {
   private between(e: number, blend: number, at: Place): void {
     const { world, before } = this
     const t = world.store(Transform)
-    at.x = t.x[e]; at.y = t.y[e]; at.rotation = t.rotation[e]; at.scale = t.scale[e]
+    at.x = t.x[e]; at.y = t.y[e]; at.rotation = t.rotation[e]; at.scale = t.scale[e]; at.level = t.level[e]; at.up = t.up[e]
     if (blend >= 1 || (this.screen?.alive && e === this.screen.index) || before.born[e] !== world.stamps[e]) return
     at.x = before.x[e] + (at.x - before.x[e]) * blend
     at.y = before.y[e] + (at.y - before.y[e]) * blend
     at.rotation = before.rotation[e] + (at.rotation - before.rotation[e]) * blend
     at.scale = before.scale[e] + (at.scale - before.scale[e]) * blend
+    if (!this.view) return
+    at.up = before.up[e] + (at.up - before.up[e]) * blend
+    // Where stairs begin, both change at once. The height goes on evenly, and the floor is that of the last step.
+    at.up += (before.level[e] - at.level) * (1 - blend) * this.view.level
   }
-  private outer: Place = { x: 0, y: 0, rotation: 0, scale: 1 }
-  private drawnAt(e: number, blend: number, at: Place): void {
+  private outer = place()
+  drawnAt(e: number, blend: number, at: Place): void {
     const { world, outer } = this
     this.between(e, blend, at)
     for (let p = world.parents[e]; p >= 0; p = world.parents[p]) {
@@ -145,13 +164,15 @@ export class Scene {
   }
   /** Where an entity is drawn. A little behind `worldPlace`, because drawing happens between two steps. */
   placeOf(entity: Entity, blend = 1): Place {
-    const at: Place = { x: 0, y: 0, rotation: 0, scale: 1 }
+    const at: Place = place()
     this.drawnAt(entity.index, blend, at)
     return at
   }
 
   /** Write everything visible. `blend` is how far we are into the next step, from 0 to 1. False if text did not fit in the atlas. */
   paint(quads: Quads, blend: number, atlas: Atlas | null = null, dpr = 1): boolean {
+    this.setView()
+    if (this.view) return this.view.paint(this, quads, blend, atlas, dpr)
     const { world } = this
     const t = world.store(Transform)
     const s = world.store(Shape)
@@ -179,7 +200,7 @@ export class Scene {
 
     const screen = this.screen?.alive ? this.screen.index : -1
     if (screen >= 0) { t.x[screen] = this.camera.viewX; t.y[screen] = this.camera.viewY }
-    const at: Place = { x: 0, y: 0, rotation: 0, scale: 1 }
+    const at: Place = place()
     const view = this.camera.bounds
     let fits = true
     for (const item of order) {
@@ -196,8 +217,7 @@ export class Scene {
         else drawBackdrop(quads, world, e, at, { x: this.camera.viewX, y: this.camera.viewY }, view, (this.steps + blend - 1) / this.stepRate, { zoom: this.camera.zoom * dpr, ...this.pixels(dpr) })
         continue
       }
-      const { rotation, scale } = at
-      let { x, y } = at
+      const { x, y, scale } = at
       if (kind === 2) {
         if (atlas && l.text[e]) fits = this.paintLabel(quads, atlas, dpr, e, x, y) && fits
         continue
@@ -207,39 +227,51 @@ export class Scene {
         g.map[e]?.draw(quads, x, y, scale, view, { zoom, ...this.pixels(dpr) }, g.tint[e])
         continue
       }
-      const sheet = kind === 1 ? p.sheet[e] : null
-      if (kind === 1 && !sheet) continue
-      const hx = (kind === 0 ? s.width[e] : p.width[e] || sheet!.frameWidth) * scale / 2
-      const hy = (kind === 0 ? s.height[e] : p.height[e] || sheet!.frameHeight) * scale / 2
-      if (kind === 1) {
-        // Turn around the anchor, not the middle of the image.
-        const ax = (1 - 2 * (p.flip[e] ? 1 - p.anchorX[e] : p.anchorX[e])) * hx
-        const ay = (1 - 2 * p.anchorY[e]) * hy
-        const c = Math.cos(rotation), sn = Math.sin(rotation)
-        x += ax * c - ay * sn
-        y += ax * sn + ay * c
-      }
-      const reach = hx + hy
-      if (x + reach < view.left || x - reach > view.right || y + reach < view.top || y - reach > view.bottom) continue
-      if (kind === 0) {
-        quads.add(s.glow[e] ? KIND.shape | GLOW : KIND.shape, x, y, hx, hy, s.fill[e], NO_CLIP, s.radius[e] * scale, s.border[e], s.borderWidth[e] * scale,
-          rotation, 0, s.fill[e], s.shader[e] ? s.value[e] : 0, undefined, s.shader[e])
-      } else {
-        const [u0, v0, u1, v1] = sheet!.rect(p.frame[e])
-        quads.add(p.glow[e] ? KIND.sprite | GLOW : KIND.sprite, x, y, hx, hy, p.tint[e], NO_CLIP, 0, 0, 0, rotation, 0, p.flash[e], sheet!.smooth ? 1 : 0,
-          p.flip[e] ? [u1, v0, u0, v1] : [u0, v0, u1, v1], null, sheet)
-      }
+      this.figure(quads, e, kind, at, view)
     }
     return fits
   }
 
+  /** Is this row the overlay? */
+  isOverlay(row: number): boolean { return this.screen?.alive === true && this.screen.index === row }
+
+  /** Draws the Shape (kind 0) or Sprite (1) of a row. */
+  figure(quads: Quads, e: number, kind: number, at: Place, view: Bounds): void {
+    const { world } = this
+    const s = world.store(Shape), p = world.store(Sprite)
+    const { rotation, scale } = at
+    let { x, y } = at
+    const sheet = kind === 1 ? p.sheet[e] : null
+    if (kind === 1 && !sheet) return
+    const hx = (kind === 0 ? s.width[e] : p.width[e] || sheet!.frameWidth) * scale / 2
+    const hy = (kind === 0 ? s.height[e] : p.height[e] || sheet!.frameHeight) * scale / 2
+    if (kind === 1) {
+      // Turn around the anchor, not the middle of the image.
+      const ax = (1 - 2 * (p.flip[e] ? 1 - p.anchorX[e] : p.anchorX[e])) * hx
+      const ay = (1 - 2 * p.anchorY[e]) * hy
+      const c = Math.cos(rotation), sn = Math.sin(rotation)
+      x += ax * c - ay * sn
+      y += ax * sn + ay * c
+    }
+    const reach = hx + hy
+    if (x + reach < view.left || x - reach > view.right || y + reach < view.top || y - reach > view.bottom) return
+    if (kind === 0) {
+      quads.add(s.glow[e] ? KIND.shape | GLOW : KIND.shape, x, y, hx, hy, s.fill[e], NO_CLIP, s.radius[e] * scale, s.border[e], s.borderWidth[e] * scale,
+        rotation, 0, s.fill[e], s.shader[e] ? s.value[e] : 0, undefined, s.shader[e])
+    } else {
+      const [u0, v0, u1, v1] = sheet!.rect(p.frame[e])
+      quads.add(p.glow[e] ? KIND.sprite | GLOW : KIND.sprite, x, y, hx, hy, p.tint[e], NO_CLIP, 0, 0, 0, rotation, 0, p.flash[e], sheet!.smooth ? 1 : 0,
+        p.flip[e] ? [u1, v0, u0, v1] : [u0, v0, u1, v1], null, sheet)
+    }
+  }
+
   /** Where the 0, 0 of the world is on screen, in device pixels. */
-  private pixels(dpr: number): { middleX: number; middleY: number } {
+  pixels(dpr: number): { middleX: number; middleY: number } {
     const { width, height, zoom, viewX, viewY } = this.camera
     return { middleX: Math.round(width * dpr) / 2 - viewX * zoom * dpr, middleY: Math.round(height * dpr) / 2 - viewY * zoom * dpr }
   }
 
-  private paintLabel(quads: Quads, atlas: Atlas, dpr: number, e: number, x: number, y: number): boolean {
+  paintLabel(quads: Quads, atlas: Atlas, dpr: number, e: number, x: number, y: number): boolean {
     const l = this.world.store(Label)
     const { camera } = this
     // Drawn at the size it has on screen, and placed on whole pixels, so it stays sharp.

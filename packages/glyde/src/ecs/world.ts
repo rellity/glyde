@@ -2,6 +2,7 @@
 // typed arrays through cursors. The Entity class is a handle to one row.
 
 import type { Quads } from '../gpu/quads'
+import type { Isometric } from '../iso/view'
 import type { Bounds } from '../physics'
 import { platform } from '../platform'
 
@@ -297,8 +298,10 @@ export class World {
 export interface Runner {
   run(world: World, dt: number): void
   /** It can also draw, between entities with a lower and a higher `z`. `ago` is the time from this picture to the last step. */
-  draw?(quads: Quads, view: Bounds, ago: number): void
+  draw?(quads: Quads, view: Bounds, ago: number, isometric?: Isometric): void
   z?: number
+  /** The floor it draws on, in an `isometric` view. */
+  level?: number
 }
 
 /** The step a system is in, and the entity it is looking at. */

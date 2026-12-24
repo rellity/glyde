@@ -172,7 +172,7 @@ describe('sound', () => {
     expect([right > left * 2, right < 0.25]).toEqual([true, true])
     parent.destroy()
     expect(hear()[1]).toBeCloseTo(right)
-    a.ear = { viewX: 100, viewY: 0 }
+    a.ear = { hear: (x, y) => ({ far: Math.hypot(x - 100, y), side: x - 100 }) }
     expect(hear()[0]).toBeCloseTo(0.5)
     v.setVolume(0.5)
     expect(hear()[0]).toBeCloseTo(0.25)

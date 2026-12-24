@@ -84,7 +84,7 @@ export class Audio {
   private placed = new Set<Placed>()
   private theme: { sound: Sound; voice: Voice } | null = null
   /** Who hears what is `at` a place: the camera of the scene. */
-  ear: { readonly viewX: number; readonly viewY: number } = { viewX: 0, viewY: 0 }
+  ear: { hear(x: number, y: number): { far: number; side: number } } = { hear: (x, y) => ({ far: Math.hypot(x, y), side: x }) }
   constructor(private out: SoundOut | null = null) {
     if (out) effect(() => out.setVolume(this.volume.value))
   }
@@ -153,12 +153,12 @@ class Placed implements Voice {
   setVolume(volume: number): void { this.volume = volume }
   setPan(pan: number): void { this.pan = pan }
   stop(fade?: number): void { this.ending = true; this.voice.stop(fade) }
-  hear({ viewX, viewY }: Audio['ear']): { volume: number; pan: number } {
+  hear(ear: Audio['ear']): { volume: number; pan: number } {
     const { at } = this
     // After its entity is gone, it still comes from where that was.
     if (!('alive' in at)) { this.x = at.x; this.y = at.y } else if (at.alive) { const place = worldPlace(at); this.x = place.x; this.y = place.y }
-    const dx = this.x - viewX, dy = this.y - viewY
-    const pan = Math.max(-0.9, Math.min(0.9, this.pan + dx / this.reach * 1.5))
-    return { volume: this.volume * loudness(Math.hypot(dx, dy) / this.reach), pan }
+    const { far, side } = ear.hear(this.x, this.y)
+    const pan = Math.max(-0.9, Math.min(0.9, this.pan + side / this.reach * 1.5))
+    return { volume: this.volume * loudness(far / this.reach), pan }
   }
 }

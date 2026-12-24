@@ -1,0 +1,8 @@
+{
+  "name": "firstsnow",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "glyde": "workspace:*"
+  }
+}

@@ -54,7 +54,8 @@ struct GlOut {
   out.local = local;
   out.uv = mix(in.uv.xy, in.uv.zw, across * 0.5 + 0.5);
   out.half = half;
-  out.shape = vec4f(in.shape.xy * scale, in.shape.z, in.shape.w * scale);
+  // A lit sprite has a color there, which must stay as it is.
+  out.shape = vec4f(select(in.shape.x * scale, in.shape.x, kind == 6), in.shape.y * scale, in.shape.z, in.shape.w * scale);
   out.clip = in.clip;
   out.fill = in.fill;
   out.fillTo = in.fillTo;
@@ -97,11 +98,24 @@ fn gl_screen(x: f32, y: f32) -> vec4f {
   return vec4f(color.rgb, select(color.a, 0, in.extra.y >= 8));
 }
 
+// Colors for the corners of a tile, which is a diamond at the top of the picture. Back, right,
+// front, left. A wall has no height for it, and goes from the first color to the second.
+fn gl_light(in: GlOut) -> vec3f {
+  let x = in.local.x / (in.half.x * 2);
+  if (in.shape.y == 0) { return mix(in.fill.rgb, in.fillTo.rgb, clamp(x + 0.5, 0, 1)); }
+  let y = (in.local.y + in.half.y) / in.shape.y;
+  let a = clamp(y + x, 0, 1);
+  let b = clamp(y - x, 0, 1);
+  let c = in.shape.x;
+  let left = vec3f(c % 256, floor(c / 256) % 256, floor(c / 65536)) / 255;
+  return mix(mix(in.fill.rgb, in.fillTo.rgb, a), mix(left, in.border.rgb, a), b);
+}
+
 fn gl_color(in: GlOut, kind: f32) -> vec4f {
   let at = in.position.xy;
   if (at.x < in.clip.x || at.y < in.clip.y || at.x > in.clip.z || at.y > in.clip.w) { discard; }
   if (kind == 1) { return gl_premultiply(in.fill) * textureLoad(gl_atlas, vec2i(in.uv), 0).a; }
-  if (kind == 4) {
+  if (kind == 4 || kind == 6) {
     let edge = clamp(0.5 - gl_distance(in.local, in.half, 0), 0, 1);
     // Blend only across the seam between two texels, one screen pixel wide. That keeps
     // pixel art even at any zoom. 'extra.x' is 1 for images that should blend normally.
@@ -114,9 +128,11 @@ fn gl_color(in: GlOut, kind: f32) -> vec4f {
     let low = vec2i(floor(at - 0.5));
     let part = fract(at - 0.5);
     let high = min(low + 1, vec2i(in.frame.zw) - 1);
-    let texel = mix(
+    var texel = mix(
       mix(textureLoad(gl_image, low, 0), textureLoad(gl_image, vec2i(high.x, low.y), 0), part.x),
-      mix(textureLoad(gl_image, vec2i(low.x, high.y), 0), textureLoad(gl_image, high, 0), part.x), part.y) * vec4f(in.fill.rgb, 1);
+      mix(textureLoad(gl_image, vec2i(low.x, high.y), 0), textureLoad(gl_image, high, 0), part.x), part.y);
+    if (kind == 6) { return vec4f(texel.rgb * gl_light(in), texel.a) * in.fill.a * edge; }
+    texel *= vec4f(in.fill.rgb, 1);
     return vec4f(mix(texel.rgb, in.fillTo.rgb * texel.a, in.fillTo.a), texel.a) * in.fill.a * edge;
   }
   if (kind == 3) { return textureLoad(gl_atlas, vec2i(in.uv), 0) * in.fill.a; }

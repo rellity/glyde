@@ -24,6 +24,12 @@
         "glyde": "workspace:*",
       },
     },
+    "firstsnow": {
+      "name": "firstsnow",
+      "dependencies": {
+        "glyde": "workspace:*",
+      },
+    },
     "lastlight": {
       "name": "lastlight",
       "dependencies": {
@@ -122,6 +128,8 @@
     "bun-types": ["bun-types@1.5.0", "", { "dependencies": { "@types/node": "*", "undici-types": "*" } }, "sha512-HRxf3tNMrtEtkN0nxmBQYyMGxXufB67mFDxuDqxjvBsPsl7w1sdegPZbB7m8I57YhK+wMCNQt3yaKI4NFATr6w=="],
 
     "demo": ["demo@workspace:demo"],
+
+    "firstsnow": ["firstsnow@workspace:firstsnow"],
 
     "glyde": ["glyde@workspace:packages/glyde"],
 

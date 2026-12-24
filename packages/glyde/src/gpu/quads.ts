@@ -5,7 +5,7 @@ import type { Sheet } from './sheet'
 
 /** Values per quad. The layout matches the vertex buffer in renderer.ts. */
 export const STRIDE = 21
-export const KIND = { shape: 0, mask: 1, shadow: 2, image: 3, sprite: 4, /** From x, y to the point in place of the half size. */ line: 5 } as const
+export const KIND = { shape: 0, mask: 1, shadow: 2, image: 3, sprite: 4, /** From x, y to the point in place of the half size. */ line: 5, /** A sprite with a color for each corner of its tile. */ lit: 6 } as const
 /** Added to a kind: light on top of what is there, instead of covering it. */
 export const GLOW = 8
 
@@ -32,13 +32,7 @@ export class Quads {
     radius = 0, border: Color = 0, borderWidth = 0, rotation = 0, blur = 0, fillTo: Color = fill, angle = 0,
     uv: Rect = NO_UV, shader: Shader | null = null, sheet: Sheet | null = null,
   ): void {
-    const at = this.count * STRIDE
-    if (at + STRIDE > this.floats.length) {
-      const bigger = new Float32Array(this.floats.length * 2)
-      bigger.set(this.floats)
-      this.floats = bigger
-      this.words = new Uint32Array(bigger.buffer)
-    }
+    const at = this.room()
     const f = this.floats
     const w = this.words
     f[at] = x; f[at + 1] = y; f[at + 2] = halfWidth; f[at + 3] = halfHeight
@@ -47,6 +41,32 @@ export class Quads {
     f[at + 12] = clip[0]; f[at + 13] = clip[1]; f[at + 14] = clip[2]; f[at + 15] = clip[3]
     w[at + 16] = fill; w[at + 17] = fillTo; w[at + 18] = border
     f[at + 19] = angle; f[at + 20] = kind
+    this.join(shader, sheet)
+  }
+  /** One that another list has. */
+  take(from: Quads, i: number, shader: Shader | null, sheet: Sheet | null): void {
+    const at = this.room(), o = i * STRIDE
+    const f = this.floats, g = from.floats
+    // Not as numbers: some of them are colors, and as numbers they could change.
+    for (let k = 0; k < STRIDE; k++) if (k < 16 || k > 18) f[at + k] = g[o + k]
+    this.words[at + 16] = from.words[o + 16]; this.words[at + 17] = from.words[o + 17]; this.words[at + 18] = from.words[o + 18]
+    this.join(shader, sheet)
+  }
+  /** Change the three colors of a quad. */
+  recolor(i: number, change: (color: Color) => Color): void { for (let k = 16; k < 19; k++) this.words[i * STRIDE + k] = change(this.words[i * STRIDE + k]) }
+  /** The place for one more. */
+  private room(): number {
+    const at = this.count * STRIDE
+    if (at + STRIDE > this.floats.length) {
+      const bigger = new Float32Array(this.floats.length * 2)
+      const words = new Uint32Array(bigger.buffer)
+      words.set(this.words)
+      this.floats = bigger
+      this.words = words
+    }
+    return at
+  }
+  private join(shader: Shader | null, sheet: Sheet | null): void {
     const last = this.batches[this.batches.length - 1]
     // Quads without an image can join any batch that has one.
     if (last && last.shader === shader && (sheet === null || last.sheet === null || last.sheet === sheet)) {

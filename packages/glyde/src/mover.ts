@@ -51,7 +51,7 @@ export class Mover {
     const at = entity.get(Transform), body = entity.get(Body)
     const own = extentOf(world, me, { x: 0, y: 0, ex: 0, ey: 0, round: false })
     const { ex, ey } = own
-    const { x, y, scale } = world.store(Transform)
+    const { x, y, scale, level } = world.store(Transform)
     const b = world.store(Body)
 
     // Everything that could matter in this step.
@@ -64,7 +64,7 @@ export class Mover {
     let steep = 0
     for (let i = 0; i < maps.count; i++) {
       const tiles = map[maps.entities[i]]
-      if (tiles && body.hits & layer[maps.entities[i]]) steep = Math.max(steep, tiles.steepest * tiles.tileHeight / tiles.tileWidth)
+      if (tiles && level[maps.entities[i]] === level[me] && body.hits & layer[maps.entities[i]]) steep = Math.max(steep, tiles.steepest * tiles.tileHeight / tiles.tileWidth)
     }
     const wide = Math.abs(this.vx * dt) + Math.abs(carryX)
     const reachX = ex + wide + 1, reachY = ey + Math.abs(this.vy * dt) + Math.abs(carryY) + wide * steep + 1
@@ -72,7 +72,7 @@ export class Mover {
     const bodies = world.query([Transform, Body])
     for (let i = 0; i < bodies.count; i++) {
       const e = bodies.entities[i]
-      if (e === me || b.sensor[e] || !(body.hits & b.layer[e]) || !(b.hits[e] & body.layer)) continue
+      if (e === me || level[e] !== level[me] || b.sensor[e] || !(body.hits & b.layer[e]) || !(b.hits[e] & body.layer)) continue
       const o = extentOf(world, e, { x: 0, y: 0, ex: 0, ey: 0, round: false })
       if (Math.abs(o.x - at.x) > reachX + o.ex || Math.abs(o.y - at.y) > reachY + o.ey) continue
       blocks.push({ x: o.x, y: o.y, ex: o.ex, ey: o.ey, row: e, oneWay: b.oneWay[e] === 1, loose: b.mass[e] > 0, sloped: false, left: 0, right: 0 })
@@ -80,7 +80,7 @@ export class Mover {
     for (let i = 0; i < maps.count; i++) {
       const e = maps.entities[i]
       const tiles = map[e]
-      if (!tiles || !(body.hits & layer[e])) continue
+      if (!tiles || level[e] !== level[me] || !(body.hits & layer[e])) continue
       eachTile(tiles, x[e], y[e], scale[e], { left: at.x - reachX, top: at.y - reachY, right: at.x + reachX, bottom: at.y + reachY },
         (kind, _c, _r, t) => {
           const [left, right] = kind >= SLOPE ? tiles.slope(kind) : FLAT

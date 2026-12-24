@@ -1,4 +1,5 @@
 import type { Entity } from './ecs/world'
+import type { Isometric } from './iso/view'
 import type { Bounds } from './physics'
 
 export interface FollowOptions {
@@ -17,6 +18,10 @@ const STILL = 1e-3
 export class Camera {
   x = 0
   y = 0
+  /** Which floor it looks at, with an `isometric` view. In between on stairs. */
+  level = 0
+  /** The scene sets it, from its own `view`. */
+  view: Isometric | null = null
   zoom = 1
   /** Screen size in CSS pixels. */
   width = 800
@@ -24,7 +29,7 @@ export class Camera {
   /** Never shows what is outside, such as the end of a level. */
   limits: Bounds | null = null
 
-  private target: { entity: Entity; options: FollowOptions; fresh: boolean; x: number; y: number; aheadX: number; aheadY: number } | null = null
+  private target: { entity: Entity; options: FollowOptions; fresh: boolean; x: number; y: number; aheadX: number; aheadY: number; level: number } | null = null
   private trembling = 0
   private fade = 0
   private time = 0
@@ -33,7 +38,7 @@ export class Camera {
 
   /** Keep something in view. `null` lets go of it. */
   follow(entity: Entity | null, options: FollowOptions = { smooth: 0.1 }): void {
-    this.target = entity && { entity, options, fresh: true, x: 0, y: 0, aheadX: 0, aheadY: 0 }
+    this.target = entity && { entity, options, fresh: true, x: 0, y: 0, aheadX: 0, aheadY: 0, level: 0 }
   }
 
   /** Tremble, up to `strength` units of the world, and calm down within `seconds`. A weaker one does not end a stronger one. */
@@ -44,13 +49,15 @@ export class Camera {
   }
 
   /** The scene calls this for each frame, with where the target is drawn. */
-  update(dt: number, placeOf: (entity: Entity) => { x: number; y: number }): void {
+  update(dt: number, placeOf: (entity: Entity) => { x: number; y: number; level?: number; up?: number }): void {
     const t = this.target
     if (t && !t.entity.alive) this.target = null
     else if (t) {
       const { smooth = 0, ahead = 0, restX = 0, restY = 0 } = t.options
-      const { x, y } = placeOf(t.entity)
-      if (t.fresh) { t.x = x; t.y = y; this.x = x; this.y = y }
+      const { x, y, level = 0, up = 0 } = placeOf(t.entity)
+      const high = this.view ? level + up / this.view.level : 0
+      t.level = Math.round(high)
+      if (t.fresh) { t.x = x; t.y = y; this.x = x; this.y = y; this.level = high }
       else if (dt > 0) {
         const soft = 1 - 0.5 ** (dt / 0.25)
         t.aheadX += ((x - t.x) / dt * ahead - t.aheadX) * soft
@@ -64,6 +71,7 @@ export class Camera {
         }
         this.x = toward(this.x, x + t.aheadX, restX)
         this.y = toward(this.y, y + t.aheadY, restY)
+        this.level += Math.abs(high - this.level) < STILL ? 0 : (high - this.level) * part
       }
       t.fresh = false
       // Kept inside here too, or it would have to come back from far outside before anything moves.
@@ -79,14 +87,23 @@ export class Camera {
 
   private inside(at: number, low: number | undefined, high: number | undefined, screen: number): number {
     if (low === undefined || high === undefined) return at
-    const half = screen / this.zoom / 2
+    // Seen at an angle, the edges of a level are not those of the screen: only the middle stays inside.
+    const half = this.view ? 0 : screen / this.zoom / 2
     // A level smaller than the screen goes in the middle.
     return high - low <= half * 2 ? (low + high) / 2 : Math.max(low + half, Math.min(high - half, at))
   }
-  /** Where it really looks, with the limits and the shaking. */
-  get viewX(): number { return this.inside(this.x, this.limits?.left, this.limits?.right, this.width) + this.offX }
-  get viewY(): number { return this.inside(this.y, this.limits?.top, this.limits?.bottom, this.height) + this.offY }
+  /** The middle of the picture, with the limits and the shaking. In the world, or with a `view` on its flat picture. */
+  get viewX(): number { return this.picture().x }
+  get viewY(): number { return this.picture().y }
+  private picture(): { x: number; y: number } {
+    const x = this.inside(this.x, this.limits?.left, this.limits?.right, this.width), y = this.inside(this.y, this.limits?.top, this.limits?.bottom, this.height)
+    const at = this.view ? this.view.project(x, y, this.level) : { x, y }
+    at.x += this.offX
+    at.y += this.offY
+    return at
+  }
 
+  /** The part of the picture that is on screen. */
   get bounds(): Bounds {
     const w = this.width / this.zoom / 2, h = this.height / this.zoom / 2
     const { viewX: x, viewY: y } = this
@@ -96,7 +113,23 @@ export class Camera {
   fit(width: number, height: number, screenWidth = this.width, screenHeight = this.height): void {
     this.zoom = Math.max(0.01, Math.min(screenWidth / width, screenHeight / height))
   }
-  toWorld(screenX: number, screenY: number): { x: number; y: number } {
-    return { x: (screenX - this.width / 2) / this.zoom + this.viewX, y: (screenY - this.height / 2) / this.zoom + this.viewY }
+  /** What is under a point of the screen. With a `view` that depends on the floor. It takes the one that the camera follows, unless you say another. */
+  toWorld(screenX: number, screenY: number, level = this.target?.level ?? Math.round(this.level)): { x: number; y: number } {
+    const at = this.picture()
+    at.x += (screenX - this.width / 2) / this.zoom
+    at.y += (screenY - this.height / 2) / this.zoom
+    return this.view ? this.view.unproject(at.x, at.y, level) : at
+  }
+  /** The other way round: where a place in the world is on the screen. */
+  toScreen(x: number, y: number, level = 0, up = 0): { x: number; y: number } {
+    const at = this.view ? this.view.project(x, y, level, up) : { x, y }
+    const middle = this.picture()
+    return { x: (at.x - middle.x) * this.zoom + this.width / 2, y: (at.y - middle.y) * this.zoom + this.height / 2 }
+  }
+  /** How far away something is heard, and how far to the side. */
+  hear(x: number, y: number): { far: number; side: number } {
+    const { view } = this
+    const dx = x - (view ? this.x : this.viewX), dy = y - (view ? this.y : this.viewY)
+    return { far: Math.hypot(dx, dy), side: view ? (dx - dy) * Math.SQRT1_2 : dx }
   }
 }

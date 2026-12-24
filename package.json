@@ -9,6 +9,7 @@
     "lastlight",
     "platformer",
     "nightshift",
+    "firstsnow",
     "site"
   ],
   "scripts": {
@@ -17,6 +18,7 @@
     "lastlight": "glyde web lastlight",
     "platformer": "glyde web platformer",
     "nightshift": "glyde web nightshift",
+    "firstsnow": "glyde web firstsnow",
     "build:web": "glyde build web battle",
     "build:native": "glyde build native battle",
     "test": "bun test tests",

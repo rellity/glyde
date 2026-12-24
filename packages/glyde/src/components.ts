@@ -4,10 +4,14 @@ import type { Shader } from './gpu/shader'
 import type { Font } from './font'
 import type { Clip, Sheet } from './gpu/sheet'
 
-/** Where something is in the world, or from its parent if it has one. y points down and rotation is in radians. */
-export const Transform = new Component({ x: 0, y: 0, rotation: 0, scale: 1 })
+/**
+ * Where something is in the world, or from its parent if it has one. y points down and rotation is in radians.
+ * `level` is the floor of a house, and things on different ones never meet. `up` is how high it is above that floor. Only an `isometric` view shows either.
+ */
+export const Transform = new Component({ x: 0, y: 0, rotation: 0, scale: 1, level: 0, up: 0 })
 
-export interface Place { x: number; y: number; rotation: number; scale: number }
+export interface Place { x: number; y: number; rotation: number; scale: number; level: number; up: number }
+export const place = (): Place => ({ x: 0, y: 0, rotation: 0, scale: 1, level: 0, up: 0 })
 
 /** Put `at`, which counts from `parent`, where it is outside of it. */
 export function compose(at: Place, parent: Readonly<Place>): void {
@@ -18,12 +22,14 @@ export function compose(at: Place, parent: Readonly<Place>): void {
   at.y = parent.y + x * s + y * c
   at.rotation += parent.rotation
   at.scale *= parent.scale
+  at.level += parent.level
+  at.up += parent.up
 }
 
 /** Where an entity is in the world, with all its parents taken into account. */
 export function worldPlace(entity: Entity): Place {
-  const { x, y, rotation, scale } = entity.get(Transform)
-  const at = { x, y, rotation, scale }
+  const { x, y, rotation, scale, level, up } = entity.get(Transform)
+  const at = { x, y, rotation, scale, level, up }
   for (let p = entity.parent; p; p = p.parent) if (p.has(Transform)) compose(at, p.get(Transform))
   return at
 }

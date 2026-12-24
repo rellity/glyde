@@ -3,6 +3,7 @@ import { Balls } from './demos/balls'
 import { Boxes } from './demos/boxes'
 import { Buttons } from './demos/buttons'
 import { Badge } from './demos/badge'
+import { Cabin } from './demos/cabin'
 import { Climb } from './demos/climb'
 import { Comets } from './demos/comets'
 import { Counter } from './demos/counter'
@@ -23,6 +24,7 @@ import balls from './demos/balls.ts?source'
 import boxes from './demos/boxes.ts?source'
 import buttons from './demos/buttons.ts?source'
 import badge from './demos/badge.ts?source'
+import cabin from './demos/cabin.ts?source'
 import climb from './demos/climb.ts?source'
 import comets from './demos/comets.ts?source'
 import counter from './demos/counter.ts?source'
@@ -311,6 +313,33 @@ const entries: Entry[] = [
     demo: Guard, hint: 'Click where the guard should go.', note: 'The light is made of 61 rays, and the white line is the path.', source: [guard],
   },
   {
+    id: 'tilted', group: 'World', title: 'Worlds seen at an angle',
+    lead: 'Houses with floors, a roof that opens, and light that stops at walls. The game still counts flat, as if seen from above.',
+    body: [
+      'Give a scene an isometric `view`, and it is drawn at an angle. Nothing else changes: `x` and `y` of a `Transform` are still a place on the ground, so physics, rays, scripts and sounds stay as they are. Pointers are turned back into the world for you.',
+      { code: "import groundPng from './ground.png'\nimport wallsPng from './walls.png'\n\nconst ground = new Sheet(groundPng, { frameWidth: 64, frameHeight: 32 })\nconst walls = new Sheet(wallsPng, { frameWidth: 64, frameHeight: 96 })\n\nclass Valley extends Scene {\n  view = isometric({ tile: 32, width: 64, height: 32, level: 48 })\n  land = new Land({\n    columns: 40, rows: 40, sheet: ground,\n    kinds: {\n      grass: 0, plank: 1,\n      logs: { sheet: walls, wall: [0, 1], cut: [2, 3] },\n      door: { sheet: walls, wall: [4, 5], open: [6, 7] },\n    },\n  })\n  enter() {\n    this.land.ground(4, 7, 'grass')\n    this.land.wall(4, 7, 'north', 'logs').wall(5, 7, 'north', 'door')\n    this.land.setOpen(5, 7, 'north', true)\n  }\n}" },
+      { list: [
+        ['ground', 'What lies on a tile. The top of the frame is its back corner.'],
+        ['wall', 'Stands on the edge between two tiles, and is thin. One frame for the north side, one for the west. `cut` is the same wall, cut off, to look over it.'],
+        ['object', 'Stands on a tile: a tree, a table. `solid` stops bodies, and `clear` lets them look over it. The bottom of the frame is the front corner.'],
+        ['stairs', 'Lead to the next floor, four frames for four ways.'],
+      ] },
+      'Entities are sorted between all of that. `level` of a `Transform` is the floor, and `up` how high above it something is, for arrows and jumps. `facing(angle)` says which of eight pictures to show.',
+      { h: 'Going in' },
+      'Tell the land whom it is about, with `land.follow = hero`. When they walk into a house, its roof and upper floors disappear, and the walls in front are cut off. A tree in front of them lets you see through.',
+      '`land.path` finds a way over the stairs, too. Those on different floors do not collide or see each other.',
+      { code: "const land = new Land({ kinds: { grass: 0, steps: { stairs: [1, 2, 3, 4] } }, columns: 20, rows: 20, levels: 2 })\nland.stairs(6, 3, 'east', 'steps')         // two tiles long, and up on the third\n\nconst way = land.path({ x: 40, y: 40 }, { x: 300, y: 112, level: 1 }, { size: 18 })\nfor (const p of way ?? []) console.log(p.x, p.y, p.level)" },
+      { h: 'Light and sight' },
+      '`sky` is the daylight. It comes in through doors and windows. A `Light` belongs to an entity, and stops at walls. With a `sight`, only what somebody can see is bright, and entities with `Seen` are only drawn there:',
+      { code: "const land = new Land({ kinds: { grass: 0 }, columns: 20, rows: 20 })\nconst hero = world.spawn(Transform, Light.with({ radius: 160, color: color('#ffc878') }))\nconst deer = world.spawn(Transform.with({ x: 200 }), Seen)\n\nland.sky = '#4a5a90'\nland.sight = { from: hero, looks: 0, spread: 2.4, reach: 480, near: 60 }\nif (land.sees(deer.get(Transform)) > 0.5) console.log('There it is!')" },
+      { h: 'A large land' },
+      'With `piece`, the land is made while somebody walks through it, in parts. Only those that are near are awake, so a step costs the same in a small land and in a huge one. `piece` has to make the same each time: use `hash` or `noise`, and not chance. What lives there is one of the `things`, which say how to make it and what to keep of it:',
+      { code: "const Deer = new Component({ health: 3 })\nconst land = new Land({\n  kinds: { grass: 0, dry: 1 }, columns: 500, rows: 500, size: 16,\n  piece: (land, part) => {\n    for (let r = part.top; r < part.bottom; r++) for (let c = part.left; c < part.right; c++) {\n      land.ground(c, r, noise(c / 8, r / 8) > 0.6 ? 'dry' : 'grass')\n      if (hash(c, r) < 0.01) land.add('deer', { x: c * 32, y: r * 32 })\n    }\n  },\n  things: {\n    deer: {\n      make: (world, d: { x: number; y: number; health?: number }) =>\n        world.spawn(Transform.with({ x: d.x, y: d.y }), Deer.with({ health: d.health ?? 3 })),\n      keep: (e) => ({ x: e.get(Transform).x, y: e.get(Transform).y, health: e.get(Deer).health }),\n    },\n  },\n})\nconst game = saved('my-game/land', land.save())    // only what is different from what `piece` makes\nland.load(game.value)" },
+      'Press F2 in development to see what stops bodies.',
+    ],
+    demo: Cabin, hint: 'Click where the hunter should go, also into the cabin.', note: 'The roof is a second floor, and the lamp inside shines out of the door.', source: [cabin],
+  },
+  {
     id: 'camera', group: 'World', title: 'Camera and particles',
     lead: 'Follow the player, shake when it hurts, and throw sparks.',
     body: [
@@ -583,10 +612,14 @@ const entries: Entry[] = [
         ['Font', 'A font from a file.'],
         ['slice, Slice, SliceOptions', 'Fills a box with a picture that keeps its corners.'],
         ['Aseprite', 'What importing a drawing gives.'],
-        ['ray, RayOptions, RayHit', 'What is on a straight line.'],
+        ['ray, RayOptions, RayHit', 'What is on a straight line. `low` also stops at things that one can look over.'],
         ['path, PathOptions', 'The way around walls.'],
         ['tiled, TiledMap, TiledObject', 'Reads maps of the Tiled editor.'],
-        ['Particles, ParticleOptions, Range', 'Dust, sparks and smoke.'],
+        ['Particles, ParticleOptions, Range', 'Dust, sparks and smoke. In an isometric scene also with `up`, `rise` and `fall`.'],
+        ['isometric, Isometric, IsometricOptions, facing', 'A scene that is seen at an angle, and which picture shows a direction.'],
+        ['Land, LandOptions, LandKind, WallFrames, Way', 'Ground, walls, houses with floors, and what they look like.'],
+        ['LandThing, LandSave, LandPoint', 'What lives in a land, what is saved of it, and a place on one of its floors.'],
+        ['Light, Seen, Sight', 'Lamps, things that are only drawn where somebody can see them, and whose eyes.'],
         ['Line, line, LineOptions, Trail, trails', 'Lines, and what fast things leave behind.'],
         ['Backdrop', 'Pictures far away.'],
         ['fade, wipe, iris, transition, Transition, TransitionOptions, Stage', 'What covers the picture between two scenes.'],

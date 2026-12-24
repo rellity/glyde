@@ -131,6 +131,21 @@ hero.add(Trail.with({ seconds: 0.3, width: 10 }))                              /
 world.spawn(Transform, Backdrop.with({ sheet: hills, follow: 0.3, repeat: 'x' }))   // far away
 ```
 
+## Worlds seen at an angle
+
+```ts
+class Valley extends Scene {
+  view = isometric({ tile: 32, width: 64, height: 32, level: 48 })      // the game still counts flat; only the picture is tilted
+  land = new Land({ kinds, sheet, columns: 192, rows: 192, levels: 3, piece })   // `piece` makes a part when somebody comes near
+}
+land.ground(4, 7, 'grass').wall(4, 7, 'north', 'logs').put(5, 7, 'table').stairs(6, 3, 'east', 'steps')
+land.follow = hero                                                      // roofs open and walls are cut when they walk in
+land.sky = '#4a5a90'; hero.add(Light.with({ radius: 160 }))             // light stops at walls
+land.sight = { from: hero, looks: angle }                               // the rest is dim, and what has `Seen` disappears there
+const way = land.path(from, { ...to, level: 1 }, { size: 18 })          // over the stairs
+const save = land.save(); land.load(save)                               // only what is different from what `piece` makes
+```
+
 ## When something goes wrong
 
 An error in a step ends the scene and shows a screen that says what happened, with a button to start again. While you develop,

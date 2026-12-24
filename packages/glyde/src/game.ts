@@ -8,7 +8,7 @@ import { platform, type Host } from './platform'
 import type { Scene } from './scene'
 import { Crash } from './crash'
 import { Audio } from './sound/sound'
-import type { Stage, Transition } from './transition'
+import type { Point, Stage, Transition } from './transition'
 import { layout } from './ui/layout'
 import { animating, Box, type UINode } from './ui/node'
 import { paintUI } from './ui/paint'
@@ -262,6 +262,7 @@ export class Game {
     this.audio.ear = scene.camera
     this.input.clear()
     this.input.actions = actionsOf(scene.actions)
+    scene.setView()
     this.resize()
     this.behind = 0
     this.last = 0
@@ -487,8 +488,10 @@ export class Game {
     const { dpr, pixelWidth: width, pixelHeight: height } = this.host
     const { camera } = scene
     const stage: Stage = { width, height, dpr, toScreen: (at) => {
-      const { x, y } = 'alive' in at ? scene.placeOf(at, blend) : at
-      return { x: width / 2 + (x - camera.viewX) * camera.zoom * dpr, y: height / 2 + (y - camera.viewY) * camera.zoom * dpr }
+      const { x, y, level = 0, up = 0 }: Point = 'alive' in at ? scene.placeOf(at, blend) : at
+      const on = camera.toScreen(x, y, level, up)
+      // From the middle, because the size of the canvas is rounded.
+      return { x: width / 2 + (on.x - camera.width / 2) * dpr, y: height / 2 + (on.y - camera.height / 2) * dpr }
     } }
     this.curtains.clear()
     curtain.how.draw(this.curtains, curtain.covered, curtain.opening, stage)
