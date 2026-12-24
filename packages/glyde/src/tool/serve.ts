@@ -1,9 +1,10 @@
 import { watch } from 'node:fs'
 import { resolve } from 'node:path'
-import { build, escape, LISTEN } from './build'
+import { build, escape, findProject, LISTEN } from './build'
 
 /** Serves the web version, and reloads the page when a file changes. */
-export async function serve(root: string, port: number): Promise<Bun.Server<undefined>> {
+export async function serve(path: string, port: number): Promise<Bun.Server<undefined>> {
+  const root = findProject(path)
   let files = new Map<string, Blob>()
   let problem = ''
   const pages = new Set<ReadableStreamDefaultController<string>>()
@@ -28,7 +29,7 @@ export async function serve(root: string, port: number): Promise<Bun.Server<unde
       for (const p of pages) try { p.enqueue('data: changed\n\n') } catch { pages.delete(p) }
     }, 50)
   }
-  watch(resolve(root), { recursive: true }, changed)
+  watch(root, { recursive: true }, changed)
   watch(resolve(import.meta.dir, '..'), { recursive: true }, changed)
 
   return Bun.serve({

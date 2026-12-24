@@ -1,6 +1,6 @@
 /** Draws every quad. A fill's own `paint` function is added at the end. The Windows build translates it to HLSL. */
 export const WGSL = /* wgsl */ `
-struct Paint { uv: vec2f, size: vec2f, pos: vec2f, time: f32, color: vec4f }
+struct Paint { uv: vec2f, size: vec2f, pos: vec2f, time: f32, color: vec4f, value: f32 }
 struct GlView { size: vec2f, offset: vec2f, scale: f32, time: f32 }
 @group(0) @binding(0) var<uniform> gl_view: GlView;
 @group(0) @binding(1) var gl_atlas: texture_2d<f32>;
@@ -14,7 +14,7 @@ struct GlIn {
   @location(4) fill: vec4f,
   @location(5) fillTo: vec4f,
   @location(6) border: vec4f,
-  @location(7) extra: vec2f,   // gradient angle, kind
+  @location(7) extra: vec2f,   // gradient angle or a shader's value, kind
 }
 struct GlOut {
   @builtin(position) position: vec4f,
@@ -101,7 +101,7 @@ fn gl_premultiply(c: vec4f) -> vec4f { return vec4f(c.rgb * c.a, c.a); }
   let t = dot(in.local, dir) / max(dot(in.half, abs(dir)), 0.001) * 0.5 + 0.5;
   let base = mix(in.fill, in.fillTo, clamp(t, 0, 1));
   let size = in.half * 2;
-  var color = gl_premultiply(paint(Paint(clamp(in.local / size + 0.5, vec2f(0), vec2f(1)), size, in.local + in.half, gl_view.time, base)));
+  var color = gl_premultiply(paint(Paint(clamp(in.local / size + 0.5, vec2f(0), vec2f(1)), size, in.local + in.half, gl_view.time, base, in.extra.x)));
   if (in.shape.y > 0) {
     let line = gl_premultiply(in.border) * clamp(0.5 + d + in.shape.y, 0, 1);
     color = line + color * (1 - line.a);

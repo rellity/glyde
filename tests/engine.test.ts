@@ -292,3 +292,26 @@ describe('the build', () => {
     } finally { await rm(root, { recursive: true }) }
   })
 })
+
+describe('project paths', () => {
+  test('may be relative, inside the game, and outside of the workspace', async () => {
+    const { mkdtemp, mkdir, rm, writeFile } = await import('node:fs/promises')
+    const { tmpdir } = await import('node:os')
+    const { join, relative } = await import('node:path')
+    const { findProject } = await import('../packages/glyde/src/tool/build')
+    const game = await mkdtemp(join(tmpdir(), 'glyde-'))
+    try {
+      await mkdir(join(game, 'src/parts'), { recursive: true })
+      await writeFile(join(game, 'tsconfig.json'), '{ "compilerOptions": { "paths": { "~/*": ["./src/*"] } } }')
+      await writeFile(join(game, 'src/parts/tone.ts'), "import { mix } from 'glyde'\nexport const tone = (t: number) => mix('#000', '#fff', t)\n")
+      await writeFile(join(game, 'src/main.ts'), "import { box, Scene, shader } from 'glyde'\nimport { tone } from '~/parts/tone'\nconst fill = shader((p) => tone(p.x))\nclass S extends Scene { ui() { return box({ fill }) } }\nexport default class { scene = S }\n")
+      const path = relative('.', game)
+      expect(path.startsWith('..')).toBe(true)
+      for (const p of ['', 'src', 'src/main.ts', 'src/parts']) expect(findProject(join(path, p))).toBe(game)
+      expect(() => findProject(join(path, 'nope'))).toThrow('There is no')
+      expect(() => findProject(tmpdir())).toThrow('There is no game in')
+      expect((await (await build({ root: path, target: 'web', dev: true })).files.get('game.js')!.text())).toContain('fn tone_')
+      expect((await (await build({ root: path, target: 'native', dev: true })).files.get('game.js')!.text())).toContain('gl_fragment')
+    } finally { await rm(game, { recursive: true }) }
+  })
+})

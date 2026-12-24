@@ -6,11 +6,13 @@
     "packages/*",
     "demo",
     "battle",
+    "lastlight",
     "site"
   ],
   "scripts": {
     "dev": "glyde web demo",
     "battle": "glyde web battle",
+    "lastlight": "glyde web lastlight",
     "build:web": "glyde build web battle",
     "build:native": "glyde build native battle",
     "test": "bun test tests",

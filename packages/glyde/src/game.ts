@@ -81,8 +81,11 @@ export class Game {
         if (!this.stopped) this.frame(now)
       },
       key: (code, down) => {
+        // Holding a key down repeats it.
+        const fresh = down && !this.input.down(code)
         if (down) this.input.press(code)
         else this.input.release(code)
+        if (fresh) this.scene.keyDown(code)
         this.wake()
       },
       blur: () => this.input.clear(),
@@ -148,6 +151,10 @@ export class Game {
     this.stopped = true
     this.host.close()
   }
+
+  /** Can the game end itself? In a browser that is up to the player. */
+  get canQuit(): boolean { return this.host.quit !== undefined }
+  quit(): void { this.host.quit?.() }
 
   /** Draw again soon. Needed only after changing the world while nothing is moving. */
   wake(): void {

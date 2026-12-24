@@ -58,6 +58,8 @@ export interface Host {
   sync(root: UINode): void
   requestFrame(): void
   close(): void
+  /** Ends the program, where a game can do that. */
+  quit?(): void
 }
 
 export interface Platform {
@@ -68,11 +70,15 @@ export interface Platform {
   sound(url: string): Promise<{ channels: Float32Array[]; rate: number }>
   measurer(): Measurer
   openLink(url: string): void
+  /** Text that outlives the game, for `saved`. */
+  readonly memory: { read(name: string): string | null; write(name: string, text: string): void }
 }
 
 let current: Platform | null = null
 export const setPlatform = (p: Platform): void => { current = p }
-export function platform(): Platform {
-  if (!current) throw new Error('Start the game with `launch` from glyde/web or glyde/native')
+export function platform(optional: true): Platform | null
+export function platform(): Platform
+export function platform(optional = false): Platform | null {
+  if (!current && !optional) throw new Error('Start the game with `launch` from glyde/web or glyde/native')
   return current
 }

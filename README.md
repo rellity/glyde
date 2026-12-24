@@ -5,7 +5,7 @@ itself, with no browser inside. On the web the UI is as good as a page's: find i
 work, although the GPU draws everything.
 
 **[Documentation](https://rellity.github.io/glyde/)**, made with glyde itself, with live examples. Also there:
-[a turn-based battle](https://rellity.github.io/glyde/battle/) and [a sandbox](https://rellity.github.io/glyde/sandbox/).
+[a turn-based battle](https://rellity.github.io/glyde/battle/), [Last Light](https://rellity.github.io/glyde/lastlight/), a small game with menus, and [a sandbox](https://rellity.github.io/glyde/sandbox/).
 
 ```ts
 // src/main.ts
@@ -25,8 +25,22 @@ glyde build native .        # dist/<folder>.exe, from any system
 glyde native .              # on Windows: open it in a window straight away
 ```
 
+The folder can be any relative path, also outside of this one: `bunx glyde web ../mygame`. Inside of a game it can be left out.
 There is nothing to configure, and no HTML page to write. For TypeScript to know image and sound files, add
 `"types": ["glyde/files"]`.
+
+## Menus and saving
+
+```ts
+const settings = saved('my-game/settings', { sound: 0.8, shake: true })   // a signal that outlives the game
+
+class Level extends Scene {
+  keyDown(code: string) { if (code === 'Escape') this.paused.value = !this.paused.value }   // also while paused
+}
+if (game.canQuit) game.quit()                                             // native games
+```
+
+`lastlight/` shows all of it: a main menu, options, a pause menu, and a run that can be continued.
 
 ## Which tool for what
 
@@ -184,6 +198,7 @@ The .exe is about 110 MB, nearly all of it Bun's runtime. It is not signed, so W
 bun install
 bun run dev                # the sandbox
 bun run battle             # the turn-based battle
+bun run lastlight          # a small game with a main menu
 bun run site               # the documentation
 bun run build:native       # battle/dist/battle.exe
 bun run build:web          # battle/dist/web
@@ -193,6 +208,7 @@ bun run typecheck
 CHROME=/path/to/chrome node tests/browser.mjs 1 2          # the sandbox, at these pixel ratios
 CHROME=/path/to/chrome node tests/battle.mjs menu          # or wide, phone
 CHROME=/path/to/chrome node tests/web.mjs                  # sound and reloading
+CHROME=/path/to/chrome node tests/lastlight.mjs            # Last Light; or one part: wide, phone
 CHROME=/path/to/chrome node tests/shader.mjs               # shaders, against the same functions in TypeScript
 CHROME=/path/to/chrome node tests/site.mjs                 # the documentation; or one part: wide, phone
 ```

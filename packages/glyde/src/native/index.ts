@@ -1,6 +1,8 @@
 // Runs a game in a window of its own on Windows: Direct3D 11, GDI for text and
 // winmm for sound, all called directly. Nothing from the web version is used.
 
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import type { App } from '../game'
 import { shader } from '../gpu/shader'
 import { setPlatform, type Host, type HostEvents } from '../platform'
@@ -107,6 +109,8 @@ class WindowsHost implements Host {
   sync(root: UINode): void { this.controls.sync(root) }
   requestFrame(): void { this.wanted = true }
 
+  quit(): void { this.quitting = true; this.wanted = true }
+
   close(): void {
     this.closed = true
     this.sound.close()
@@ -116,7 +120,19 @@ class WindowsHost implements Host {
 
 const load = async (path: string): Promise<Uint8Array> => new Uint8Array(await Bun.file(path).arrayBuffer())
 
+const fileOf = (name: string) => join(process.env.APPDATA ?? '.', 'glyde', `${name}.json`)
+
 setPlatform({
+  memory: {
+    read: (name) => (existsSync(fileOf(name)) ? readFileSync(fileOf(name), 'utf8') : null),
+    write(name, text) {
+      const file = fileOf(name)
+      mkdirSync(dirname(file), { recursive: true })
+      // Written next to it first, so that a crash cannot leave half a file.
+      writeFileSync(`${file}.new`, text)
+      renameSync(`${file}.new`, file)
+    },
+  },
   host: (app, events) => new WindowsHost(app, events),
   measurer: gdiMeasurer,
   // Web addresses only: Windows would start a program just as happily.

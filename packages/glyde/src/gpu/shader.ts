@@ -17,6 +17,8 @@ export interface Paint {
   readonly color: ColorInput
   /** How opaque that fill is, from 0 to 1. */
   readonly opacity: number
+  /** The `value` of a Shape: any number you like. 0 in the UI. */
+  readonly value: number
 }
 
 /** The shader for the GPU. The build writes it: WGSL for the web, and a whole HLSL program for Windows. */

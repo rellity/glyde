@@ -4,5 +4,5 @@
     "lib": ["ES2023", "DOM", "DOM.Iterable"], "types": ["bun", "@webgpu/types"],
     "strict": true, "noEmit": true, "skipLibCheck": true, "allowImportingTsExtensions": true
   },
-  "include": ["packages", "demo", "battle", "site", "tests"], "exclude": ["tests/out", "**/node_modules", "**/dist"]
+  "include": ["packages", "demo", "battle", "lastlight", "site", "tests"], "exclude": ["tests/out", "**/node_modules", "**/dist"]
 }

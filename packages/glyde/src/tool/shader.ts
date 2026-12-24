@@ -3,8 +3,8 @@
 // Anything else is an error that points at the line.
 
 import { parse } from '@babel/parser'
-import { existsSync, readFileSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
+import { readFileSync } from 'node:fs'
+import { dirname, resolve, sep } from 'node:path'
 import { channels, color, type ColorInput } from '../core/color'
 
 type Kind = 'number' | 'boolean' | 'color'
@@ -135,6 +135,7 @@ const PAINT: Record<string, Value> = {
   px: { code: 'gl_p.pos.x', kind: 'number' }, py: { code: 'gl_p.pos.y', kind: 'number' },
   width: { code: 'gl_p.size.x', kind: 'number' }, height: { code: 'gl_p.size.y', kind: 'number' },
   time: { code: 'gl_p.time', kind: 'number' }, color: { code: 'gl_p.color', kind: 'color' }, opacity: { code: 'gl_p.color.a', kind: 'number' },
+  value: { code: 'gl_p.value', kind: 'number' },
 }
 const isFunction = (n: Node) => n?.type === 'ArrowFunctionExpression' || n?.type === 'FunctionExpression' || n?.type === 'FunctionDeclaration'
 /** Types are for the editor. */
@@ -170,14 +171,15 @@ export class ShaderCompiler {
   }
 
   isEngine(file: Source, from: string): boolean {
-    return from === 'glyde' || (from[0] === '.' && file.path.startsWith(GLYDE + '/'))
+    return from === 'glyde' || (from[0] === '.' && file.path.startsWith(GLYDE + sep))
   }
 
   /** A file of the game that another one imports. */
   open(file: Source, at: Node, from: string): Source {
-    const base = resolve(dirname(file.path), from)
-    const path = from[0] === '.' ? [base, `${base}.ts`, `${base}/index.ts`].find((p) => p.endsWith('.ts') && existsSync(p)) : undefined
-    if (!path) file.fail(at, `Shaders can use code from the game's own .ts files and from glyde, but not from '${from}'.`)
+    let path = ''
+    // The way Bun does it, so that short names from `paths` in a tsconfig.json work too.
+    try { path = Bun.resolveSync(from, dirname(file.path)) } catch {}
+    if (!path.endsWith('.ts') || path.split(sep).includes('node_modules')) file.fail(at, `Shaders can use code from the game's own .ts files and from glyde, but not from '${from}'.`)
     const text = readFileSync(path, 'utf8')
     let source = this.files.get(path)
     if (source?.text !== text) this.files.set(path, (source = new Source(path, text)))

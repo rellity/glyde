@@ -69,6 +69,8 @@ export class Scene {
   pointerDown(p: Pointer): void { void p }
   pointerMove(p: Pointer): void { void p }
   pointerUp(p: Pointer): void { void p }
+  /** A key went down. Works while paused too, unlike `input`, which is for steps. */
+  keyDown(code: string): void { void code }
 
   private screen: Entity | null = null
   /** Stays in the middle of the screen, wherever the camera goes. Give it children for things that cover the world. */
@@ -183,7 +185,7 @@ export class Scene {
       if (x + reach < view.left || x - reach > view.right || y + reach < view.top || y - reach > view.bottom) continue
       if (kind === 0) {
         quads.add(KIND.shape, x, y, hx, hy, s.fill[e], NO_CLIP, s.radius[e] * scale, s.border[e], s.borderWidth[e] * scale,
-          rotation, 0, s.fill[e], 0, undefined, s.shader[e])
+          rotation, 0, s.fill[e], s.shader[e] ? s.value[e] : 0, undefined, s.shader[e])
       } else {
         const [u0, v0, u1, v1] = sheet!.rect(p.frame[e])
         quads.add(KIND.sprite, x, y, hx, hy, p.tint[e], NO_CLIP, 0, 0, 0, rotation, 0, p.flash[e], sheet!.smooth ? 1 : 0,

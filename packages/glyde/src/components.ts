@@ -27,9 +27,10 @@ export function worldPlace(entity: Entity): Place {
   return at
 }
 
-/** A rounded rectangle, drawn centred on the Transform. Higher `z` is drawn later. */
+/** A rounded rectangle, drawn centred on the Transform. Higher `z` is drawn later. `value` is a number for the shader. */
 export const Shape = new Component({
   width: 10, height: 10, radius: 0, fill: 0xffffffff, border: 0, borderWidth: 0, z: 0, shader: null as Shader | null,
+  value: 0,
 })
 
 /**
@@ -59,7 +60,7 @@ export const Label = new Component({ text: '', size: 16, weight: 700, color: 0xf
 /** A round physics body. `mass: 0` never moves. Not for entities with a parent. */
 export const Body = new Component({ vx: 0, vy: 0, radius: 5, mass: 1, bounce: 0.3 })
 
-export interface ShapeOptions { border?: ColorInput; borderWidth?: number; z?: number; shader?: Shader }
+export interface ShapeOptions { border?: ColorInput; borderWidth?: number; z?: number; shader?: Shader; value?: number }
 
 export const rect = (width: number, height: number, fill: ColorInput, options: ShapeOptions & { radius?: number } = {}): Part =>
   Shape.with({ width, height, ...options, fill: color(fill), border: options.border === undefined ? 0 : color(options.border) })

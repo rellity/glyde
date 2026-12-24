@@ -2,13 +2,13 @@
 // and differ in one import, so tree shaking leaves the other platform out.
 
 import type { BunPlugin } from 'bun'
-import { existsSync } from 'node:fs'
-import { basename, dirname, join, resolve } from 'node:path'
+import { existsSync, statSync } from 'node:fs'
+import { basename, dirname, join, resolve, sep } from 'node:path'
 import { ShaderCompiler } from './shader'
 
 export type Target = 'web' | 'native'
 export interface BuildOptions {
-  /** Folder of the game. Its `src/main.ts` exports the App. */
+  /** Folder of the game, or anything in it. Its `src/main.ts` exports the App. */
   root: string
   target: Target
   /** Web: a folder. Native: the .exe file. Leave out to keep the result in memory. */
@@ -19,6 +19,19 @@ export interface BuildOptions {
 
 const ENGINE = resolve(import.meta.dir, '..')
 const START = 'glyde:start'
+
+/**
+ * The folder of a game, from a path that may be relative, and may point at
+ * something inside of it, such as `src` or `src/main.ts`.
+ */
+export function findProject(path = '.'): string {
+  const start = resolve(path)
+  if (!existsSync(start)) throw new Error(`There is no ${start}`)
+  for (let at = statSync(start).isFile() ? dirname(start) : start; ; at = dirname(at)) {
+    if (existsSync(join(at, 'src/main.ts'))) return at
+    if (dirname(at) === at) throw new Error(`There is no game in ${start}. A game is a folder with a src/main.ts in it.`)
+  }
+}
 
 /** WGSL to HLSL. Direct3D 11 has no register spaces, so textures get numbers of their own. */
 export async function toHlsl(paint: string): Promise<string> {
@@ -47,6 +60,8 @@ function glyde({ root, target, dev }: BuildOptions): BunPlugin {
         contents: `import { launch } from ${JSON.stringify(join(ENGINE, target, 'index.ts'))}\nimport Main from ${JSON.stringify(join(root, 'src/main.ts'))}\n` +
           (dev ? 'launch(Main).then((game) => { globalThis.game = game })\n' : 'launch(Main)\n'),
       }))
+      // This engine, wherever the game is. It then needs no installation, and there are never two copies.
+      build.onResolve({ filter: /^glyde(\/(web|native))?$/ }, ({ path }) => ({ path: join(ENGINE, path.slice(6), 'index.ts') }))
       // `import code from './level.ts?source'` gives the text of a file.
       build.onResolve({ filter: /\?source$/ }, ({ path, importer }) => ({ path: resolve(dirname(importer), path), namespace: 'source' }))
       build.onLoad({ filter: /.*/, namespace: 'source' }, async ({ path }) => ({ loader: 'text', contents: await Bun.file(path.replace('?source', '')).text() }))
@@ -64,9 +79,8 @@ function glyde({ root, target, dev }: BuildOptions): BunPlugin {
 }
 
 export async function build(options: BuildOptions): Promise<{ files: Map<string, Blob>; report: string }> {
-  const root = resolve(options.root)
+  const root = findProject(options.root)
   const { target, dev = false, out } = options
-  if (!existsSync(join(root, 'src/main.ts'))) throw new Error(`There is no src/main.ts in ${root}`)
   const result = await Bun.build({
     entrypoints: [START],
     target: target === 'web' ? 'browser' : 'bun',
@@ -85,13 +99,13 @@ export async function build(options: BuildOptions): Promise<{ files: Map<string,
   // The promise of this tool: nothing from the other platform is in the result.
   const inputs = Object.entries((result as any).metafile.outputs as Record<string, { inputs: Record<string, { bytesInOutput: number }> }>)
     .flatMap(([, o]) => Object.entries(o.inputs)).filter(([, i]) => i.bytesInOutput > 0)
-  const other = join(ENGINE, target === 'web' ? 'native' : 'web') + '/'
+  const other = join(ENGINE, target === 'web' ? 'native' : 'web') + sep
   const strays = inputs.map(([path]) => resolve(path)).filter((path) => path.startsWith(other))
   if (strays.length) throw new Error(`The ${target} build contains code for the other platform:\n  ${strays.join('\n  ')}`)
   const sizes = { engine: 0, [target]: 0, game: 0 } as Record<string, number>
   for (const [path, { bytesInOutput }] of inputs) {
     const full = resolve(path)
-    sizes[full.startsWith(join(ENGINE, target)) ? target : full.startsWith(ENGINE) ? 'engine' : 'game'] += bytesInOutput
+    sizes[full.startsWith(join(ENGINE, target) + sep) ? target : full.startsWith(ENGINE + sep) ? 'engine' : 'game'] += bytesInOutput
   }
   const report = Object.entries(sizes).map(([k, v]) => `${k} ${(v / 1024).toFixed(1)} kB`).join(', ')
 

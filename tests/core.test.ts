@@ -316,3 +316,25 @@ describe('changing UI', () => {
     expect(s.peek()).toBe(2)
   })
 })
+
+test('saved values are signals, keep new settings, and survive nonsense', async () => {
+  const { saved, flush } = await import('glyde')
+  const { platform, setPlatform } = await import('../packages/glyde/src/platform')
+  const before = platform(true)
+  const store = new Map([['g/old', '{"a":5}'], ['g/bad', '{oops'], ['g/none', 'null']])
+  setPlatform({ ...before, memory: { read: (n: string) => store.get(n) ?? null, write: (n: string, t: string) => { store.set(n, t) } } } as never)
+  const warn = console.warn
+  console.warn = () => {}
+  try {
+    expect(saved('g/old', { a: 1, b: 2 }).value).toEqual({ a: 5, b: 2 })
+    expect(saved('g/bad', 7).value).toBe(7)
+    expect(saved<number | null>('g/none', 3).value).toBeNull()
+    const s = saved('g/new', 1)
+    flush()
+    expect(store.has('g/new')).toBe(false)
+    s.value = 2
+    flush()
+    expect(store.get('g/new')).toBe('2')
+    expect(() => saved('../up', 1)).toThrow('Not a name')
+  } finally { console.warn = warn; setPlatform(before as never) }
+})

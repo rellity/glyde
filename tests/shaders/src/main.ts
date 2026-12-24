@@ -31,11 +31,12 @@ const list = [
     return rgb(Math.sign(u) * 100 + 100, lerp(200, 20, x), Math.log10(x + 1) * 255 + wobble(x))
   }),
   shader(({ width, height, px, py, opacity }) => rgb(px / width * 255, py / height * 255, opacity * 200)),
+  shader(({ x, value }) => rgb(x * 255, value * 100 + 90, 0)),
 ]
 
 /** What the shader gives for a pixel, as red, green, blue and alpha. */
 const expected = (i: number, px: number, py: number): number[] => {
-  const p: Paint = { x: (px + 0.5) / 64, y: (py + 0.5) / 64, px: px + 0.5, py: py + 0.5, width: 64, height: 64, time: 0, color: '#c03060', opacity: 1 }
+  const p: Paint = { x: (px + 0.5) / 64, y: (py + 0.5) / 64, px: px + 0.5, py: py + 0.5, width: 64, height: 64, time: 0, color: '#c03060', opacity: 1, value: 0 }
   const c = color(list[i].paint({ ...p, color: '#ffffff' }))
   return [c & 255, (c >>> 8) & 255, (c >>> 16) & 255, (c >>> 24) / 255]
 }

@@ -114,6 +114,10 @@ async function read(url: string): Promise<Response> {
 setPlatform({
   host: (app, events) => new BrowserHost(app, events),
   measurer: browserMeasurer,
+  memory: {
+    read: (name) => localStorage.getItem(`glyde:${name}`),
+    write: (name, text) => localStorage.setItem(`glyde:${name}`, text),
+  },
   openLink: (url) => { location.href = url },
   sound: async (url) => decodeSound(await (await read(url)).arrayBuffer()),
   async image(url) {
