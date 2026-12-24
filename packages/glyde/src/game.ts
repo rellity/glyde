@@ -27,6 +27,11 @@ export interface Window {
   height?: number
   /** Element to fill, in browsers. Defaults to the whole page. */
   parent?: HTMLElement
+  /**
+   * The animation with the name of the engine that is there while the game loads. `false` leaves it
+   * out, and a color such as `'#101a6b'` goes behind it. Write the value itself here: the build reads it.
+   */
+  splash?: boolean | `#${string}`
   /** Called when it cannot start, for example in a browser without WebGPU. Show something else. */
   failed?(error: unknown): void
   /** For search engines. */
@@ -42,6 +47,8 @@ export async function launch(Main: new () => Window): Promise<Game> {
   try {
     await game.start()
   } catch (error) {
+    // Whatever says what went wrong must not be behind it.
+    game.host.splash?.leave()
     if (window.failed) {
       game.stop()
       window.failed(error)
@@ -53,6 +60,10 @@ export async function launch(Main: new () => Window): Promise<Game> {
 
 /** Steps per frame at most. A slow device then runs in slow motion instead of falling further behind. */
 const MAX_STEPS = 12
+/** For scenes that never pause: seconds they may be behind the clock. */
+const MAX_BEHIND = 60
+/** And how long catching up may take in one frame, in milliseconds. */
+const CATCH_UP = { visible: 10, hidden: 40 }
 
 /** Owns the screen, the loop and the current scene. */
 export class Game {
@@ -103,7 +114,7 @@ export class Game {
         if (fresh) this.scene.keyDown(code)
         this.wake()
       },
-      away: () => { this.scene?.away(); this.wake() },
+      watched: (visible, focused) => { this.visible = visible; this.focused = focused; this.watch() },
       pointer: (kind, id, screenX, screenY, button) => {
         const { scene } = this
         const p = { id, ...scene.camera.toWorld(screenX, screenY), screenX, screenY, button }
@@ -150,11 +161,12 @@ export class Game {
     const turn = ++this.turn
     if (scene.assets.length) {
       await Promise.all(scene.assets.map((s) => s.load()))
-      // Another switch was asked for in the meantime.
-      if (turn !== this.turn) return
     }
-    if (this.stopped) return
     const first = !this.scene
+    // The game begins when it can be seen.
+    if (first) await this.host.splash?.played()
+    // Another switch was asked for in the meantime.
+    if (turn !== this.turn || this.stopped) return
     try { this.show(scene) } catch (error) {
       // The first one tells `launch`. After that there is something on screen that can say it.
       if (first) throw error
@@ -173,7 +185,9 @@ export class Game {
     this.resize()
     this.behind = 0
     this.last = 0
+    this.missed = 0
     scene.enter()
+    this.host.hold?.(this.held)
     const ui = scope(() => {
       effect(() => { scene.paused.value; this.wake() })
       return new Box({ direction: 'stack' }, scene.ui())
@@ -219,6 +233,64 @@ export class Game {
     this.host.requestFrame()
   }
 
+  private visible = true
+  private focused = true
+  /** When the player left, by the clock on the wall. That one goes on while the computer sleeps. */
+  private left: { wall: number; at: number } | null = null
+  /** Seconds that a scene that never pauses could not make up for. */
+  private missed = 0
+
+  /** Does the scene stand still because the player is away? */
+  private get held(): boolean {
+    const when = this.scene?.pauseWhen ?? 'hidden'
+    return when !== 'never' && (!this.visible || (when === 'unfocused' && !this.focused))
+  }
+
+  /** The player left or returned, or a scene began that sees it differently. */
+  private watch(): void {
+    const { scene, held } = this
+    this.host.hold?.(held)
+    const away = held || !this.visible
+    if (scene && away && !this.left) {
+      this.left = { wall: Date.now(), at: performance.now() }
+      this.missed = 0
+      // Nobody has left a game that they have not seen yet.
+      if (this.frames) scene.away()
+    } else if (scene && !away && this.left) {
+      const { wall, at } = this.left
+      this.left = null
+      const now = performance.now()
+      const gone = Math.max(0, (Date.now() - wall) / 1000)
+      if (scene.pauseWhen !== 'never') {
+        this.missed = gone
+        this.last = 0
+      } else if (scene.animated) {
+        this.pass(now, scene)
+        // The clock of the page may have stood still while the computer slept.
+        const asleep = gone - (now - at) / 1000
+        if (asleep > 1) this.missed += asleep
+      } else this.missed = gone
+      if (this.frames) scene.back(this.missed)
+    }
+    this.wake()
+  }
+
+  /** Counts the time since the last call. Returns it for things that only have to look right. */
+  private pass(now: number, scene: Scene): number {
+    const real = this.last ? Math.max(0, now - this.last) / 1000 : 0
+    this.last = Math.max(this.last, now)
+    const never = scene.pauseWhen === 'never'
+    // Usually a long gap is left out, because nobody wants to have missed it.
+    const dt = Math.min(real, 0.25)
+    this.behind += (never ? real : dt) * scene.speed
+    const over = this.behind - MAX_BEHIND
+    if (never && over > 0) {
+      this.behind = MAX_BEHIND
+      this.missed += over / scene.speed
+    }
+    return dt
+  }
+
   private leave(): void {
     if (!this.scene) return
     this.scene.exit()
@@ -235,25 +307,29 @@ export class Game {
     if (!scene) return
     const { dpr, pixelWidth, pixelHeight } = this.host
     this.started ||= now
-    // After a pause the clock starts over, instead of catching up.
-    const dt = this.last ? Math.min((now - this.last) / 1000, 0.25) : 0
-    this.last = now
+    const moving = scene.animated && !this.held
+    const before = this.behind
+    const dt = this.pass(now, scene)
+    if (!moving) this.behind = before
 
     const step = 1 / scene.stepRate
     const drawing = performance.now()
     let stepping = 0
-    if (scene.animated) {
-      this.behind += dt * scene.speed
-      const before = performance.now()
+    if (moving) {
+      const never = scene.pauseWhen === 'never'
+      const until = drawing + (this.visible ? CATCH_UP.visible : CATCH_UP.hidden)
       let n = 0
       while (this.behind >= step && this.scene === scene && !scene.paused.peek()) {
         scene.tick()
         this.behind -= step
-        if (++n >= MAX_STEPS) { this.behind %= step; break }
+        if (++n < MAX_STEPS) continue
+        if (!never) { this.behind %= step; break }
+        // The rest follows in the next frame.
+        if (performance.now() >= until) break
       }
-      stepping = performance.now() - before
-      if (this.scene === scene) {
-        const blend = this.behind / step
+      stepping = performance.now() - drawing
+      if (this.scene === scene && this.visible) {
+        const blend = Math.min(1, this.behind / step)
         scene.frame(dt)
         scene.camera.update(dt, (entity) => scene.placeOf(entity, blend))
       }
@@ -262,6 +338,11 @@ export class Game {
     if (this.scene !== scene) return this.wake()
 
     pollLive()
+    if (!this.visible) {
+      // The game goes on, but there is nobody to draw it for.
+      flush()
+      return this.rest(moving)
+    }
     for (const n of [...animating]) if (!n.animate(dt)) animating.delete(n)
     flush()
     if (this.layoutDirty) {
@@ -274,7 +355,7 @@ export class Game {
       this.paintUI()
       this.paintDirty = false
     }
-    const blend = scene.animated ? this.behind / step : 1
+    const blend = scene.animated ? Math.min(1, this.behind / step) : 1
     this.world.clear()
     if (!scene.paint(this.world, blend, renderer.atlas, dpr)) {
       // The atlas is full of old words: start it over. The UI needs its words again too.
@@ -295,14 +376,24 @@ export class Game {
       debug.text(this.notes, scene, renderer.atlas, dpr)
       lists.push({ quads: this.notes, view: { ...flat, scale: dpr } })
     }
+    const cover = this.host.cover?.()
+    if (cover) lists.push({ quads: cover, view: flat })
     renderer.draw(lists, color(scene.background), (now - this.started) / 1000, scene.filter)
-    this.frames++
+    if (!this.frames++) this.host.splash?.leave()
     debug?.note(dt * 1000, {
       step: stepping, draw: performance.now() - drawing - stepping,
       quads: this.world.count + this.ui.count, calls: this.world.batches.length + this.ui.batches.length,
     })
-    if (scene.animated || animating.size || this.usesShader || scene.filter) this.wake()
+    this.rest(moving || animating.size > 0 || this.usesShader || scene.filter !== null || Boolean(cover) || this.frames === 1)
+  }
+
+  /** Until the next frame, or until something happens. */
+  private rest(goOn: boolean): void {
+    if (goOn) this.wake()
+    // The clock starts over then, instead of catching up.
     else this.last = 0
+    // A pause of the game's own is not something to catch up with.
+    if (!this.scene.animated) this.behind %= 1 / this.scene.stepRate
   }
 
   private paintUI(): void {

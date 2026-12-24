@@ -116,7 +116,18 @@ dust.burst(x, y, 20)
 ## When something goes wrong
 
 An error in a step ends the scene and shows a screen that says what happened, with a button to start again. While you develop,
-F2 shows what collides and how long frames take. In another tab or minimized, the game stops and is silent, and `away()` is called.
+F2 shows what collides and how long frames take.
+
+## When the player leaves
+
+In another tab or minimized, a scene stops and is silent. `pauseWhen = 'unfocused'` also stops it behind another window, and
+`pauseWhen = 'never'` keeps it going by the real clock, for games that others play at the same time. `away()` is called when the
+player leaves, and `back(missed)` when they return, with the seconds that went by without the game.
+
+## While it loads
+
+The page of a web build starts with a small animation, without waiting for scripts, and native builds draw the same one. Set
+`splash = false` in your `Window` to leave it out, or a color such as `splash = '#101a6b'`. A key or a click skips it.
 
 ## Sprites
 
@@ -260,6 +271,7 @@ CHROME=/path/to/chrome node tests/battle.mjs menu          # or wide, phone
 CHROME=/path/to/chrome node tests/web.mjs                  # sound and reloading
 CHROME=/path/to/chrome node tests/lastlight.mjs            # Last Light; or one part: wide, phone
 CHROME=/path/to/chrome node tests/platformer.mjs          # Ember; or one part: wide, phone, crash
+CHROME=/path/to/chrome node tests/splash.mjs               # the splash, and a hidden tab
 CHROME=/path/to/chrome node tests/shader.mjs               # shaders, against the same functions in TypeScript
 CHROME=/path/to/chrome node tests/site.mjs                 # the documentation; or one part: wide, phone
 ```

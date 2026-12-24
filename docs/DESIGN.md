@@ -66,6 +66,16 @@ with a seed.
 An error in a step can leave the world half changed. Going on with the next step would hide that, or throw 120 times a
 second, so the scene ends and `Crash` takes its place.
 
+## Time away
+Browsers draw no frames in a hidden tab and slow its timers down, but not those of a worker, so a worker wakes scenes that
+never pause. Real time becomes steps of the usual length. Those that do not fit into a frame wait for the next one, up to
+a minute of them, so a long sleep does not end in a long freeze.
+
+## Splash
+It is in the HTML because everything else has to be downloaded first. Only its color is needed before the game runs, and
+the build reads that from the source like the title. The first scene starts when the splash was seen, so that no music or
+countdown runs behind it.
+
 ## Drawing
 One instanced quad with a distance function draws every shape, border, shadow and word. Custom shaders split the batch.
 A lost GPU is started again and everything is uploaded from the scene.

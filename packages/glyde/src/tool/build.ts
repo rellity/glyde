@@ -4,6 +4,8 @@
 import type { BunPlugin } from 'bun'
 import { existsSync, statSync } from 'node:fs'
 import { basename, dirname, join, resolve, sep } from 'node:path'
+import { groundOf } from '../splash'
+import { splashPage } from './splash'
 import { ShaderCompiler } from './shader'
 
 export type Target = 'web' | 'native'
@@ -112,7 +114,7 @@ export async function build(options: BuildOptions): Promise<{ files: Map<string,
   const files = new Map<string, Blob>()
   if (target === 'native' && out) return { files, report: report + await hideConsole(resolve(out)) }
   for (const o of result.outputs) files.set(basename(o.path), o)
-  if (target === 'web') files.set('index.html', new Blob([page(await field(root, 'title') ?? 'glyde', await field(root, 'description'), dev)], { type: 'text/html' }))
+  if (target === 'web') files.set('index.html', new Blob([page(await field(root, 'title') ?? 'glyde', await field(root, 'description'), await splashOf(root), dev)], { type: 'text/html' }))
   if (out) for (const [name, blob] of files) await Bun.write(join(resolve(out), name), blob)
   return { files, report }
 }
@@ -134,17 +136,33 @@ async function field(root: string, name: string): Promise<string | undefined> {
   return (await Bun.file(join(root, 'src/main.ts')).text()).match(new RegExp(`\\b${name}\\s*=\\s*(['"\`])(.*?)\\1`))?.[2]
 }
 
+/** The choice in the Window class. The page needs it before the game runs. */
+async function splashOf(root: string): Promise<`#${string}` | null> {
+  const text = await Bun.file(join(root, 'src/main.ts')).text()
+  const found = /^\s*(?:readonly\s+)?splash\s*(?::[^=\n]+)?=\s*(.*?)\s*(?:as const)?\s*;?\s*(?:\/\/.*)?$/m.exec(text)?.[1]
+  if (found === undefined || found === 'true') return groundOf(true)
+  if (found === 'false') return null
+  const chosen = /^(['"`])(#[\da-f]{3,8})\1$/i.exec(found)?.[2]
+  if (!chosen) throw new Error(`\`splash = ${found}\` in src/main.ts cannot be read before the game runs. Write false or a color such as '#101a6b'.`)
+  return groundOf(chosen as `#${string}`)
+}
+
 export const escape = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
 /** Lets a page in development know when to reload. */
-export const LISTEN = `<script>new EventSource('/glyde-changes').onmessage = () => location.reload()</script>`
-const page = (name: string, description: string | undefined, dev: boolean) => `<!doctype html>
+export const LISTEN = `<script>new EventSource('/glyde-changes').onmessage = () => { sessionStorage.glydeReload = 1; location.reload() }</script>`
+const page = (name: string, description: string | undefined, ground: `#${string}` | null, dev: boolean) => {
+  const splash = ground && splashPage(ground)
+  // After an edit nobody wants to see it again.
+  const again = splash && dev ? `<script>if (sessionStorage.glydeReload) { delete sessionStorage.glydeReload; document.getElementById('glyde-splash').remove() }</script>` : ''
+  return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escape(name)}</title>
 ${description ? `<meta name="description" content="${escape(description)}">\n` : ''}<link rel="icon" href="data:,">
-</head>
-<body><script type="module" src="./game.js"></script>${dev ? '\n' + LISTEN : ''}</body>
+${splash ? splash.style + '\n' : ''}</head>
+<body>${splash ? splash.body + again + '\n' : ''}<script type="module" src="./game.js"></script>${dev ? '\n' + LISTEN : ''}</body>
 </html>
 `
+}

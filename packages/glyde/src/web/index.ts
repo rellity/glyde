@@ -7,6 +7,9 @@ import type { InkInput } from '../ui/focus'
 import type { UINode } from '../ui/node'
 import { BrowserSound, decodeSound } from './audio'
 import { Mirror } from './mirror'
+import { Ticker } from './ticker'
+import type { Splash } from '../splash'
+import { pageSplash } from './splash'
 import { Renderer, WebGPUMissing } from './renderer'
 import { browserMeasurer, premultiply } from './text'
 
@@ -23,12 +26,17 @@ class BrowserHost implements Host {
   width = 0
   height = 0
   dpr = 1
+  readonly splash: Splash | null
   private element = document.createElement('div')
   private mirror: Mirror
   private request = 0
+  private wanted = false
+  private held = false
+  private ticker = new Ticker(() => this.frame(performance.now()))
   private off = new AbortController()
 
   constructor(private config: Window, private events: HostEvents) {
+    this.splash = pageSplash()
     this.element.style.cssText = config.parent ? 'position:absolute;inset:0' : 'position:fixed;inset:0'
     this.canvas.style.cssText = 'position:absolute;inset:0;touch-action:none'
     this.canvas.setAttribute('aria-hidden', 'true')
@@ -63,7 +71,21 @@ class BrowserHost implements Host {
   }
 
   sync(root: UINode): void { this.mirror.sync(root) }
-  requestFrame(): void { this.request = requestAnimationFrame((now) => this.events.frame(now)) }
+  requestFrame(): void {
+    this.wanted = true
+    // While hidden, the ticker asks.
+    if (!document.hidden) this.request = requestAnimationFrame((now) => this.frame(now))
+  }
+  private frame(now: number): void {
+    if (!this.wanted) return
+    this.wanted = false
+    this.events.frame(now)
+  }
+  hold(still: boolean): void {
+    this.held = still
+    this.sound.setAway(still)
+    this.ticker.run(document.hidden && !still)
+  }
 
   listen(): void {
     const { events } = this
@@ -77,15 +99,25 @@ class BrowserHost implements Host {
     // Browsers allow sound only after the player has done something.
     for (const type of ['pointerdown', 'keydown'] as const) window.addEventListener(type, () => this.sound.unlock(), { signal, capture: true })
 
+    // Such as skipping the splash.
+    if (navigator.userActivation?.hasBeenActive) this.sound.unlock()
+
     const typing = (e: KeyboardEvent) => e.target instanceof HTMLInputElement
     window.addEventListener('keydown', (e) => { if (!typing(e) && !e.ctrlKey && !e.metaKey && !e.altKey) events.key(e.code, true) }, { signal })
     window.addEventListener('keyup', (e) => events.key(e.code, false), { signal })
     // Key-up events are missed while another window has focus.
-    window.addEventListener('blur', () => events.blur(), { signal })
-    document.addEventListener('visibilitychange', () => {
-      this.sound.setAway(document.hidden)
-      if (document.hidden) { events.blur(); events.away() }
-    }, { signal })
+    window.addEventListener('blur', () => { events.blur(); events.watched(!document.hidden, false) }, { signal })
+    window.addEventListener('focus', () => events.watched(!document.hidden, true), { signal })
+    const seen = () => {
+      if (document.hidden) events.blur()
+      events.watched(!document.hidden, !document.hidden && document.hasFocus())
+      this.ticker.run(document.hidden && !this.held)
+      cancelAnimationFrame(this.request)
+      if (this.wanted) this.requestFrame()
+    }
+    document.addEventListener('visibilitychange', seen, { signal })
+    // Opened in a tab that nobody looks at yet.
+    if (document.hidden) seen()
 
     // Asked again and again, because browsers do not tell when a button is pressed.
     const pads = new Pads((code, value) => events.pad(code, value), (key) => this.mirror.navigate(key))
@@ -116,6 +148,8 @@ class BrowserHost implements Host {
 
   close(): void {
     cancelAnimationFrame(this.request)
+    this.wanted = false
+    this.ticker.run(false)
     this.off.abort()
     this.renderer.dispose()
     this.sound.dispose()

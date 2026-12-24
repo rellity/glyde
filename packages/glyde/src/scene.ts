@@ -37,6 +37,14 @@ export class Scene {
   /** 0.5 is slow motion. */
   speed = 1
   readonly paused = signal(false)
+  /**
+   * When the game stands still and is silent by itself.
+   * - `'hidden'`: in another tab, or minimized.
+   * - `'unfocused'`: also when the player clicks into another window.
+   * - `'never'`: it goes on, and follows the real clock. If the computer could not keep up,
+   *   it takes the missing steps as soon as it can, up to a minute of them.
+   */
+  pauseWhen: 'hidden' | 'unfocused' | 'never' = 'hidden'
   /** Steps taken so far. */
   steps = 0
   /** Set while the scene is on screen. */
@@ -48,8 +56,10 @@ export class Scene {
   step(dt: number): void { void dt }
   /** Once per drawn frame. Only for looks, such as moving the camera. */
   frame(dt: number): void { void dt }
-  /** The player went to another tab or minimized the window. The game stands still until they return: a good moment to pause it. */
+  /** The player left, in the sense of `pauseWhen`; with `'never'`, when nobody can see the game. A good moment to open a pause menu. */
   away(): void {}
+  /** The player returned. `missed` is how many real seconds went by without the game. */
+  back(missed: number): void { void missed }
   /** Build the UI. Runs once, when the scene starts. */
   ui(): Child { return null }
   pointerDown(p: Pointer): void { void p }

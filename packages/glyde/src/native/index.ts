@@ -8,6 +8,9 @@ import { shader } from '../gpu/shader'
 import { setPlatform, type Host, type HostEvents } from '../platform'
 import { readWav } from '../sound/wav'
 import type { UINode } from '../ui/node'
+import type { Quads } from '../gpu/quads'
+import { groundOf } from '../splash'
+import { DrawnSplash } from './splash'
 import { Controls } from './controls'
 import { Direct3D } from './d3d11'
 import { i32, library, P, wide } from './ffi'
@@ -39,8 +42,11 @@ class WindowsHost implements Host {
   private wanted = false
   private listening = false
   private closed = false
+  readonly splash: DrawnSplash | null
   private quitting = false
-  private away = false
+  private held = false
+  private visible = true
+  private focused = true
   private gamepads = new XInput()
   private pads: Pads
 
@@ -48,10 +54,12 @@ class WindowsHost implements Host {
     const controls = (this.controls = new Controls(() => events.repaint()))
     this.inputs = controls.focus
     this.pads = new Pads((code, value) => events.pad(code, value), (key) => controls.navigate(key))
+    const ground = groundOf(config.splash)
+    this.splash = ground && new DrawnSplash(ground)
     const ready = () => this.listening
     this.window = new NativeWindow(config.title ?? 'glyde', config.width ?? 1280, config.height ?? 720, {
       key: (code, down, shift) => {
-        if (!ready()) return
+        if (!ready()) { if (down) this.splash?.skip(); return }
         // The game first, as in browsers: what a button does must not change what the same key means to the game.
         // Letting go always counts, or a key could stay down.
         if (!down || !controls.typing) events.key(code, down)
@@ -59,6 +67,7 @@ class WindowsHost implements Host {
       },
       character: (text) => { if (ready()) controls.type(text) },
       pointer: (kind, x, y, button) => {
+        if (!ready() && kind === 'down') this.splash?.skip()
         if (ready() && !controls.pointer(kind, x / this.dpr, y / this.dpr, button)) events.pointer(kind, 1, x / this.dpr, y / this.dpr, button)
       },
       wheel: (x, y, notches) => { if (ready()) controls.wheel(x / this.dpr, y / this.dpr, -notches * LINES) },
@@ -80,19 +89,22 @@ class WindowsHost implements Host {
     this.resize()
     this.renderer.start()
     this.sound.open()
+    this.run()
   }
 
-  listen(): void {
-    this.listening = true
+  listen(): void { this.listening = true }
+
+  /** Goes on from the start, so that Windows gets answers while the game loads. */
+  private run(): void {
     const loop = () => {
       if (this.closed) return
       this.window.pump()
       if (this.quitting) { this.close(); process.exit(0) }
       const now = performance.now()
-      this.pads.update(this.window.focused ? this.gamepads.read(now) : [], now)
+      if (this.listening) this.pads.update(this.window.focused ? this.gamepads.read(now) : [], now)
       this.turn()
       // Drawing waits for the screen by itself. With nothing to draw, or nobody to see it, rest a little.
-      if (this.wanted && !this.window.minimized) setImmediate(loop)
+      if ((this.wanted || (this.splash && !this.listening)) && !this.window.minimized) setImmediate(loop)
       else setTimeout(loop, 5)
     }
     loop()
@@ -100,16 +112,25 @@ class WindowsHost implements Host {
 
   private turn(): void {
     if (this.closed) return
-    const away = this.window.minimized
-    if (away && !this.away) this.events.away()
-    this.away = away
-    // Silent too, until the window is back.
-    if (away) return
-    this.sound.pump()
+    const visible = !this.window.minimized
+    const focused = visible && this.window.focused
+    if (visible !== this.visible || focused !== this.focused) {
+      this.visible = visible
+      this.focused = focused
+      this.events.watched(visible, focused)
+    }
+    // Without new sound to play it falls silent, and later goes on from there.
+    if (!this.held) this.sound.pump()
+    if (!visible && this.held) return
+    if (visible && !this.listening && !this.wanted && this.splash) {
+      this.resize()
+      const quads = this.cover()
+      if (quads) this.renderer.draw([{ quads, view: { scale: 1, x: 0, y: 0 } }], 0xff000000, 0, null)
+    }
     if (!this.wanted) return
     this.wanted = false
     this.events.frame(performance.now())
-    this.sound.pump()
+    if (!this.held) this.sound.pump()
   }
 
   resize(): void {
@@ -121,8 +142,11 @@ class WindowsHost implements Host {
     this.renderer.resize(this.pixelWidth, this.pixelHeight)
   }
 
+  cover(): Quads | null { return this.splash?.draw(this.renderer.atlas, this.pixelWidth, this.pixelHeight, this.dpr) ?? null }
+
   sync(root: UINode): void { this.controls.sync(root) }
   requestFrame(): void { this.wanted = true }
+  hold(still: boolean): void { this.held = still }
 
   quit(): void { this.quitting = true; this.wanted = true }
 

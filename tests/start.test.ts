@@ -1,0 +1,169 @@
+// What happens around a game: the splash, and the time while nobody looks.
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { launch, type Game } from '../packages/glyde/src/game'
+import { platform, setPlatform, type HostEvents } from '../packages/glyde/src/platform'
+import { Scene } from '../packages/glyde/src/scene'
+import { build } from '../packages/glyde/src/tool/build'
+
+let events: HostEvents
+let held: boolean[] = []
+let drawn = 0
+let wanted = false
+let extra: object = {}
+const old = { now: performance.now, date: Date.now }
+let clock = 0
+let before: unknown
+
+beforeEach(() => {
+  before = platform(true)
+  held = []; drawn = 0; wanted = false; extra = {}; clock = 1000
+  performance.now = () => clock
+  Date.now = () => 1e12 + clock
+  setPlatform({ ...(before as object), host: (_: unknown, e: HostEvents) => {
+    events = e
+    return {
+      width: 100, height: 100, dpr: 1, pixelWidth: 100, pixelHeight: 100, sound: { setVolume() {} }, inputs: () => {}, splash: null,
+      renderer: { ok: true, maxSize: 4096, atlas: {}, draw() { drawn++ } },
+      open: async () => {}, resize() {}, listen() {}, close() {}, sync() {}, requestFrame() { wanted = true }, hold(h: boolean) { held.push(h) }, ...extra,
+    }
+  } } as never)
+})
+afterEach(() => { performance.now = old.now; Date.now = old.date; setPlatform(before as never) })
+
+class Level extends Scene {
+  log: (string | number)[] = []
+  step() {}
+  away() { this.log.push('away') }
+  back(missed: number) { this.log.push(+missed.toFixed(1)) }
+}
+class Online extends Level { pauseWhen = 'never' as const }
+class Careful extends Level { pauseWhen = 'unfocused' as const }
+
+const start = async (first: new () => Level): Promise<Game & { scene: Level }> => {
+  const game = await launch(class { main(g: Game) { g.go(first) } })
+  frames(2)
+  return game as never
+}
+const frames = (count: number, ms = 1000 / 60) => {
+  for (let i = 0; i < count; i++) { clock += ms; if (wanted) { wanted = false; events.frame(clock) } }
+}
+
+describe('while the player is away', () => {
+  test('the game stands still, is silent, and hears how long it was', async () => {
+    const { scene } = await start(Level)
+    events.watched(false, false)
+    expect([scene.log, held.at(-1)]).toEqual([['away'], true])
+    const { steps } = scene
+    const before = drawn
+    frames(20, 500)
+    expect([scene.steps, drawn]).toEqual([steps, before])
+    events.watched(true, true)
+    expect([scene.log, held.at(-1)]).toEqual([['away', 10], false])
+    frames(61)
+    expect(Math.abs(scene.steps - steps - 120)).toBeLessThanOrEqual(2)
+  })
+  test('another window in front changes nothing, unless the scene says so', async () => {
+    const a = await start(Level)
+    events.watched(true, false)
+    const { steps } = a.scene
+    frames(30)
+    expect(a.scene.steps).toBeGreaterThan(steps + 50)
+    expect(a.scene.log).toEqual([])
+
+    const b = (await start(Careful))
+    events.watched(true, false)
+    const still = b.scene.steps, before = drawn
+    wanted = true
+    frames(30)
+    expect(b.scene.steps).toBe(still)
+    expect(drawn).toBeGreaterThan(before) // still there to look at
+    events.watched(true, true)
+    frames(30)
+    expect(b.scene.steps).toBeGreaterThan(still + 50)
+    expect(b.scene.log).toEqual(['away', 0.5])
+  })
+  test('a scene that never pauses keeps the time, without drawing', async () => {
+    const { scene } = await start(Online)
+    const { steps } = scene
+    const from = clock
+    events.watched(false, false)
+    expect(held.at(-1)).toBe(false)
+    const before = drawn
+    // Uneven, as browsers do it: one long gap too.
+    frames(40, 50); frames(3, 1000); frames(1, 20_000)
+    expect(drawn).toBe(before)
+    events.watched(true, true)
+    frames(60)
+    expect(Math.abs(scene.steps - steps - (clock - from) / 1000 * 120)).toBeLessThanOrEqual(2)
+    expect(scene.log).toEqual(['away', 0])
+  })
+  test('but gives up on more than a minute, and says so', async () => {
+    const { scene } = await start(Online)
+    const { steps } = scene
+    events.watched(false, false)
+    // The page was frozen: nothing came through in ten minutes.
+    clock += 600_000
+    events.watched(true, true)
+    frames(5)
+    expect(scene.log).toEqual(['away', 540])
+    expect(scene.steps - steps).toBeLessThan(61 * 120)
+    expect(scene.steps - steps).toBeGreaterThan(59 * 120)
+  })
+  test('time in a pause menu is not made up for', async () => {
+    const { scene } = await start(Online)
+    scene.paused.value = true
+    frames(200, 500)
+    const { steps } = scene
+    scene.paused.value = false
+    frames(30)
+    expect(scene.steps - steps).toBeLessThan(65)
+  })
+  test('the scene on screen decides', async () => {
+    const game = await start(Online)
+    await game.go(Careful)
+    events.watched(true, false)
+    expect(held.at(-1)).toBe(true)
+    await game.go(Online)
+    expect(held.at(-1)).toBe(false)
+  })
+})
+
+describe('splash', () => {
+  test('the first scene waits for it, the next ones do not', async () => {
+    let seen!: () => void
+    let left = 0
+    extra = { splash: { played: () => new Promise<void>((r) => { seen = r }), leave: () => { left++ } } }
+    let entered = false
+    class First extends Level { enter() { entered = true } }
+    const going = start(First)
+    await Bun.sleep(5)
+    expect(entered).toBe(false)
+    seen()
+    const game = await going
+    expect([entered, left]).toEqual([true, 1])
+    await game.go(Level)
+    frames(3)
+    expect(left).toBe(1)
+  })
+  test('is in the page before any script, in the chosen color, or not at all', async () => {
+    const game = await mkdtemp(join(tmpdir(), 'glyde-'))
+    const page = async (line: string) => {
+      await writeFile(join(game, 'src/main.ts'), `import { Scene, type Game, type Window } from 'glyde'\nexport default class Main implements Window {\n  ${line}\n  main(game: Game) { game.go(Scene) }\n}\n`)
+      return (await build({ root: game, target: 'web' })).files.get('index.html')!.text()
+    }
+    try {
+      await mkdir(join(game, 'src'))
+      const usual = await page('')
+      expect(usual.indexOf('id="glyde-splash"')).toBeGreaterThan(0)
+      expect(usual.indexOf('id="glyde-splash"')).toBeLessThan(usual.indexOf('<script'))
+      expect(await page('splash = true')).toBe(usual)
+      const light = await page("splash = '#ffe08a' as const")
+      expect(light).toContain('background: #ffe08a; color: #14161f')
+      expect(await page('splash = false')).not.toContain('glyde-splash')
+      await expect(page('splash = Math.random() > 0.5')).rejects.toThrow('cannot be read before the game runs')
+    } finally { await rm(game, { recursive: true }) }
+  })
+})

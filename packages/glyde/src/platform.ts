@@ -5,6 +5,7 @@ import type { Color } from './core/color'
 import type { Atlas } from './gpu/atlas'
 import type { Quads } from './gpu/quads'
 import type { Shader } from './gpu/shader'
+import type { Splash } from './splash'
 import type { SoundOut } from './sound/sound'
 import type { Focus, InkInput } from './ui/focus'
 import type { UINode } from './ui/node'
@@ -34,8 +35,8 @@ export interface HostEvents {
   blur(): void
   /** A button or stick of a gamepad changed, from 0 to 1. */
   pad(code: string, value: number): void
-  /** Nobody can see the game: another tab, or a minimized window. */
-  away(): void
+  /** Can the player see the game, and does it get their keys? Hidden is another tab, or a minimized window. */
+  watched(visible: boolean, focused: boolean): void
   /** Only what missed the UI. The position is in CSS pixels. */
   pointer(kind: 'down' | 'move' | 'up', id: number, x: number, y: number, button: number): void
   resized(): void
@@ -56,13 +57,20 @@ export interface Host {
   readonly pixelHeight: number
   /** Either what has the focus, for the engine to draw, or a function for inputs that draw themselves. */
   readonly inputs: Focus | InkInput
+  /** Shown while the first scene loads. */
+  readonly splash: Splash | null
+  /** Drawn over everything else, or null. */
+  cover?(): Quads | null
   open(title: string | undefined): Promise<void>
   /** Start sending events. */
   listen(): void
   resize(): void
   /** The layout changed. */
   sync(root: UINode): void
+  /** A hidden host still sends frames, unless the game is on hold. */
   requestFrame(): void
+  /** The game stands still because the player is away: be silent. */
+  hold?(still: boolean): void
   close(): void
   /** Tell the browser about a mistake in the game, as if nobody had caught it. */
   report?(error: unknown): void
