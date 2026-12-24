@@ -11,6 +11,8 @@ import type { UINode } from '../ui/node'
 import { Controls } from './controls'
 import { Direct3D } from './d3d11'
 import { i32, library, P, wide } from './ffi'
+import { Pads } from '../input'
+import { XInput } from './xinput'
 import { gdiMeasurer } from './gdi'
 import { readPng } from './png'
 import { WaveOut } from './wave'
@@ -38,16 +40,22 @@ class WindowsHost implements Host {
   private listening = false
   private closed = false
   private quitting = false
+  private away = false
+  private gamepads = new XInput()
+  private pads: Pads
 
   constructor(config: Window, private events: HostEvents) {
     const controls = (this.controls = new Controls(() => events.repaint()))
     this.inputs = controls.focus
+    this.pads = new Pads((code, value) => events.pad(code, value), (key) => controls.navigate(key))
     const ready = () => this.listening
     this.window = new NativeWindow(config.title ?? 'glyde', config.width ?? 1280, config.height ?? 720, {
       key: (code, down, shift) => {
         if (!ready()) return
+        // The game first, as in browsers: what a button does must not change what the same key means to the game.
         // Letting go always counts, or a key could stay down.
-        if (!down || !controls.key(code, shift)) events.key(code, down)
+        if (!down || !controls.typing) events.key(code, down)
+        if (down) controls.key(code, shift)
       },
       character: (text) => { if (ready()) controls.type(text) },
       pointer: (kind, x, y, button) => {
@@ -80,6 +88,8 @@ class WindowsHost implements Host {
       if (this.closed) return
       this.window.pump()
       if (this.quitting) { this.close(); process.exit(0) }
+      const now = performance.now()
+      this.pads.update(this.window.focused ? this.gamepads.read(now) : [], now)
       this.turn()
       // Drawing waits for the screen by itself. With nothing to draw, or nobody to see it, rest a little.
       if (this.wanted && !this.window.minimized) setImmediate(loop)
@@ -90,8 +100,13 @@ class WindowsHost implements Host {
 
   private turn(): void {
     if (this.closed) return
+    const away = this.window.minimized
+    if (away && !this.away) this.events.away()
+    this.away = away
+    // Silent too, until the window is back.
+    if (away) return
     this.sound.pump()
-    if (!this.wanted || this.window.minimized) return
+    if (!this.wanted) return
     this.wanted = false
     this.events.frame(performance.now())
     this.sound.pump()

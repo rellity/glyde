@@ -7,12 +7,14 @@
     "demo",
     "battle",
     "lastlight",
+    "platformer",
     "site"
   ],
   "scripts": {
     "dev": "glyde web demo",
     "battle": "glyde web battle",
     "lastlight": "glyde web lastlight",
+    "platformer": "glyde web platformer",
     "build:web": "glyde build web battle",
     "build:native": "glyde build native battle",
     "test": "bun test tests",

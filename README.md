@@ -5,7 +5,8 @@ itself, with no browser inside. On the web the UI is as good as a page's: find i
 work, although the GPU draws everything.
 
 **[Documentation](https://rellity.github.io/glyde/)**, made with glyde itself, with live examples. Also there:
-[a turn-based battle](https://rellity.github.io/glyde/battle/), [Last Light](https://rellity.github.io/glyde/lastlight/), a small game with menus, and [a sandbox](https://rellity.github.io/glyde/sandbox/).
+[a turn-based battle](https://rellity.github.io/glyde/battle/), [Last Light](https://rellity.github.io/glyde/lastlight/), a small game with menus,
+[Ember](https://rellity.github.io/glyde/platformer/), a platformer, and [a sandbox](https://rellity.github.io/glyde/sandbox/).
 
 ```ts
 // src/main.ts
@@ -72,7 +73,50 @@ class Level extends Scene {
 
 - The arguments of a system are cursors: use them inside the function, and keep `entity` if you need one for later.
 - Anything with `run(world, dt)` can be in `systems`. `world.query()` and `world.store()` give direct access to the arrays.
-- `simulate(new Level(), 5)` runs five seconds without a browser. `world.random()` is seeded, so runs repeat exactly.
+- `simulate(new Level(), 5)` runs five seconds without a browser. There, and with `new World({ seed: 7 })`, `world.random()` repeats exactly.
+
+## Input
+
+```ts
+class Level extends Scene {
+  actions = { left: ['KeyA', 'StickLeft'], right: ['KeyD', 'StickRight'], jump: ['Space', 'PadA'] }   // or a signal, for keys that players change
+  step() { if (this.input.pressed('jump', 0.1)) this.jump(this.input.axis('left', 'right')) }         // also up to 0.1 s ago
+}
+```
+
+A gamepad also moves through every menu that has `.arrows()`. `button(…).held(fn)` is for buttons on a touch screen.
+
+## Collisions, tiles and characters
+
+```ts
+systems = [new Physics({ gravity: { x: 0, y: 900 } }).touch(Hero, Coin, (hero, coin) => coin.destroy())]
+
+const { layers: { ground }, objects } = tiled(level, sheet)      // a map of the Tiled editor, or TileMap.fromText([...])
+this.world.spawn(Transform, Tiles.with({ map: ground }))
+this.world.spawn(Transform, Body.with({ width: 16, height: 16, friction: 0.5 }))
+this.world.spawn(Transform, Body.with({ radius: 8, mass: 0, sensor: true }), Coin)
+
+const mover = new Mover(hero)                                    // stops at walls, rides on lifts, pushes crates
+mover.vy += 900 * dt
+if (this.input.pressed('jump') && mover.floor) mover.vy = -320
+mover.move(dt)
+```
+
+## Camera and particles
+
+```ts
+this.camera.follow(hero, { smooth: 0.1, ahead: 0.3 })
+this.camera.limits = ground.bounds
+this.camera.shake(6, 0.3)
+
+const dust = new Particles({ life: [0.2, 0.5], size: 6, sizeTo: 0 })   // goes into `systems`
+dust.burst(x, y, 20)
+```
+
+## When something goes wrong
+
+An error in a step ends the scene and shows a screen that says what happened, with a button to start again. While you develop,
+F2 shows what collides and how long frames take. In another tab or minimized, the game stops and is silent, and `away()` is called.
 
 ## Sprites
 
@@ -105,7 +149,7 @@ worldPlace(gun)                                             // where it really i
 ```
 
 `scene.overlay` is an entity that stays in the middle of the screen: spawn curtains, flashes and cut-ins on it.
-Colors, `z` and the size and angle of a `Label` are not passed on. `Body` is only for entities without a parent.
+Colors, `z` and the size and angle of a `Label` are not passed on. `Body` and `Tiles` are only for entities without a parent.
 
 ## Sound
 
@@ -164,7 +208,7 @@ and `.active(fn)` tells you when a button is pointed at or focused.
 
 Typed objects that merge left to right: `column([panel, { width: 280 }], [...])`. Only text properties are inherited.
 Sizes are pixels, `'fit'`, `'grow'` or `'50%'`. `hover`, `press`, `focus` and `disabled` hold overrides, and
-`transition` is in seconds. A fill is a color, a `gradient()` or a WGSL file that defines `fn paint(p: Paint) -> vec4f`.
+`transition` is in seconds. A fill is a color, a `gradient()` or a shader.
 
 ## Shaders
 
@@ -190,6 +234,7 @@ files. Anything that cannot work on a GPU is an error that shows the line.
 | Text | Canvas | GDI; emoji have one color |
 | Images | anything the browser reads | PNG |
 | Sound | anything the browser reads | WAV and `synth` |
+| Gamepads | what the browser knows | XInput: Xbox controllers and their like |
 | Screen readers, find in page, selecting text, IME | yes | not yet |
 
 Games import only `glyde`. The build adds one platform, and fails if any code of the other ends up in the result.
@@ -203,6 +248,7 @@ bun install
 bun run dev                # the sandbox
 bun run battle             # the turn-based battle
 bun run lastlight          # a small game with a main menu
+bun run platformer         # a platformer with a level from Tiled
 bun run site               # the documentation
 bun run build:native       # battle/dist/battle.exe
 bun run build:web          # battle/dist/web
@@ -213,6 +259,7 @@ CHROME=/path/to/chrome node tests/browser.mjs 1 2          # the sandbox, at the
 CHROME=/path/to/chrome node tests/battle.mjs menu          # or wide, phone
 CHROME=/path/to/chrome node tests/web.mjs                  # sound and reloading
 CHROME=/path/to/chrome node tests/lastlight.mjs            # Last Light; or one part: wide, phone
+CHROME=/path/to/chrome node tests/platformer.mjs          # Ember; or one part: wide, phone, crash
 CHROME=/path/to/chrome node tests/shader.mjs               # shaders, against the same functions in TypeScript
 CHROME=/path/to/chrome node tests/site.mjs                 # the documentation; or one part: wide, phone
 ```

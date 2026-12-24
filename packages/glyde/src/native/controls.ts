@@ -98,6 +98,9 @@ export class Controls {
     this.repaint()
   }
 
+  /** Do keys write into an input now? */
+  get typing(): boolean { return this.focus.node instanceof Input }
+
   /** Returns true if the key was for typing, and the game should not see it. */
   key(code: string, shift = false): boolean {
     const { node } = this.focus
@@ -123,6 +126,20 @@ export class Controls {
       if (area) this.scroll(area, area.scrollY + area.size[1] * (code === 'PageDown' ? 0.9 : -0.9))
     }
     return false
+  }
+
+  /** From a gamepad: an arrow or Enter. Returns true if there was something to move or press. */
+  navigate(key: string): boolean {
+    const { node } = this.focus
+    if (key === 'Enter') {
+      if (!(node instanceof Button)) return false
+      node.onPress()
+      return true
+    }
+    if (node) return this.arrow(key) || node instanceof Button
+    const first = this.stops().find((f) => around(f.node, (n) => n instanceof Box && n.hasArrows))
+    if (first) this.setFocus(first.node, true)
+    return first !== undefined
   }
 
   /** A typed character. */
@@ -164,13 +181,14 @@ export class Controls {
     this.setFocus(all[at < 0 ? (by > 0 ? 0 : all.length - 1) : (at + by + all.length) % all.length].node, true)
   }
 
-  private arrow(code: string): void {
+  private arrow(code: string): boolean {
     const area = around(this.focus.node, (n) => n instanceof Box && n.hasArrows)
-    if (!area) return
+    if (!area) return false
     const places = this.stops(area).map(({ node, x, y }) => ({ item: node, x: x + node.size[0] / 2, y: y + node.size[1] / 2 }))
     const from = places.find((p) => p.item === this.focus.node)!
     const next = nearest(code, [from.x, from.y], places.filter((p) => p !== from))
     if (next) this.setFocus(next, true)
+    return next !== null
   }
 
   /** Scroll until it can be seen. */

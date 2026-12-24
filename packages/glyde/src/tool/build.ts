@@ -90,7 +90,7 @@ export async function build(options: BuildOptions): Promise<{ files: Map<string,
     metafile: true,
     define: { 'process.env.NODE_ENV': dev ? '"development"' : '"production"' },
     naming: { entry: 'game.[ext]', asset: '[name]-[hash].[ext]' },
-    loader: Object.fromEntries(['.png', '.jpg', '.webp', '.wav', '.ogg', '.mp3'].map((e) => [e, 'file' as const])),
+    loader: { '.tmj': 'json', ...Object.fromEntries(['.png', '.jpg', '.webp', '.wav', '.ogg', '.mp3'].map((e) => [e, 'file' as const])) },
     ...(target === 'web' ? { publicPath: './' } : {}),
     ...(target === 'native' && out ? { compile: { target: 'bun-windows-x64', outfile: resolve(out), autoloadDotenv: false, autoloadBunfig: false } } : {}),
   } as Bun.BuildConfig)

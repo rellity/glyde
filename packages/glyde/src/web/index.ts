@@ -2,6 +2,7 @@
 
 import type { Window } from '../game'
 import { setPlatform, type Host, type HostEvents } from '../platform'
+import { Pads } from '../input'
 import type { InkInput } from '../ui/focus'
 import type { UINode } from '../ui/node'
 import { BrowserSound, decodeSound } from './audio'
@@ -81,6 +82,22 @@ class BrowserHost implements Host {
     window.addEventListener('keyup', (e) => events.key(e.code, false), { signal })
     // Key-up events are missed while another window has focus.
     window.addEventListener('blur', () => events.blur(), { signal })
+    document.addEventListener('visibilitychange', () => {
+      this.sound.setAway(document.hidden)
+      if (document.hidden) { events.blur(); events.away() }
+    }, { signal })
+
+    // Asked again and again, because browsers do not tell when a button is pressed.
+    const pads = new Pads((code, value) => events.pad(code, value), (key) => this.mirror.navigate(key))
+    const connected = () => navigator.getGamepads?.().filter((p) => p !== null && p.connected && p.mapping === 'standard') as Gamepad[] ?? []
+    let watching = 0
+    const look = (now: number) => {
+      const all = connected()
+      pads.update(document.hasFocus() ? all.map((p) => ({ buttons: p.buttons.map((b) => b.value), axes: p.axes })) : [], now)
+      watching = all.length && !signal.aborted ? requestAnimationFrame(look) : 0
+    }
+    window.addEventListener('gamepadconnected', () => { if (!watching) watching = requestAnimationFrame(look) }, { signal })
+    if (connected().length) watching = requestAnimationFrame(look)
 
     const send = (e: PointerEvent, kind: 'down' | 'move' | 'up') => {
       const box = this.canvas.getBoundingClientRect()
@@ -94,6 +111,8 @@ class BrowserHost implements Host {
     this.canvas.addEventListener('pointermove', (e) => send(e, 'move'), { signal })
     for (const type of ['pointerup', 'pointercancel'] as const) this.canvas.addEventListener(type, (e) => send(e, 'up'), { signal })
   }
+
+  report(error: unknown): void { reportError(error) }
 
   close(): void {
     cancelAnimationFrame(this.request)

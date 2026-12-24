@@ -5,5 +5,7 @@ declare module '*.webp' { const url: string; export default url }
 declare module '*.wav' { const url: string; export default url }
 declare module '*.ogg' { const url: string; export default url }
 declare module '*.mp3' { const url: string; export default url }
+/** A map of the Tiled editor, for `tiled()`. */
+declare module '*.tmj' { const map: unknown; export default map }
 /** The text of a file. */
 declare module '*?source' { const text: string; export default text }

@@ -32,6 +32,10 @@ export interface HostEvents {
   key(code: string, down: boolean): void
   /** Keys that are held will not send their release. */
   blur(): void
+  /** A button or stick of a gamepad changed, from 0 to 1. */
+  pad(code: string, value: number): void
+  /** Nobody can see the game: another tab, or a minimized window. */
+  away(): void
   /** Only what missed the UI. The position is in CSS pixels. */
   pointer(kind: 'down' | 'move' | 'up', id: number, x: number, y: number, button: number): void
   resized(): void
@@ -60,6 +64,8 @@ export interface Host {
   sync(root: UINode): void
   requestFrame(): void
   close(): void
+  /** Tell the browser about a mistake in the game, as if nobody had caught it. */
+  report?(error: unknown): void
   /** Ends the program, where a game can do that. */
   quit?(): void
 }

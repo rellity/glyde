@@ -13,6 +13,10 @@ type Phase = 'night' | 'dawn' | 'over' | 'won'
 export class Watch extends Lighthouse {
   /** What was reached so far. It is saved at dawn. */
   state: Run = run.peek() ?? newRun()
+  actions = {
+    left: ['KeyA', 'ArrowLeft', 'StickLeft', 'PadLeft'], right: ['KeyD', 'ArrowRight', 'StickRight', 'PadRight'],
+    fire: ['Space', 'PadA'], pause: ['Escape', 'KeyP', 'PadStart'],
+  }
   phase = signal<Phase>('night')
   flames = signal(this.state.flames)
   score = signal(this.state.score)
@@ -124,7 +128,7 @@ export class Watch extends Lighthouse {
   }
 
   step(dt: number) {
-    const keys = this.input.axis('KeyA', 'KeyD') || this.input.axis('ArrowLeft', 'ArrowRight')
+    const keys = this.input.axis('left', 'right')
     if (keys) this.aim = this.angle + keys * this.lamp.turn * dt * 1.01
     super.step(dt)
   }
@@ -133,12 +137,13 @@ export class Watch extends Lighthouse {
   pointerMove(p: Pointer) { this.turn(p) }
 
   keyDown(code: string) {
-    if (code === 'Space') this.fire()
-    if (code === 'Escape' || code === 'KeyP') {
+    if (this.input.is(code, 'fire')) this.fire()
+    if (this.input.is(code, 'pause')) {
       if (this.paused.peek() && this.page.peek() !== 'main') this.page.value = 'main'
       else this.pause(!this.paused.peek())
     }
   }
+  away() { if (!this.paused.peek()) this.pause(true) }
   pause(on: boolean) {
     if (on && this.phase.peek() !== 'night') return
     this.page.value = 'main'

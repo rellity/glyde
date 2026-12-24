@@ -41,6 +41,12 @@
         "naga-wasm": "31.1.0",
       },
     },
+    "platformer": {
+      "name": "platformer",
+      "dependencies": {
+        "glyde": "workspace:*",
+      },
+    },
     "site": {
       "name": "site",
       "dependencies": {
@@ -116,6 +122,8 @@
     "lastlight": ["lastlight@workspace:lastlight"],
 
     "naga-wasm": ["naga-wasm@31.1.0", "", {}, "sha512-Qc3SvXZ34oRVZpLtt9U9D+IQlOPptLR/cI071DPzbL41PgEzKkj7NYZpq9mw7ZE3e05FHOWWRlbZgKIv31ngLQ=="],
+
+    "platformer": ["platformer@workspace:platformer"],
 
     "playwright-core": ["playwright-core@1.66.1", "", { "bin": { "playwright-core": "cli.js" } }, "sha512-lP5efAl+gYWinAxY57w9Nmrx84KG5xTxwNkMp+wygEFVXHLLjSIoVqRqW0DgJlLcTdr4qOKjyiyMb3tLHxJBAg=="],
 

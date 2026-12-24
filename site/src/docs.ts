@@ -55,7 +55,12 @@ export class Docs extends Scene {
   }
 
   // Everything about the world is the demo's business.
-  override tick() { this.demo.peek()?.tick(); this.steps++; this.input.endStep() }
+  override tick() {
+    const demo = this.demo.peek()
+    if (demo) demo.tick()
+    else this.input.endStep(1 / this.stepRate)
+    this.steps++
+  }
   override get animated() { return !this.paused.peek() }
   override paint(...args: Parameters<Scene['paint']>) {
     // Put the middle of the demo's world in the middle of the hole.

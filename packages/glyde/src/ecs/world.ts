@@ -1,6 +1,10 @@
 // Entities are rows and component fields are columns. Systems see them as
 // typed arrays through cursors. The Entity class is a handle to one row.
 
+import type { Quads } from '../gpu/quads'
+import type { Bounds } from '../physics'
+import { platform } from '../platform'
+
 type Column<T> = [T] extends [number] ? Float64Array : [T] extends [boolean] ? Uint8Array : T[]
 export type Store<T> = { readonly [K in keyof T]: Column<T[K]> }
 
@@ -15,6 +19,13 @@ export class Component<T extends object> {
   constructor(readonly defaults: T) {}
   /** This component with some values changed, to spawn or add. */
   with(values: Partial<T>): Part { return { type: this, values } }
+}
+
+/** Lists and plain objects in the defaults are copied for each entity, or all of them would share one. */
+function fresh(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(fresh)
+  if (typeof value !== 'object' || value === null || Object.getPrototypeOf(value) !== Object.prototype) return value
+  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, fresh(v)]))
 }
 
 type AnyComponent = Component<any>
@@ -42,7 +53,7 @@ class Table {
     const defaults = this.type.defaults
     for (const name in this.columns) {
       const v = values?.[name]
-      this.columns[name][index] = v === undefined ? defaults[name] : v
+      this.columns[name][index] = v === undefined ? fresh(defaults[name]) : v
     }
   }
 }
@@ -77,6 +88,8 @@ export class Query {
 export class Entity {
   constructor(readonly world: World, readonly index: number, private generation: number) {}
   get alive(): boolean { return this.world.isAlive(this.index, this.generation) }
+  /** Is it the same one? Not `===`: an entity can have several of these objects. */
+  is(other: Entity | null | undefined): boolean { return other?.world === this.world && other.index === this.index && other.generation === this.generation }
   has(type: AnyComponent): boolean { return this.alive && this.world.has(this.index, type) }
   /** Live view of a component: assignments write straight to the world. */
   get<T extends object>(type: Component<T>): T {
@@ -118,6 +131,7 @@ const NONE: readonly number[] = []
 export interface WorldOptions {
   /** Most entities that can exist at once. Memory for used components is reserved up front. */
   capacity?: number
+  /** Where `random()` starts. Without one, each run of the game is different, and each run of a test the same. */
   seed?: number
 }
 
@@ -140,11 +154,13 @@ export class World {
   private ids = new Map<AnyComponent, number>()
   private busy = 0
   private deferred: (() => void)[] = []
-  private seed: number
+  /** Give it to another world to get the same random numbers. */
+  readonly seed: number
+  private chance: number
 
   constructor(options: WorldOptions = {}) {
     this.capacity = options.capacity ?? 65_536
-    this.seed = options.seed ?? 1
+    this.seed = this.chance = options.seed ?? (platform(true) ? Math.floor(Math.random() * 2 ** 31) : 1)
     this.live = new Uint8Array(this.capacity)
     this.generations = new Uint32Array(this.capacity)
     this.parents = new Int32Array(this.capacity).fill(-1)
@@ -254,9 +270,9 @@ export class World {
     }
   }
 
-  /** From 0 to 1. Seeded, so a simulation can be replayed. */
+  /** From 0 to 1. The same `seed` gives the same numbers, so a simulation can be replayed. */
   random(): number {
-    let t = (this.seed = (this.seed + 0x6d2b79f5) | 0)
+    let t = (this.chance = (this.chance + 0x6d2b79f5) | 0)
     t = Math.imul(t ^ (t >>> 15), t | 1)
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296
@@ -278,7 +294,12 @@ export class World {
 }
 
 /** Something that advances a world by one step. */
-export interface Runner { run(world: World, dt: number): void }
+export interface Runner {
+  run(world: World, dt: number): void
+  /** It can also draw, between entities with a lower and a higher `z`. `ago` is the time from this picture to the last step. */
+  draw?(quads: Quads, view: Bounds, ago: number): void
+  z?: number
+}
 
 /** The step a system is in, and the entity it is looking at. */
 export class Step {

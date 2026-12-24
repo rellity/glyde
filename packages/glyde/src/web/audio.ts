@@ -11,7 +11,13 @@ export class BrowserSound implements SoundOut {
   private buffers = new WeakMap<Sound, AudioBuffer>()
   constructor() { this.main.connect(this.context.destination) }
 
-  unlock(): void { if (this.context.state === 'suspended') void this.context.resume() }
+  private played = false
+  unlock(): void { this.played = true; if (this.context.state === 'suspended') void this.context.resume() }
+  /** Nobody is looking: stand still, and go on from there later. */
+  setAway(away: boolean): void {
+    if (away) void this.context.suspend()
+    else if (this.played) void this.context.resume()
+  }
   setVolume(volume: number): void { this.main.gain.setTargetAtTime(volume, this.context.currentTime, 0.01) }
 
   play(sound: Sound, o: Required<PlayOptions>): Voice {

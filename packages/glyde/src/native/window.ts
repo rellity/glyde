@@ -7,7 +7,7 @@ const user = library('user32.dll', {
   ShowWindow: [[P, i32], i32], DestroyWindow: [[P], i32], PeekMessageW: [[P, P, u32, u32, u32], i32], TranslateMessage: [[P], i32], DispatchMessageW: [[P], i64],
   GetClientRect: [[P, P], i32], GetWindowRect: [[P, P], i32], SetWindowPos: [[P, P, i32, i32, i32, i32, u32], i32], IsIconic: [[P], i32],
   GetSystemMetrics: [[i32], i32], LoadCursorW: [[P, P], P], SetCursor: [[P], P], SetCapture: [[P], P], ReleaseCapture: [[], i32],
-  ScreenToClient: [[P, P], i32], GetKeyState: [[i32], i32], SetTimer: [[P, u64, u32, P], u64], KillTimer: [[P, u64], i32],
+  ScreenToClient: [[P, P], i32], GetKeyState: [[i32], i32], GetForegroundWindow: [[], P], SetTimer: [[P, u64, u32, P], u64], KillTimer: [[P, u64], i32],
   SetWindowLongPtrW: [[P, i32, i64], i64], TrackMouseEvent: [[P], i32],
 })
 const kernel = library('kernel32.dll', { GetModuleHandleW: [[P], P] })
@@ -87,6 +87,7 @@ export class NativeWindow {
 
   get dpr(): number { return user.GetDpiForWindow(this.handle) / 96 }
   get minimized(): boolean { return user.IsIconic(this.handle) !== 0 }
+  get focused(): boolean { return user.GetForegroundWindow() === this.handle }
   /** Inside, in device pixels. */
   get size(): [width: number, height: number] {
     const r = new Int32Array(4)

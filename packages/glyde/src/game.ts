@@ -1,10 +1,12 @@
 import { color } from './core/color'
 import { effect, flush, pollLive, scope } from './core/signal'
+import { DebugView } from './debug'
 import { Quads } from './gpu/quads'
 import { Shader } from './gpu/shader'
-import { Input } from './input'
+import { actionsOf, Input } from './input'
 import { platform, type Host } from './platform'
 import type { Scene } from './scene'
+import { Crash } from './crash'
 import { Audio } from './sound/sound'
 import { layout } from './ui/layout'
 import { animating, Box, type UINode } from './ui/node'
@@ -62,6 +64,9 @@ export class Game {
   frames = 0
   private world = new Quads()
   private ui = new Quads()
+  private notes = new Quads()
+  /** Collision outlines and frame times. F2 shows and hides them while you develop. */
+  debug: DebugView | null = null
   private root: UINode = new Box(null, null)
   private disposeUI = () => {}
   private layoutDirty = true
@@ -78,17 +83,27 @@ export class Game {
     this.host = platform().host(window, {
       frame: (now) => {
         this.requested = false
-        if (!this.stopped) this.frame(now)
+        if (this.stopped) return
+        try { this.frame(now) } catch (error) { this.crash(error) }
       },
       key: (code, down) => {
         // Holding a key down repeats it.
         const fresh = down && !this.input.down(code)
         if (down) this.input.press(code)
         else this.input.release(code)
+        if (fresh && code === 'F2' && process.env.NODE_ENV === 'development') this.debug = this.debug ? null : new DebugView()
         if (fresh) this.scene.keyDown(code)
         this.wake()
       },
       blur: () => this.input.clear(),
+      pad: (code, value) => {
+        const fresh = value >= 0.5 && !this.input.down(code)
+        if (value > 0) this.input.press(code, value)
+        else this.input.release(code)
+        if (fresh) this.scene.keyDown(code)
+        this.wake()
+      },
+      away: () => { this.scene?.away(); this.wake() },
       pointer: (kind, id, screenX, screenY, button) => {
         const { scene } = this
         const p = { id, ...scene.camera.toWorld(screenX, screenY), screenX, screenY, button }
@@ -107,6 +122,12 @@ export class Game {
   async start(): Promise<this> {
     await this.host.open(this.window.title)
     this.renderer.onRestore = () => { this.layoutDirty = this.paintDirty = true; this.wake() }
+    await this.begin()
+    this.host.listen()
+    return this
+  }
+
+  private async begin(): Promise<void> {
     const shown = new Promise<void>((resolve) => { this.onScene = resolve })
     const main = (async () => {
       await this.window.main(this)
@@ -115,10 +136,8 @@ export class Game {
     })()
     // `main` may go on for longer, for example to show one scene after another.
     await Promise.race([shown, main])
-    this.host.listen()
     // Without this, a mistake in the rest of it would go unnoticed.
     void main.then(() => {})
-    return this
   }
   private onScene = () => {}
   private going: Promise<void> | null = null
@@ -135,12 +154,22 @@ export class Game {
       if (turn !== this.turn) return
     }
     if (this.stopped) return
+    const first = !this.scene
+    try { this.show(scene) } catch (error) {
+      // The first one tells `launch`. After that there is something on screen that can say it.
+      if (first) throw error
+      this.crash(error)
+    }
+  }
+
+  private show(scene: Scene): void {
     this.leave()
     this.scene = scene
     scene.game = this
     scene.input = this.input
     scene.audio = this.audio
     this.input.clear()
+    this.input.actions = actionsOf(scene.actions)
     this.resize()
     this.behind = 0
     this.last = 0
@@ -159,6 +188,18 @@ export class Game {
     this.layoutDirty = this.paintDirty = true
     this.wake()
     this.onScene()
+  }
+
+  /** A mistake in a step or while drawing. The world may be half changed, so the scene cannot go on. */
+  private crash(error: unknown): void {
+    if (this.host.report) this.host.report(error)
+    else console.error(error)
+    // Not even that screen works. Better to stand still than to try for ever.
+    if (this.scene instanceof Crash) return
+    try { this.leave() } catch (e) { console.error(e) }
+    this.scene = undefined as never
+    animating.clear()
+    this.show(new Crash(error, () => { void this.begin().catch((e) => this.crash(e)) }, process.env.NODE_ENV === 'development'))
   }
 
   stop(): void {
@@ -199,15 +240,23 @@ export class Game {
     this.last = now
 
     const step = 1 / scene.stepRate
+    const drawing = performance.now()
+    let stepping = 0
     if (scene.animated) {
       this.behind += dt * scene.speed
+      const before = performance.now()
       let n = 0
       while (this.behind >= step && this.scene === scene && !scene.paused.peek()) {
         scene.tick()
         this.behind -= step
         if (++n >= MAX_STEPS) { this.behind %= step; break }
       }
-      if (this.scene === scene) scene.frame(dt)
+      stepping = performance.now() - before
+      if (this.scene === scene) {
+        const blend = this.behind / step
+        scene.frame(dt)
+        scene.camera.update(dt, (entity) => scene.placeOf(entity, blend))
+      }
     }
     // A step may have switched scenes.
     if (this.scene !== scene) return this.wake()
@@ -234,11 +283,24 @@ export class Game {
       this.world.clear()
       scene.paint(this.world, blend, renderer.atlas, dpr)
     }
+    const { debug } = this
+    if (debug) debug.world(this.world, scene, blend)
     const { camera } = scene
     const zoom = camera.zoom * dpr
-    const view = { scale: zoom, x: pixelWidth / 2 - camera.x * zoom, y: pixelHeight / 2 - camera.y * zoom }
-    renderer.draw([{ quads: this.world, view }, { quads: this.ui, view: { scale: 1, x: 0, y: 0 } }], color(scene.background), (now - this.started) / 1000, scene.filter)
+    const view = { scale: zoom, x: pixelWidth / 2 - camera.viewX * zoom, y: pixelHeight / 2 - camera.viewY * zoom }
+    const flat = { scale: 1, x: 0, y: 0 }
+    const lists = [{ quads: this.world, view }, { quads: this.ui, view: flat }]
+    if (debug) {
+      this.notes.clear()
+      debug.text(this.notes, scene, renderer.atlas, dpr)
+      lists.push({ quads: this.notes, view: { ...flat, scale: dpr } })
+    }
+    renderer.draw(lists, color(scene.background), (now - this.started) / 1000, scene.filter)
     this.frames++
+    debug?.note(dt * 1000, {
+      step: stepping, draw: performance.now() - drawing - stepping,
+      quads: this.world.count + this.ui.count, calls: this.world.batches.length + this.ui.batches.length,
+    })
     if (scene.animated || animating.size || this.usesShader || scene.filter) this.wake()
     else this.last = 0
   }

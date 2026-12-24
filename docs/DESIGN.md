@@ -46,6 +46,26 @@ Every component reserves its columns for the whole `capacity` (65,536 by default
 Fixed steps, 120 per second by default, and drawing blends the last two. At most 12 steps per frame: a slow device runs
 in slow motion instead of falling behind. Nothing is drawn while nothing changes.
 
+## Collisions
+Boxes do not turn. That keeps the solver small and suits crates, platforms and tiles. Turning needs contact points, and
+stacks of turning boxes need much more care to rest.
+
+- The grid fits the usual body. Bodies more than four times as large are compared with all others, so that one huge one
+  does not put thousands of small ones into the same cell (3,000 bodies and a huge one: 211 ms per step before, 3 ms now).
+- A body that moves further than its own half size in a substep looks along its way and stops at the first thing.
+- The edge between two tiles is not an edge, or things would stumble while they slide over flat ground.
+- `touch` and `part` are called after the solver, so that they can change the world freely.
+- A character is not a body that is pushed. `Mover` moves one axis after the other and stops at what it meets, so it
+  goes exactly as fast as the game says.
+
+## Particles
+Not entities: nobody asks for one of them, and leaving that out makes them cheap. They are not part of what repeats
+with a seed.
+
+## Mistakes
+An error in a step can leave the world half changed. Going on with the next step would hide that, or throw 120 times a
+second, so the scene ends and `Crash` takes its place.
+
 ## Drawing
 One instanced quad with a distance function draws every shape, border, shadow and word. Custom shaders split the batch.
 A lost GPU is started again and everything is uploaded from the scene.
@@ -77,10 +97,10 @@ Scrolling moves the DOM before the canvas is redrawn. Only highlights and input 
 frame. The first version avoided this by moving the canvas with the page, which cannot work with a world behind the UI.
 
 ## Not here yet
-- Gamepads
 - Native: screen readers (UI Automation), selecting text, clipboard, IME windows, color emoji, other systems than Windows
 - Packing many images into one texture
-- Physics shapes other than circles, joints and friction
+- Bodies that turn, slopes and joints
+- Tiles that are turned or animated, and tilesets in files of their own
 - Clipping to rounded corners, animated layout, sliders and other widgets
 - Keeping state on hot reload: an edit reloads the page
 - A fallback without WebGPU: a message is shown

@@ -5,9 +5,10 @@ A 2D game engine for the web (WebGPU) and Windows (Direct3D 11). Read `README.md
 - `packages/glyde/src`: the engine. `web/` and `native/` are the two platforms behind `platform.ts`; `tool/` is the `glyde` command, with the shader compiler.
   `demo`: sandbox and reader. `battle`: turn-based battle; its art is drawn by `battle/tools/art.mjs`, its sounds by `sounds.ts`.
   `lastlight`: a small game with menus. Its menu and its game are scenes of the same class. After changing its numbers, look at what `tests/lastlight.test.ts` prints.
+  `platformer`: Ember, which uses collisions, actions, tiles, the camera and particles. `platformer/tools/make.mjs` draws its art and writes `src/level.json`, a map for Tiled. `tests/platformer.test.ts` plays each part of the level.
   `site`: the documentation, a glyde game that runs other scenes. `.github/workflows/site.yml` checks everything and deploys it.
 - A new export has to be listed on the reference page in `site/src/pages.ts`. Samples there are type-checked by `tests/site.test.ts`.
-- Checks: `bun test tests`, `bun run typecheck`, `node tests/browser.mjs [dpr ...]`. `node tests/battle.mjs [menu|wide|phone ...]`, `node tests/lastlight.mjs [wide|phone]`, `node tests/web.mjs`, `node tests/shader.mjs`, `node tests/site.mjs [wide|phone]`.
+- Checks: `bun test tests`, `bun run typecheck`, `node tests/browser.mjs [dpr ...]`. `node tests/battle.mjs [menu|wide|phone ...]`, `node tests/lastlight.mjs [wide|phone]`, `node tests/platformer.mjs [wide|phone|crash]`, `node tests/web.mjs`, `node tests/shader.mjs`, `node tests/site.mjs [wide|phone]`.
   DPRs and parts can run in separate processes.
   Look at the screenshots in `tests/out`. Native builds have no automatic check beyond `tests/engine.test.ts`: run the .exe.
 
@@ -17,6 +18,7 @@ A 2D game engine for the web (WebGPU) and Windows (Direct3D 11). Read `README.md
 - Shared code imports nothing from `web/` or `native/`, and those nothing from each other.
 - Many things: ECS. A sequence: a script. One thing with a lifetime: a class. A screen: functions. Write systems for one entity.
 - Mirror text stays within 1px of the drawn text. Never hide it with `opacity: 0`.
+- Code in `physics.ts` runs for thousands of bodies: no new objects in its loops, and look at the time that `tests/world.test.ts` prints.
 - `core`, `ecs`, `physics.ts`, `scene.ts` and `ui/layout.ts` must run without a browser.
 - TypeScript is strict. Comments explain why, not what.
 

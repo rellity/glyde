@@ -406,7 +406,7 @@ export class Arena extends Scene {
     this.speed = this.fast.peek() ? 3 : 1
     this.audio.volume.value = this.sound.peek() ? 1 : 0
     if (this.input.pressed('KeyM')) this.sound.value = !this.sound.peek()
-    if (this.input.pressed('Escape')) this.menu.value?.back?.()
+    if (this.input.pressed('Escape') || this.input.pressed('PadB')) this.menu.value?.back?.()
     const lift = Math.sin(this.steps / this.stepRate * 7) * 2
     this.markers.forEach((m, i) => {
       const f = this.marks[i]

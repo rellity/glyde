@@ -44,6 +44,26 @@ export class Mirror {
     this.focusNext = null
   }
 
+  /** From a gamepad: an arrow or Enter. Returns true if there was something to move or press. */
+  navigate(key: string): boolean {
+    const at = document.activeElement
+    const inside = at instanceof HTMLElement && at !== this.root && this.root.contains(at)
+    if (key === 'Enter') {
+      if (!inside || (at.localName !== 'button' && at.localName !== 'a')) return false
+      at.click()
+      return true
+    }
+    if (inside) {
+      for (let area: HTMLElement | null = at; area && area !== this.root; area = area.parentElement) if (this.areas.has(area)) return moveFocus(area, key)
+      return at.localName === 'button'
+    }
+    const first = [...this.root.querySelectorAll<HTMLElement>('button:not(:disabled), a')].find((el) => { for (let p = el.parentElement; p; p = p.parentElement) if (this.areas.has(p)) return true; return false })
+    first?.focus()
+    return first !== undefined
+  }
+  /** Where arrow keys move the focus. */
+  private areas = new WeakSet<Element>()
+
   dispose(): void {
     this.root.remove()
     this.sheet.remove()
@@ -94,7 +114,7 @@ export class Mirror {
       el.append(document.createElement('div'))
       el.addEventListener('scroll', () => { n.scrollY = el.scrollTop; this.onScroll() }, { passive: true })
     }
-    if (n instanceof Box && n.hasArrows) el.onkeydown = (e) => arrows(el, e)
+    if (n instanceof Box && n.hasArrows) { this.areas.add(el); el.onkeydown = (e) => { if (moveFocus(el, e.key)) e.preventDefault() } }
     if (n instanceof Button && n.takesFocus) this.focusNext = el
     return el
   }
@@ -187,18 +207,17 @@ export class Mirror {
 }
 
 /** Focus the nearest control in the direction of an arrow key. */
-function arrows(area: HTMLElement, e: KeyboardEvent): void {
+function moveFocus(area: HTMLElement, key: string): boolean {
   const from = document.activeElement
-  if (!from || (from.localName === 'input' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight'))) return
+  if (!from || (from.localName === 'input' && (key === 'ArrowLeft' || key === 'ArrowRight'))) return false
   const middle = (el: Element) => { const b = el.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2] as const }
   const places = [...area.querySelectorAll<HTMLElement>('button:not(:disabled), a, input')].filter((el) => el !== from).map((item) => {
     const [x, y] = middle(item)
     return { item, x, y }
   })
-  const best = nearest(e.key, middle(from), places)
-  if (!best) return
-  e.preventDefault()
-  best.focus()
+  const best = nearest(key, middle(from), places)
+  best?.focus()
+  return best !== null
 }
 
 const written = new WeakMap<HTMLElement, Record<string, string>>()

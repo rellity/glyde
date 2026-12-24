@@ -2,26 +2,32 @@ import type { SceneClass } from 'glyde'
 import { Balls } from './demos/balls'
 import { Boxes } from './demos/boxes'
 import { Buttons } from './demos/buttons'
+import { Climb } from './demos/climb'
 import { Counter } from './demos/counter'
+import { Crates } from './demos/crates'
 import { Fountain } from './demos/fountain'
 import { Hello } from './demos/hello'
 import { Hero } from './demos/hero'
 import { Move } from './demos/move'
 import { Piano } from './demos/piano'
 import { Planets } from './demos/planets'
+import { Sparks } from './demos/sparks'
 import { Story } from './demos/story'
 import { Swarm } from './demos/swarm'
 import { Water } from './demos/water'
 import balls from './demos/balls.ts?source'
 import boxes from './demos/boxes.ts?source'
 import buttons from './demos/buttons.ts?source'
+import climb from './demos/climb.ts?source'
 import counter from './demos/counter.ts?source'
+import crates from './demos/crates.ts?source'
 import fountain from './demos/fountain.ts?source'
 import hello from './demos/hello.ts?source'
 import hero from './demos/hero.ts?source'
 import move from './demos/move.ts?source'
 import piano from './demos/piano.ts?source'
 import planets from './demos/planets.ts?source'
+import sparks from './demos/sparks.ts?source'
 import story from './demos/story.ts?source'
 import swarm from './demos/swarm.ts?source'
 import water from './demos/water.ts?source'
@@ -53,6 +59,7 @@ const entries: Entry[] = [
       { links: [
         ['A turn-based battle', './battle/', 'Sprites, scripts, summons and sound.'],
         ['Last Light', './lastlight/', 'A small game with a main menu, options, a pause menu and saved progress.'],
+        ['Ember', './platformer/', 'A platformer with a level from the Tiled editor, gamepads and buttons to touch.'],
         ['A sandbox', './sandbox/', 'Physics, and a page of text.'],
         ['Source code', 'https://github.com/rellity/glyde', 'On GitHub.'],
       ] },
@@ -65,7 +72,7 @@ const entries: Entry[] = [
         ['Things that happen in order', 'A *script*: a generator that waits with `yield`.'],
       ], plain: true },
       { h: 'What it does not do' },
-      'There is no 3D, no editor, and no support for gamepads yet. Native builds are for Windows only, and have been tested less than the web version. The page about web and native lists the differences.',
+      'There is no 3D, no editor of its own and no 2D lighting. Native builds are for Windows only, and have been tested less than the web version. The page about web and native lists the differences.',
     ],
     demo: Swarm, hint: 'Move the pointer over it.', note: 'Seven hundred entities and one system.', source: [swarm],
   },
@@ -97,20 +104,40 @@ const entries: Entry[] = [
       { code: 'class Menu extends Scene {\n  // Loads the assets of the new scene first, then switches.\n  start() { this.game?.go(Level) }\n}\nclass Level extends Scene {}' },
       'To keep something from one scene for the next, or for the next visit, use `saved`. It gives a signal, and stores what you put in it.',
       { code: "const best = saved('my-game/best', 0)\n\nclass Over extends Scene {\n  score = 120\n  enter() { best.value = Math.max(best.value, this.score) }\n}" },
-      { h: 'Keys and pointers' },
-      { list: [
-        ["input.down('KeyW')", 'Is the key held? Keys are named by their place, so `KeyW` is the same key on every keyboard.'],
-        ["input.pressed('Space')", 'Did it go down since the last step?'],
-        ["input.axis('ArrowLeft', 'ArrowRight')", 'Minus one, zero or one.'],
-        ['keyDown(code)', 'A method of the scene, called when a key goes down, even while the scene is paused. Good for menus.'],
-        ['pointerDown, pointerMove, pointerUp', 'Mouse, touch and pen, in world coordinates. `p.screenX` and `p.screenY` are on the screen. Presses on the UI do not get here.'],
-      ] },
-      { h: 'Camera' },
-      'The point 0, 0 is in the middle of the screen, and y points down. Move it with `camera.x`, `camera.y` and `camera.zoom`. `camera.fit(400, 300)` zooms so that at least that much can be seen.',
+      { h: 'Pointers' },
+      '`pointerDown`, `pointerMove` and `pointerUp` are for mouse, touch and pen, in world coordinates. `p.screenX` and `p.screenY` are on the screen. Presses on the UI do not get here. The page about keys and gamepads has the rest.',
+      { h: 'When nobody looks' },
+      'In another tab, or with the window minimized, the game stands still and is silent. `away()` is called first, and is a good place to pause.',
+      { h: 'Mistakes' },
+      'If your code throws an error in a step or while drawing, the scene ends and a screen says what happened, with a button to start again. While you develop it also shows where. F2 then shows what collides, and how long each frame takes.',
       { h: 'Testing without a screen' },
       { code: "class Level extends Scene {\n  enter() { this.world.spawn(Transform) }\n}\n\nconst level = new Level()\nsimulate(level, 5)   // five seconds, as fast as possible\nif (level.world.count !== 1) throw new Error('Empty')" },
     ],
     demo: Move, hint: 'Click somewhere, or use the arrow keys.', note: 'The target ring and the player are both entities. `step` decides where to go.', source: [move],
+  },
+  {
+    id: 'input', group: 'World', title: 'Keys and gamepads',
+    lead: 'Give names to what the player can do, and ask for those. Keyboard, gamepad and touch then work the same way.',
+    body: [
+      { code: "class Level extends Scene {\n  actions = {\n    left: ['ArrowLeft', 'KeyA', 'StickLeft'],\n    right: ['ArrowRight', 'KeyD', 'StickRight'],\n    jump: ['Space', 'PadA'],\n  }\n  step() {\n    const speed = this.input.axis('left', 'right') * 120\n    if (this.input.pressed('jump')) console.log('Up!', speed)\n  }\n}" },
+      { list: [
+        ["input.down('jump')", 'Is it held?'],
+        ["input.pressed('jump')", 'Did it go down since the last step? `pressed(\'jump\', 0.1)` also counts a press up to 0.1 seconds ago.'],
+        ["input.axis('left', 'right')", 'From -1 to 1. A stick can be in between.'],
+        ["input.value('gas')", 'From 0 to 1, for a trigger.'],
+        ['keyDown(code)', "A method of the scene, called when a key or button goes down, also while the scene is paused. `input.is(code, 'pause')` tells if it belongs to an action."],
+      ] },
+      { h: 'Names of keys' },
+      'Keys are named by their place, so `KeyW` is the same key on every keyboard. Those of a gamepad are `PadA`, `PadB`, `PadX`, `PadY`, `PadL1`, `PadR1`, `PadL2`, `PadR2`, `PadUp`, `PadDown`, `PadLeft`, `PadRight`, `PadStart`, `PadSelect`, `PadL3` and `PadR3`. The sticks are `StickLeft`, `StickRight`, `StickUp` and `StickDown`, and `Stick2Left` and so on. You can use all of these without actions too.',
+      'On a gamepad, the stick, the arrows and A also move through menus: any box with `.arrows()`. The game does not see those presses.',
+      { h: 'Letting players choose' },
+      'Actions can be a signal. With `saved`, the choice is still there the next time:',
+      { code: "const keys = saved('my-game/keys', { jump: ['Space', 'PadA'] })\n\nclass Level extends Scene {\n  actions = keys\n  keyDown(code: string) {\n    // For example while a menu asks for a new key.\n    keys.value = { ...keys.value, jump: [code] }\n  }\n}" },
+      { h: 'Buttons on the screen' },
+      'A button with `.held()` tells when a finger goes down on it and when it lets go. Pass that on, and it counts like a key:',
+      { code: "const Jump = (scene: Scene) =>\n  button({ width: 64, height: 64 }, () => {}, 'Jump').held((on) => {\n    if (on) scene.input.press('jump')\n    else scene.input.release('jump')\n  })" },
+    ],
+    demo: Move, hint: 'Use the arrow keys, W A S D or a gamepad.', note: 'The same demo as for scenes. Here, look at `actions`.', source: [move],
   },
   {
     id: 'entities', group: 'World', title: 'Entities and systems',
@@ -129,7 +156,7 @@ const entries: Entry[] = [
       ] },
       '`z` orders all of them together. A higher `z` is drawn later.',
       { h: 'When a system is not enough' },
-      'Anything with `run(world, dt)` can be a system. `world.query()` lists the rows that have some components, and `world.store()` gives the arrays behind a component, which is faster for very large numbers. `world.random()` starts from a seed, so that a simulation can be repeated.',
+      'Anything with `run(world, dt)` can be a system. `world.query()` lists the rows that have some components, and `world.store()` gives the arrays behind a component, which is faster for very large numbers. `world.random()` is different in each run of the game. Give the world a seed, with `new World({ seed: 7 })`, and it repeats exactly. In tests it always does.',
       { code: 'class Count implements Runner {\n  run(world: World) {\n    // With the first, and without the second.\n    const { entities, count } = world.query([Transform], [Body])\n    const { x } = world.store(Transform)\n    for (let i = 0; i < count; i++) x[entities[i]] += 1\n  }\n}' },
     ],
     demo: Fountain, hint: 'About seven hundred drops at a time.', note: 'Every step makes three drops, and each destroys itself when its time is up.', source: [fountain],
@@ -139,7 +166,7 @@ const entries: Entry[] = [
     lead: 'A child counts its position from its parent. It moves, turns, grows and disappears with it.',
     body: [
       { code: "const tank = world.spawn(Transform, rect(60, 40, '#fff'))\nconst turret = tank.spawn(\n  Transform.with({ y: -10 }),\n  rect(50, 8, '#ffd60a', { z: 1 }),\n)\n\nturret.get(Transform).rotation = 0.5   // turns on the tank\nworldPlace(turret)                     // where it really is\nturret.attachTo(null)                  // or to another entity\ntank.children\ntank.destroy()                         // and all of its children" },
-      'Only place, rotation and scale are passed on. Colors and `z` are not, and a `Label` ignores the size and angle of its parent. `Body` is for entities without a parent.',
+      'Only place, rotation and scale are passed on. Colors and `z` are not, and a `Label` ignores the size and angle of its parent. `Body` and `Tiles` are for entities without a parent.',
       { h: 'Things that cover the screen' },
       '`scene.overlay` is an entity that stays in the middle of the screen wherever the camera goes. Curtains, flashes and cut-ins belong there.',
       { code: "function* blink(scene: Scene): Script {\n  const white = rect(4000, 4000, '#ffffff', { z: 999 })\n  const flash = scene.overlay.spawn(Transform, white)\n  yield* tween(flash.get(Shape), { fill: '#ffffff00' }, 0.3)\n  flash.destroy()\n}" },
@@ -185,18 +212,76 @@ const entries: Entry[] = [
   },
   {
     id: 'physics', group: 'World', title: 'Physics',
-    lead: 'Circles that fall, bounce and pile up.',
+    lead: 'Circles and boxes that fall, bounce, slide and pile up.',
     body: [
-      { code: "class Pit extends Scene {\n  systems = [new Physics({\n    gravity: { x: 0, y: 900 },\n    bounds: () => this.camera.bounds,   // walls\n    substeps: 4,                        // more: stiffer piles\n  })]\n  enter() {\n    const body = Body.with({ radius: 20, bounce: 0.6 })\n    this.world.spawn(Transform, body, circle(20, '#fff'))\n  }\n}" },
+      { code: "class Pit extends Scene {\n  systems = [new Physics({\n    gravity: { x: 0, y: 900 },\n    bounds: () => this.camera.bounds,   // walls\n    substeps: 4,                        // more: stiffer piles\n  })]\n  enter() {\n    const ball = Body.with({ radius: 20, bounce: 0.6 })\n    const crate = Body.with({ width: 40, height: 40, friction: 0.5 })\n    this.world.spawn(Transform, ball, circle(20, '#fff'))\n    this.world.spawn(Transform.with({ x: 60 }), crate, rect(40, 40, '#fff'))\n  }\n}" },
       { list: [
-        ['radius', 'Of the circle. It is not taken from the shape.'],
-        ['mass', 'Zero never moves. Use it for the ground.'],
-        ['bounce', 'From 0 to 1.'],
+        ['radius', 'Of a circle. It is not taken from the shape you see.'],
+        ['width, height', 'Of a box, if both are given. Boxes always stay upright.'],
+        ['mass', 'Zero is never pushed. Use it for the ground.'],
+        ['bounce, friction', 'From 0 to 1. Without friction things slide for ever.'],
         ['vx, vy', 'Velocity, in units per second.'],
+        ['gravity', 'How much of it applies. `gravity: 0` floats.'],
+        ['oneWay', 'Can be stood on, and passed from below.'],
       ] },
-      'There are no boxes, joints or friction yet.',
+      'Even very fast bodies do not pass through thin ones. There are no joints, and boxes do not turn.',
     ],
     demo: Balls, hint: 'Click to drop more.', note: 'The two large circles have no mass, so they stay.', source: [balls],
+  },
+  {
+    id: 'collisions', group: 'World', title: 'What touches what',
+    lead: 'Collect a coin, get hurt, open a door: say which components should meet, and what happens then.',
+    body: [
+      { code: "const Hero = new Component({ life: 3 })\nconst Coin = new Component({ worth: 1 })\n\nconst physics = new Physics()\n  .touch(Hero, Coin, (hero, coin) => coin.destroy())\n  .part(Hero, Coin, (hero, coin) => console.log('Gone'))\n\nclass Level extends Scene {\n  systems = [physics]\n  enter() {\n    // A sensor notices, and lets everything pass.\n    const area = Body.with({ radius: 8, mass: 0, sensor: true })\n    this.world.spawn(Transform, area, circle(8, '#ffd60a'), Coin)\n  }\n}" },
+      '`touch` runs once when they start to touch, and `part` once when they no longer do. The third argument says from which side: `normal.y` is -1 if the first is on top of the second. Both run after the physics, so you can destroy and spawn as you like.',
+      'To compare two entities, write `a.is(b)`.',
+      { h: 'Layers' },
+      'Some things should not meet at all. Each body is on a `layer`, and `hits` says which layers it meets. Two bodies meet if both agree.',
+      { code: "const { hero, enemy, ground } = layers('hero', 'enemy', 'ground')\n\n// Enemies walk through each other, but not through the rest.\nconst body = Body.with({ radius: 8, layer: enemy, hits: ALL & ~enemy })\nworld.spawn(Transform, body)\nworld.spawn(Transform, Body.with({ layer: hero, hits: enemy | ground }))" },
+    ],
+    demo: Crates, hint: 'Click to drop something.', note: 'The plate at the bottom is a sensor, and glows while something is on it.', source: [crates],
+  },
+  {
+    id: 'tiles', group: 'World', title: 'Tiles and characters',
+    lead: 'Build a level from tiles, and let someone run and jump through it.',
+    body: [
+      { code: "import tilesPng from './tiles.png'\n\nconst size = { frameWidth: 16, frameHeight: 16 }\nconst sheet = new Sheet(tilesPng, size)\nconst map = TileMap.fromText([\n  '..........',\n  '.@...==...',\n  '##########',\n], {\n  '#': { tile: 0, kind: 'solid' },\n  '=': { tile: 1, kind: 'one-way' },\n}, { tileWidth: 16, sheet })\n\nmap.find('@')              // where the hero starts\nmap.set(3, 1, 0)           // change a tile while the game runs\nworld.spawn(Transform, Tiles.with({ map }))" },
+      'Only the tiles on screen are drawn, so a level can be large. `Physics` lets bodies collide with them.',
+      { h: 'From the Tiled editor' },
+      'Tiled is a free editor for such maps. Save the map as JSON, with the tileset embedded:',
+      { code: "import file from './level.tmj'\nimport tilesPng from './tiles.png'\n\nconst size = { frameWidth: 16, frameHeight: 16 }\nconst sheet = new Sheet(tilesPng, size)\nconst level = tiled(file, sheet)\n\nclass Level extends Scene {\n  assets = [sheet]\n  enter() {\n    const { ground } = level.layers      // by their names in Tiled\n    this.world.spawn(Transform, Tiles.with({ map: ground }))\n    for (const { type, x, y } of level.objects) {\n      if (type === 'coin') this.world.spawn(Transform.with({ x, y }))\n    }\n    this.camera.limits = ground.bounds\n  }\n}" },
+      'Tiles collide if they have the property `solid` or `oneWay` in Tiled, or if their whole layer has it. If something in a map cannot be used, the error says what to change.',
+      { h: 'Someone who runs and jumps' },
+      'Characters in games do not behave like crates. A `Mover` goes exactly as fast as you say, stops at walls, slides along them, and rides on what moves:',
+      { code: "class Level extends Scene {\n  actions = { left: ['KeyA'], right: ['KeyD'], jump: ['Space'] }\n  hero = this.world.spawn(\n    Transform,\n    Body.with({ width: 12, height: 18, mass: 0 }),\n  )\n  mover = new Mover(this.hero)\n\n  step(dt: number) {\n    const { input, mover } = this\n    mover.vx = input.axis('left', 'right') * 120\n    mover.vy += 900 * dt\n    if (input.pressed('jump', 0.1) && mover.air < 0.1) mover.vy = -320\n    mover.move(dt)\n  }\n}" },
+      { list: [
+        ['floor, ceiling, wall', 'What it ran into. `wall` is -1 for left and 1 for right.'],
+        ['air', 'Seconds since it stood on something. With `air < 0.1`, a jump just after running off an edge still counts.'],
+        ['ground', 'The entity it stands on.'],
+        ['drop', 'While true, it falls through one-way ground.'],
+      ] },
+    ],
+    demo: Climb, hint: 'Arrow keys and Space, a gamepad, or hold a finger where you want to go.', note: 'The level is the text at the top.', source: [climb],
+  },
+  {
+    id: 'camera', group: 'World', title: 'Camera and particles',
+    lead: 'Follow the player, shake when it hurts, and throw sparks.',
+    body: [
+      'The point 0, 0 is in the middle of the screen, and y points down. Move the camera with `camera.x`, `camera.y` and `camera.zoom`. `camera.fit(400, 300)` zooms so that at least that much can be seen.',
+      { code: "class Level extends Scene {\n  hero = this.world.spawn(Transform)\n  enter() {\n    this.camera.follow(this.hero, { smooth: 0.1, ahead: 0.3 })\n    const size = { right: 2400, bottom: 600 }\n    this.camera.limits = { left: 0, top: 0, ...size }\n  }\n  hurt() { this.camera.shake(6, 0.3) }\n}" },
+      { list: [
+        ['smooth', 'Seconds until half of the way is done.'],
+        ['ahead', 'Look this many seconds ahead, where the target is going.'],
+        ['restX, restY', 'How far the target can go before the camera moves.'],
+        ['camera.limits', 'The camera never shows what is outside. A level smaller than the screen goes in the middle.'],
+      ] },
+      'Some people feel sick when the picture shakes. Let them turn it off.',
+      { h: 'Particles' },
+      'Dust, sparks and smoke are only for looks, and there are many of them. `Particles` makes them much cheaper than entities. Put it into `systems`, and it moves and draws them:',
+      { code: "const dust = new Particles({\n  life: [0.2, 0.5],            // anything between the two\n  speed: [20, 80],\n  angle: -Math.PI / 2,         // up\n  spread: 1,\n  size: 6, sizeTo: 0,\n  colors: ['#ffffff', '#ffffff00'],\n})\n\nclass Level extends Scene {\n  systems = [dust]\n  step(dt: number) { dust.stream(0, 0, 30, dt) }   // 30 per second\n  pointerDown(p: Pointer) { dust.burst(p.x, p.y, 20) }\n}" },
+      'Give it a `sheet` and `frames` for pictures instead of dots.',
+    ],
+    demo: Sparks, hint: 'Click for a burst.', note: 'Two kinds of particles follow the ball. A click adds a burst and shakes the camera.', source: [sparks],
   },
   {
     id: 'sound', group: 'World', title: 'Sound',
@@ -314,11 +399,11 @@ const entries: Entry[] = [
       ] },
       'Call functions of your own, also from other files, and use constants from the top of a file:',
       { code: "const TILE = 16\nconst ring = (d: number, r: number) =>\n  smoothstep(0.03, 0, Math.abs(d - r))\n\nconst target = shader(({ x, y, px, py }) => {\n  const d = Math.hypot(x - 0.5, y - 0.5)\n  let light = 0\n  for (let i = 1; i <= 3; i++) light += ring(d, i * 0.15)\n  const speck = hash(px / TILE, py / TILE) * 0.2\n  return mix('#101a6b', '#ffffff', clamp(light + speck))\n})" },
-      { h: 'What it cannot do' },
       { h: 'The whole picture' },
       'The `filter` of a scene is a shader that colors the finished picture again, with the UI. It reads that picture with `screen(x, y)`, from 0 to 1, and `red`, `green` and `blue` take a color apart:',
       { code: "const old = shader(({ x, y, py, screen }) => {\n  const c = screen(x, y)\n  const grey = (red(c) + green(c) + blue(c)) / 3\n  const line = py % 4 < 2 ? 1 : 0.7\n  return rgb(grey * line, grey * line * 0.9, grey * line * 0.7)\n})\n\nclass Level extends Scene {\n  filter = old\n}" },
       'Set it to `null` to take it away. A filter does not move what can be clicked, so bend the picture only a little. Last Light has one that looks like an old television.',
+      { h: 'What it cannot do' },
       'A pixel knows nothing about the others, and nothing about your game except the values above. To change a shader while the game runs, change the `value` or the fill of the shape. There are no lists, objects or text in shaders. If you use something that does not work, the build shows the line and says what to do instead.',
       'A shader is still a function, so you can call `stripes.paint({ … })` in a test.',
     ],
@@ -335,6 +420,7 @@ const entries: Entry[] = [
         ['Graphics', 'WebGPU on the web. Direct3D 11 on Windows, called directly.'],
         ['Images and sounds', 'Browsers read what they know. Native games read PNG and WAV, and play `synth`.'],
         ['Text', 'Emoji have one color in native games.'],
+        ['Gamepads', 'Up to four in native games, all that Xbox controllers and their like can do. Browsers know more kinds, and show a gamepad only after one of its buttons was pressed.'],
         ['Accessibility', 'Screen readers, search and selecting text work on the web, but not yet in native games.'],
       ], plain: true },
       { h: 'The Windows program' },
@@ -353,9 +439,9 @@ const entries: Entry[] = [
       { h: 'Game' },
       { list: [
         ['Window', 'What your entry class implements: `main(game)`, `title`, `description`, `width`, `height`, `parent`, `failed()`.'],
-        ['Game', 'The running game: `scene`, `go()`, `stop()`, `quit()` and `canQuit` for native games, `wake()`, `audio`, `input`.'],
-        ['Scene, SceneClass, Camera', 'One screen, its type, and what it looks at.'],
-        ['Input, Pointer', 'Keys, and what pointer events carry.'],
+        ['Game', 'The running game: `scene`, `go()`, `stop()`, `quit()` and `canQuit` for native games, `wake()`, `audio`, `input`, `debug`.'],
+        ['Scene, SceneClass, Camera, FollowOptions', 'One screen, its type, and what it looks at.'],
+        ['Input, Actions, Pointer', 'Keys and gamepads, names for them, and what pointer events carry.'],
         ['saved', 'A signal that is still there the next time the game starts.'],
         ['simulate', 'Runs a scene without a screen.'],
       ] },
@@ -367,7 +453,11 @@ const entries: Entry[] = [
         ['Shape, rect, circle', 'Rounded rectangles.'],
         ['Sprite, Animated, animate, Sheet, SheetOptions, clip, Clip', 'Images and clips.'],
         ['Label', 'Words in the world.'],
-        ['Physics, PhysicsOptions, Body, Bounds', 'Circles that collide.'],
+        ['Physics, PhysicsOptions, Body, Bounds, Normal, layers, ALL', 'Circles and boxes that collide, and who meets whom.'],
+        ['Mover, MoverOptions', 'A character that runs and jumps.'],
+        ['TileMap, TileMapOptions, TileSign, TileKind, Tiles', 'Levels made of tiles.'],
+        ['tiled, TiledMap, TiledObject', 'Reads maps of the Tiled editor.'],
+        ['Particles, ParticleOptions, Range', 'Dust, sparks and smoke.'],
         ['Script, Wait, Task, tween, ease, Ease', 'Things that happen in order.'],
         ['Audio, Sound, synth, PlayOptions, Voice', 'Sound.'],
       ] },

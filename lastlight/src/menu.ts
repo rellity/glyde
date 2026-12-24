@@ -37,7 +37,7 @@ export class Menu extends Lighthouse {
   // Playing with the light is allowed.
   pointerMove(p: Pointer) { this.idle = 4; this.aim = Math.atan2(p.y, p.x) }
 
-  keyDown(code: string) { if (code === 'Escape' && this.page.peek() !== 'main') this.open('main') }
+  keyDown(code: string) { if ((code === 'Escape' || code === 'PadB') && this.page.peek() !== 'main') this.open('main') }
 
   private open(page: Page) {
     sound(this.audio, 'pick')

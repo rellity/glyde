@@ -203,6 +203,20 @@ describe('native controls', () => {
     for (let p: UINode | null = n; p; p = p.parent) { x += p.pos[0]; y += p.pos[1]; if (p !== n) y -= p.scrollY }
     return [x, y]
   }
+  test('a gamepad finds the menu, moves in it and presses, and leaves the rest to the game', () => {
+    const got: string[] = []
+    const { c } = setup(column({}, [
+      button({}, () => got.push('hud'), 'Pause'),
+      column({}, [button({}, () => got.push('a'), 'A'), button({}, () => got.push('b'), 'B')]).arrows(),
+    ]))
+    expect(c.navigate('Enter')).toBe(false)
+    expect(c.navigate('ArrowDown')).toBe(true)
+    expect(c.navigate('ArrowDown')).toBe(true)
+    expect(c.navigate('Enter')).toBe(true)
+    expect(got).toEqual(['b'])
+    const bare = setup(column({}, button({}, () => {}, 'Pause')))
+    expect([bare.c.navigate('ArrowDown'), bare.c.navigate('Enter')]).toEqual([false, false])
+  })
   test('presses a button, unless the pointer is let go elsewhere or it is disabled', () => {
     let presses = 0
     const off = signal(false)
@@ -304,7 +318,8 @@ describe('project paths', () => {
       await mkdir(join(game, 'src/parts'), { recursive: true })
       await writeFile(join(game, 'tsconfig.json'), '{ "compilerOptions": { "paths": { "~/*": ["./src/*"] } } }')
       await writeFile(join(game, 'src/parts/tone.ts'), "import { mix } from 'glyde'\nexport const tone = (t: number) => mix('#000', '#fff', t)\n")
-      await writeFile(join(game, 'src/main.ts'), "import { box, Scene, shader, type Game } from 'glyde'\nimport { tone } from '~/parts/tone'\nconst fill = shader((p) => tone(p.x))\nclass S extends Scene { ui() { return box({ fill }) } }\nexport default class { main(game: Game) { game.go(S) } }\n")
+      await writeFile(join(game, 'src/main.ts'), "import { box, Scene, shader, type Game } from 'glyde'\nimport { tone } from '~/parts/tone'\nimport map from './level.tmj'\nconsole.log(map)\nconst fill = shader((p) => tone(p.x))\nclass S extends Scene { ui() { return box({ fill }) } }\nexport default class { main(game: Game) { game.go(S) } }\n")
+      await writeFile(join(game, 'src/level.tmj'), '{ "orientation": "orthogonal" }')
       const path = relative('.', game)
       expect(path.startsWith('..')).toBe(true)
       for (const p of ['', 'src', 'src/main.ts', 'src/parts']) expect(findProject(join(path, p))).toBe(game)
@@ -312,6 +327,8 @@ describe('project paths', () => {
       expect(() => findProject(tmpdir())).toThrow('There is no game in')
       expect((await (await build({ root: path, target: 'web', dev: true })).files.get('game.js')!.text())).toContain('fn tone_')
       expect((await (await build({ root: path, target: 'native', dev: true })).files.get('game.js')!.text())).toContain('gl_fragment')
+      // Maps of the Tiled editor are data, not files to load.
+      expect((await (await build({ root: path, target: 'web', dev: true })).files.get('game.js')!.text())).toContain('orientation: "orthogonal"')
     } finally { await rm(game, { recursive: true }) }
   })
 })

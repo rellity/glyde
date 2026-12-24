@@ -57,8 +57,22 @@ export const animate = new System([Sprite, Animated], (sprite, state, { dt }) =>
 /** Text in the world, centred on the Transform. For short-lived things like damage numbers: it is not in the mirror. */
 export const Label = new Component({ text: '', size: 16, weight: 700, color: 0xffffffff, shadow: 0, opacity: 1, z: 0 })
 
-/** A round physics body. `mass: 0` never moves. Not for entities with a parent. */
-export const Body = new Component({ vx: 0, vy: 0, radius: 5, mass: 1, bounce: 0.3 })
+/** Every layer. */
+export const ALL = 0xffffffff
+/**
+ * A physics body: a circle, or a box if it has a `width` and `height`. Boxes stay upright. Not for entities with a parent.
+ * `mass: 0` is never pushed. A `sensor` notices what touches it and lets it pass. `oneWay` can be stood on, and passed from below.
+ * Two bodies meet if each `hits` the `layer` of the other, see `layers()`. `gravity: 0` floats.
+ */
+export const Body = new Component({
+  vx: 0, vy: 0, radius: 5, width: 0, height: 0, mass: 1, bounce: 0.3, friction: 0, gravity: 1, sensor: false, oneWay: false, layer: 1, hits: ALL,
+})
+
+/** Names for layers: `const { hero, enemy } = layers('hero', 'enemy')`. Join them with `|`. Layer 1 is for everything without one. */
+export function layers<const N extends readonly string[]>(...names: N): Record<N[number], number> {
+  if (names.length > 30) throw new Error('There can be 30 layers')
+  return Object.fromEntries(names.map((n, i) => [n, 2 << i])) as Record<N[number], number>
+}
 
 export interface ShapeOptions { border?: ColorInput; borderWidth?: number; z?: number; shader?: Shader; value?: number }
 

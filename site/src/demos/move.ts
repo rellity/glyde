@@ -1,6 +1,11 @@
 import { circle, rect, Scene, Transform, type Pointer } from 'glyde'
 
 export class Move extends Scene {
+  // Names for keys, sticks and buttons.
+  actions = {
+    left: ['ArrowLeft', 'KeyA', 'StickLeft', 'PadLeft'], right: ['ArrowRight', 'KeyD', 'StickRight', 'PadRight'],
+    up: ['ArrowUp', 'KeyW', 'StickUp', 'PadUp'], down: ['ArrowDown', 'KeyS', 'StickDown', 'PadDown'],
+  }
   private player = this.world.spawn(Transform, rect(34, 34, '#ffd60a', { radius: 8, z: 1 }))
   private target = this.world.spawn(Transform, circle(7, '#ffffff00', { border: '#fff', borderWidth: 2 }))
   private walking = false
@@ -8,8 +13,8 @@ export class Move extends Scene {
   step(dt: number) {
     const me = this.player.get(Transform)
     const goal = this.target.get(Transform)
-    let x = this.input.axis('ArrowLeft', 'ArrowRight')
-    let y = this.input.axis('ArrowUp', 'ArrowDown')
+    let x = this.input.axis('left', 'right')
+    let y = this.input.axis('up', 'down')
     if (x || y) this.walking = false
     else if (this.walking) {
       const far = Math.hypot(goal.x - me.x, goal.y - me.y)

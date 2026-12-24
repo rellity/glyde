@@ -174,6 +174,7 @@ export class Text extends UINode {
 export class Button extends Box {
   isDisabled = false
   takesFocus = false
+  private onHeld: ((on: boolean) => void) | null = null
   private onActive: ((on: boolean) => void) | null = null
   constructor(styles: StyleValue, public onPress: () => void, children: Child) {
     super(styles, children, { direction: 'row', align: 'center', justify: 'center' })
@@ -182,7 +183,10 @@ export class Button extends Box {
   autoFocus(): this { this.takesFocus = true; return this }
   /** Called when the button is pointed at or focused, and when that ends. */
   active(fn: (on: boolean) => void): this { this.onActive = fn; return this }
+  /** Called when a finger or the mouse goes down on the button, and when it lets go. For controls on a touch screen. */
+  held(fn: (on: boolean) => void): this { this.onHeld = fn; return this }
   override setState(name: StateName, on: boolean): void {
+    if (name === 'press' && this.states.has('press') !== on) this.onHeld?.(on)
     const isActive = () => this.states.has('hover') || this.states.has('focus')
     const before = isActive()
     super.setState(name, on)
