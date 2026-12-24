@@ -7,7 +7,9 @@ import { Crash } from '../packages/glyde/src/crash'
 import { launch, type Game } from '../packages/glyde/src/game'
 import { platform, setPlatform, type HostEvents } from '../packages/glyde/src/platform'
 import { Scene } from '../packages/glyde/src/scene'
-import { web } from '../packages/glyde/src/mark'
+import { text } from '../packages/glyde/src/ui/node'
+import { isMarked, web } from '../packages/glyde/src/mark'
+import { web as nativeWeb } from '../packages/glyde/src/native/web'
 import { build } from '../packages/glyde/src/tool/build'
 
 let events: HostEvents
@@ -245,6 +247,9 @@ describe('splash', () => {
       // The build for Windows has the scene, and nothing of the browser. It would refuse to build otherwise.
       expect((await build({ root: game, target: 'native' })).files.has('game.js')).toBe(true)
 
+      const own = await made(marked.replace('@web ', "@web((scene: Intro) => text(['In a browser ', scene.said.value].join('')))\n"))
+      expect(own.html).toContain('>In a browser &#60;b&#62;&#38;</div>')
+
       const usual = await made(marked.replace('@web ', ''))
       expect(usual.html).not.toContain('data-web')
       expect(usual.html).toContain('@keyframes glyde-roll')
@@ -264,6 +269,19 @@ describe('splash', () => {
   })
   test('`@web` only goes on ui()', () => {
     expect(() => { class Wrong extends Scene { @web other() { return null } } return Wrong }).toThrow('@web goes on ui()')
+  })
+  test('`@web(page)` replaces ui() in browsers only', () => {
+    const page = (scene: { name: string }) => text(`page ${scene.name}`)
+    class InBrowser extends Scene { name = 'one'; @web(page) ui() { return text('native') } }
+    class OnWindows extends Scene { name = 'two'; @nativeWeb(page) ui() { return text('native') } }
+    class Plain extends Scene { @nativeWeb ui() { return text('plain') } }
+    const said = (s: Scene) => (s.ui() as ReturnType<typeof text>).text
+    expect([new InBrowser(), new OnWindows(), new Plain()].map(said)).toEqual(['page one', 'native', 'plain'])
+    expect(isMarked(new InBrowser().ui)).toBe(true)
+    // @ts-expect-error: the function is for a scene with a name
+    class Other extends Scene { @web(page) ui() { return text('') } }
+    void Other
+    expect(() => { class Wrong extends Scene { name = ''; @web(page) other() { return null } } return Wrong }).toThrow('@web goes on ui()')
   })
   test('a scene waits for the usual splash of the page', async () => {
     let seen!: () => void

@@ -66,7 +66,8 @@ function glyde({ root, target, dev }: BuildOptions, source?: string): BunPlugin 
       }))
       // This engine, wherever the game is. It then needs no installation, and there are never two copies.
       build.onResolve({ filter: /^glyde(\/(web|native))?$/ }, ({ path }) => ({
-        path: path === 'glyde/web' && target === 'native' ? join(ENGINE, 'mark.ts') : join(ENGINE, path.slice(6), 'index.ts'),
+        // Only the decorator can come from there. With a `source` it is the program that writes the page, which needs the real one.
+        path: path === 'glyde/web' && target === 'native' ? join(ENGINE, source ? 'mark.ts' : 'native/web.ts') : join(ENGINE, path.slice(6), 'index.ts'),
       }))
       // `import code from './level.ts?source'` gives the text of a file.
       build.onResolve({ filter: /\?source$/ }, ({ path, importer }) => ({ path: resolve(dirname(importer), path), namespace: 'source' }))

@@ -442,6 +442,8 @@ const entries: Entry[] = [
       { code: "class Intro extends Scene {\n  background = '#101a6b' as const\n  name = this.world.spawn(Transform, Label.with({ text: 'My Studio', size: 40 }))\n  enter() { this.play(this.show()) }\n  *show(): Script {\n    yield* tween(this.name.get(Transform), { y: -20 }, 0.6, ease.out)\n    yield 1\n  }\n}\n\nclass Main implements Window {\n  splash() { return Intro }\n  main(game: Game) { game.go(Scene) }\n}" },
       'In a browser, the usual animation is there until your scene has loaded, on the `background` of the scene. To show something of your own right away, put `@web` on its `ui()`. The build then writes that interface into the page as HTML, and the scene takes over from it:',
       { code: "import { web } from 'glyde/web'\n\nclass Intro extends Scene {\n  background = '#101a6b' as const\n  @web\n  ui() {\n    return column({ width: 'grow', height: 'grow', align: 'center', justify: 'center' }, [\n      text('My Studio', { size: 40, color: '#fff' }),\n    ])\n  }\n}" },
+      'Browsers can also have an interface of their own. Give `@web` a function, which can be in another file. It gets the scene, and `ui()` is then for native builds:',
+      { code: "import { web } from 'glyde/web'\n\nconst page = (scene: Intro) => text(`${scene.studio}, loading`, { size: 40 })\n\nclass Intro extends Scene {\n  studio = 'My Studio'\n  @web(page)\n  ui() { return text(this.studio, { size: 60 }) }\n}" },
       'It looks as it does when the scene starts, after `enter()`. What is in the world is not part of it, and neither are shaders and text fields. Keep images small: up to 48 kB they are part of the page. Native games load from the disk, so they ignore `@web` and start with the scene itself.',
       'The build runs `splash()` by itself, before there is a game. It can return a scene, but use nothing else from outside of the method. A scene with `@web` cannot use the browser itself in `enter()` or `ui()`, such as `document`.',
       { h: 'Without WebGPU' },
@@ -457,7 +459,7 @@ const entries: Entry[] = [
       { list: [
         ['Window', 'What your entry class implements: `main(game)`, `title`, `description`, `width`, `height`, `parent`, `splash()`, `failed()`.'],
         ['Game', 'The running game: `scene`, `go()`, `stop()`, `quit()` and `canQuit` for native games, `wake()`, `audio`, `input`, `debug`.'],
-        ['web', 'From `glyde/web`. Put `@web` on the `ui()` of a splash scene, and web builds have it in the page as HTML.'],
+        ['web', 'From `glyde/web`. Put `@web` on the `ui()` of a splash scene, and web builds have it in the page as HTML. `@web(page)` gives browsers the interface that the function `page` returns.'],
         ['Scene, SceneClass, Camera, FollowOptions', 'One screen, its type, and what it looks at.'],
         ['Input, Actions, Pointer', 'Keys and gamepads, names for them, and what pointer events carry.'],
         ['saved', 'A signal that is still there the next time the game starts.'],

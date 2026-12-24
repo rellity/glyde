@@ -79,7 +79,9 @@ rest of a game cannot run there.
 A scene cannot be there before the engine is. `@web` on its `ui()` lets the author say what can: the build runs the scene in
 a process of its own (`tool/play.ts`) and writes the interface as flex boxes (`tool/html.ts`), because the layout of the
 engine was modelled on them, and they fit any screen without a script.
-`@web` comes from glyde/web, where the reader expects it. A native build takes only that decorator from there (`mark.ts`). Recording everything a scene does as CSS animations
+`@web` comes from glyde/web, where the reader expects it. In a native build that import
+is `native/web.ts`, which leaves `ui()` as it is. `@web(page)` changes the live scene too, not only the page, so that
+nothing jumps when one takes over from the other. Recording everything a scene does as CSS animations
 works too, but is a second renderer to keep up with the first. The first scene starts when the splash was seen, so that no music or
 countdown runs behind it.
 

@@ -143,6 +143,8 @@ class Intro extends Scene {
 }
 ```
 
+With a function, `@web(page)`, browsers show what `page(scene)` returns, and `ui()` is for native builds.
+
 ## Sprites
 
 ```ts

@@ -1,11 +1,12 @@
 import {
-  Animated, animate, box, circle, clip, column, ease, gradient, Label, image, rect, row, Scene, Shape, Sheet, signal, Sprite, text,
+  Animated, animate, circle, clip, ease, Label, rect, Scene, Shape, Sheet, signal, Sprite, text,
   Transform, tween, type Script,
 } from 'glyde'
 import { web } from 'glyde/web'
+import { page } from './page'
 import sprites from './sprites.png'
 
-const sheet = new Sheet(sprites, { frameWidth: 16, frameHeight: 16 })
+export const sheet = new Sheet(sprites, { frameWidth: 16, frameHeight: 16 })
 
 export class Intro extends Scene {
   background = '#182236' as const
@@ -39,15 +40,6 @@ export class Intro extends Scene {
     flash.destroy()
     yield 1
   }
-  @web
-  ui() {
-    return box({ width: '100%', height: '100%', direction: 'stack', padding: 16 }, [
-      column({ place: 'top-left', fill: '#ffffff', radius: 10, padding: [8, 14], gap: 4, border: { width: 2, color: '#ff7a45' } }, [
-        text('A splash', { size: 18, weight: 700 }), text(this.said, { size: 13, color: '#556' }),
-      ]),
-      row({ place: 'bottom', width: 'grow', maxWidth: 420, gap: 10, align: 'center', justify: 'between', fill: gradient(0, '#2a3a5c', '#4a7dff'), radius: 8, padding: 10, color: '#fff' }, [
-        image(sheet, { width: 32, height: 32 }), text('This one is longer than the space there is for it on a phone, so it wraps', { width: 'grow', size: 13 }), text('v1', { size: 13 }),
-      ]),
-    ])
-  }
+  @web(page)
+  ui() { return text('For native builds', { size: 20, color: '#fff' }) }
 }
