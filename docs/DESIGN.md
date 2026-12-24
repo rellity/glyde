@@ -42,6 +42,14 @@ against 0.16 ms for a loop over the arrays (Node 22, this container). Physics us
 
 Every component reserves its columns for the whole `capacity` (65,536 by default), so arrays never move.
 
+## Hearing and shaking
+
+The platforms only know volume and side. `Audio` works both out from places, once per drawn frame, so there is one formula
+and not one for each platform. Changes are spread over a few milliseconds, or they would crackle.
+
+A gamepad only shakes if it was used last. Many people have one on the desk while they use the keyboard. Windows lets the motors
+run until somebody stops them, so `native/xinput.ts` does that also when the window loses the focus or closes.
+
 ## Files
 
 A font from a file is asked for by a name that comes from the name of the file. In browsers that is all there is to it. Windows

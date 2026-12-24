@@ -1,4 +1,4 @@
-import type { PlayOptions, Sound, SoundOut, Voice } from '../sound/sound'
+import type { Sound, Sounding, SoundOut, Voice } from '../sound/sound'
 
 export async function decodeSound(bytes: ArrayBuffer): Promise<{ channels: Float32Array[]; rate: number }> {
   const buffer = await new OfflineAudioContext(1, 1, 44_100).decodeAudioData(bytes)
@@ -20,11 +20,11 @@ export class BrowserSound implements SoundOut {
   }
   setVolume(volume: number): void { this.main.gain.setTargetAtTime(volume, this.context.currentTime, 0.01) }
 
-  play(sound: Sound, o: Required<PlayOptions>): Voice {
+  play(sound: Sound, o: Sounding): Voice {
     const { context } = this
     // Until the player does something, the clock stands still. Music waits for that,
     // but effects would all go off at once.
-    if (context.state !== 'running' && !o.loop) return { done: true, setVolume() {}, stop() {} }
+    if (context.state !== 'running' && !o.loop) return { done: true, setVolume() {}, setPan() {}, stop() {} }
     let buffer = this.buffers.get(sound)
     if (!buffer) {
       const channels = sound.channels!
@@ -42,10 +42,20 @@ export class BrowserSound implements SoundOut {
     pan.pan.value = o.pan
     source.connect(gain).connect(pan).connect(this.main)
     source.start()
+    let ending = false
     const voice = {
       done: false,
-      setVolume: (v: number) => { gain.gain.setTargetAtTime(v, context.currentTime, 0.01) },
+      setVolume: (v: number, seconds = 0) => {
+        if (ending) return
+        const now = context.currentTime
+        if (!seconds) { gain.gain.cancelScheduledValues(now); gain.gain.setTargetAtTime(v, now, 0.01); return }
+        gain.gain.cancelScheduledValues(now)
+        gain.gain.setValueAtTime(gain.gain.value, now)
+        gain.gain.linearRampToValueAtTime(v, now + seconds)
+      },
+      setPan: (v: number) => { pan.pan.setTargetAtTime(v, context.currentTime, 0.01) },
       stop: (fade = 0.02) => {
+        ending = true
         gain.gain.cancelScheduledValues(context.currentTime)
         gain.gain.setValueAtTime(gain.gain.value, context.currentTime)
         gain.gain.linearRampToValueAtTime(0, context.currentTime + fade)

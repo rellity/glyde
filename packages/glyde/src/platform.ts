@@ -40,6 +40,8 @@ export interface HostEvents {
   /** Only what missed the UI. The position is in CSS pixels. */
   pointer(kind: 'down' | 'move' | 'up', id: number, x: number, y: number, button: number): void
   resized(): void
+  /** It fills the screen now, or no longer. Players have their own ways to do that. */
+  fullscreen(on: boolean): void
   /** The UI looks different but nothing moved in the layout. */
   repaint(): void
 }
@@ -76,6 +78,12 @@ export interface Host {
   close(): void
   /** Tell the browser about a mistake in the game, as if nobody had caught it. */
   report?(error: unknown): void
+  /** Shake the gamepads: strength from 0 to 1. */
+  rumble?(strength: number, seconds: number): void
+  /** Can it fill the screen? */
+  readonly canFullscreen?: boolean
+  /** If a browser does not allow it right now, it happens with the next key or click. */
+  setFullscreen?(on: boolean): void
   /** Ends the program, where a game can do that. */
   quit?(): void
 }

@@ -55,6 +55,10 @@ export class Input {
     this.held.set(code, value)
   }
   release(code: string): void { this.held.delete(code) }
+  /** What shakes, set by the game. */
+  shaker: ((strength: number, seconds: number) => void) | null = null
+  /** Shake the gamepad, with a strength from 0 to 1. Nothing happens if the player uses something else. */
+  rumble(strength: number, seconds = 0.15): void { this.shaker?.(Math.max(0, Math.min(1, strength)), seconds) }
   clear(): void { this.held.clear(); this.ages.clear() }
   /** A press lasts until a step has seen it, even if some frames have no step. */
   endStep(dt: number): void {

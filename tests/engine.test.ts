@@ -121,6 +121,64 @@ describe('sound', () => {
     for (let i = 0; i < 40; i++) m.mix(new Float32Array(882))
     expect(m.playing).toBe(1)
   })
+  test('changes of volume and side do not crackle', async () => {
+    const s = await ones(44_100)
+    const m = new Mixer()
+    const v = m.play(s, { ...full, loop: true })
+    const out = new Float32Array(882)
+    let last = [0.5, 0.5], jump = 0
+    for (let i = 0; i < 60; i++) {
+      if (i % 5 === 2) { v.setPan(i % 2 ? -1 : 1); v.setVolume(i % 3 ? 0.2 : 1) }
+      m.mix(out)
+      for (let j = 0; j < out.length; j++) { jump = Math.max(jump, Math.abs(out[j] - last[j % 2])); last[j % 2] = out[j] }
+    }
+    expect(jump).toBeLessThan(0.005)
+    v.setPan(-1); v.setVolume(1); m.mix(out); m.mix(out)
+    expect([out[880] > 0.6, out[881] < 0.01]).toEqual([true, true])
+  })
+  test('music fades over to the next, and the same one goes on', async () => {
+    const [one, two] = [await ones(1000), await ones(1000)]
+    const m = new Mixer(), a = new Audio(m), out = new Float32Array(882)
+    const run = (seconds: number) => { for (let i = 0; i < seconds * 100; i++) m.mix(out); return out[880] }
+    a.music(one)
+    expect(run(0.1)).toBeCloseTo(0.5)
+    a.music(one)
+    a.endScene()
+    expect([run(0.5) > 0.49, m.playing]).toEqual([true, 1])
+    a.music(two, { fade: 1 })
+    // Half of both is as loud as before.
+    expect(run(0.5)).toBeCloseTo(0.5, 1)
+    expect(m.playing).toBe(2)
+    expect(run(0.6)).toBeCloseTo(0.5)
+    expect(m.playing).toBe(1)
+    a.music(two, { volume: 0.4 })
+    expect(run(1.1)).toBeCloseTo(0.2)
+    a.music(null, { fade: 0.1 })
+    run(0.2)
+    expect(m.playing).toBe(0)
+    a.music(two, { volume: 0.5 })
+    expect(run(0.1)).toBeCloseTo(0.25)
+  })
+  test('a sound with a place follows its entity, also after that is gone', async () => {
+    const s = await ones(1000), w = new World()
+    const m = new Mixer(), a = new Audio(m), out = new Float32Array(882)
+    const hear = () => { a.follow(); for (let i = 0; i < 4; i++) m.mix(out); return [out[880], out[881]] }
+    const parent = w.spawn(Transform.with({ x: 100 }))
+    const e = parent.spawn(Transform.with({ x: -100 }))
+    const v = a.play(s, { at: e, reach: 200, loop: true })
+    expect(hear()[0]).toBeCloseTo(0.5)
+    parent.get(Transform).x = 200
+    const [left, right] = hear()
+    expect([right > left * 2, right < 0.25]).toEqual([true, true])
+    parent.destroy()
+    expect(hear()[1]).toBeCloseTo(right)
+    a.ear = { viewX: 100, viewY: 0 }
+    expect(hear()[0]).toBeCloseTo(0.5)
+    v.setVolume(0.5)
+    expect(hear()[0]).toBeCloseTo(0.25)
+    v.stop(); hear(); hear()
+    expect(m.playing).toBe(0)
+  })
   test('reads WAV files', () => {
     const make = (format: number, bits: number, channels: number, body: Uint8Array) => {
       const b = Buffer.alloc(44 + body.length)

@@ -47,6 +47,7 @@ export class Docs extends Scene {
     next.camera = this.camera
     next.input = this.input
     next.audio = this.audio
+    this.audio.ear = next.camera
     next.enter()
     this.demo.value = next
     // Something to look at, even while paused.

@@ -1,5 +1,5 @@
 import { color } from './core/color'
-import { effect, flush, pollLive, scope } from './core/signal'
+import { effect, flush, pollLive, scope, signal } from './core/signal'
 import { DebugView } from './debug'
 import { Quads } from './gpu/quads'
 import { Shader } from './gpu/shader'
@@ -78,6 +78,8 @@ export class Game {
   scene!: Scene
   readonly input = new Input()
   readonly audio: Audio
+  /** Does it fill the screen? Set it to change that. Players can too, for example with F11 on Windows. */
+  readonly fullscreen = signal(false)
   readonly host: Host
   /** Frames drawn. Stays still while nothing changes. */
   frames = 0
@@ -109,6 +111,7 @@ export class Game {
       key: (code, down) => {
         // Holding a key down repeats it.
         const fresh = down && !this.input.down(code) && !this.closing
+        if (down) this.pad = false
         if (down && !this.closing) this.input.press(code)
         else this.input.release(code)
         if (fresh && code === 'F2' && process.env.NODE_ENV === 'development') this.debug = this.debug ? null : new DebugView()
@@ -118,6 +121,7 @@ export class Game {
       blur: () => this.input.clear(),
       pad: (code, value) => {
         const fresh = value >= 0.5 && !this.input.down(code) && !this.closing
+        if (value >= 0.5) this.pad = true
         if (value > 0 && !this.closing) this.input.press(code, value)
         else this.input.release(code)
         if (fresh) { this.scene.keyDown(code); this.skip() }
@@ -128,16 +132,21 @@ export class Game {
         const { scene } = this
         const p = { id, ...scene.camera.toWorld(screenX, screenY), screenX, screenY, button }
         if (this.closing && kind !== 'up') return
-        if (kind === 'down') { scene.pointerDown(p); this.skip() }
+        if (kind === 'down') { this.pad = false; scene.pointerDown(p); this.skip() }
         else if (kind === 'move') scene.pointerMove(p)
         else scene.pointerUp(p)
         this.wake()
       },
       resized: () => { this.resize(); this.wake() },
+      fullscreen: (on) => { this.fullscreen.value = on },
       repaint: () => { this.paintDirty = true; this.wake() },
     })
     this.audio = new Audio(this.host.sound)
+    this.input.shaker = (strength, seconds) => { if (this.pad) this.host.rumble?.(strength, seconds) }
+    effect(() => this.host.setFullscreen?.(this.fullscreen.value))
   }
+  /** Was a gamepad the last thing that the player used? */
+  private pad = false
   get renderer() { return this.host.renderer }
 
   async start(): Promise<this> {
@@ -250,6 +259,7 @@ export class Game {
     scene.game = this
     scene.input = this.input
     scene.audio = this.audio
+    this.audio.ear = scene.camera
     this.input.clear()
     this.input.actions = actionsOf(scene.actions)
     this.resize()
@@ -297,6 +307,8 @@ export class Game {
   /** Can the game end itself? In a browser that is up to the player. */
   get canQuit(): boolean { return this.host.quit !== undefined }
   quit(): void { this.host.quit?.() }
+  /** Can it fill the screen? Not on iPhones, for example. Then leave it out of the options. */
+  get canFullscreen(): boolean { return this.host.canFullscreen ?? false }
 
   /** Draw again soon. Needed only after changing the world while nothing is moving. */
   wake(): void {
@@ -449,6 +461,7 @@ export class Game {
       debug.text(this.notes, scene, renderer.atlas, dpr)
       lists.push({ quads: this.notes, view: { ...flat, scale: dpr } })
     }
+    this.audio.follow()
     const moved = this.draw(dt, scene, blend)
     if (moved) lists.push({ quads: this.curtains, view: flat })
     const cover = this.host.cover?.()

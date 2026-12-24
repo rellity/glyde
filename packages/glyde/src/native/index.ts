@@ -74,6 +74,7 @@ class WindowsHost implements Host {
       leave: () => controls.leave(),
       blur: () => { controls.leave(); events.blur() },
       resized: () => { if (ready()) events.resized() },
+      fullscreen: (on) => events.fullscreen(on),
       tick: () => this.turn(),
       hand: () => controls.overButton,
       // Not here: this runs inside a call from Windows, which has to return first.
@@ -102,6 +103,7 @@ class WindowsHost implements Host {
       if (this.quitting) { this.close(); process.exit(0) }
       const now = performance.now()
       if (this.listening) this.pads.update(this.window.focused ? this.gamepads.read(now) : [], now)
+      this.gamepads.rest(this.window.focused ? now : Infinity)
       this.turn()
       // Drawing waits for the screen by itself. With nothing to draw, or nobody to see it, rest a little.
       if ((this.wanted || (this.splash && !this.listening)) && !this.window.minimized) setImmediate(loop)
@@ -150,8 +152,13 @@ class WindowsHost implements Host {
 
   quit(): void { this.quitting = true; this.wanted = true }
 
+  rumble(strength: number, seconds: number): void { this.gamepads.rumble(strength, performance.now() + seconds * 1000) }
+  readonly canFullscreen = true
+  setFullscreen(on: boolean): void { this.window.setFullscreen(on) }
+
   close(): void {
     this.closed = true
+    this.gamepads.rest(Infinity)
     this.sound.close()
     this.window.close()
   }

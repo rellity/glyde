@@ -15,6 +15,7 @@ import { Move } from './demos/move'
 import { Piano } from './demos/piano'
 import { Planets } from './demos/planets'
 import { Sparks } from './demos/sparks'
+import { Steps } from './demos/steps'
 import { Story } from './demos/story'
 import { Swarm } from './demos/swarm'
 import { Water } from './demos/water'
@@ -34,6 +35,7 @@ import move from './demos/move.ts?source'
 import piano from './demos/piano.ts?source'
 import planets from './demos/planets.ts?source'
 import sparks from './demos/sparks.ts?source'
+import steps from './demos/steps.ts?source'
 import story from './demos/story.ts?source'
 import swarm from './demos/swarm.ts?source'
 import water from './demos/water.ts?source'
@@ -146,6 +148,10 @@ const entries: Entry[] = [
       { h: 'Letting players choose' },
       'Actions can be a signal. With `saved`, the choice is still there the next time:',
       { code: "const keys = saved('my-game/keys', { jump: ['Space', 'PadA'] })\n\nclass Level extends Scene {\n  actions = keys\n  keyDown(code: string) {\n    // For example while a menu asks for a new key.\n    keys.value = { ...keys.value, jump: [code] }\n  }\n}" },
+      { h: 'Something to feel' },
+      'Shake the gamepad when it hurts. Strength goes from 0 to 1, then come the seconds:',
+      { code: "class Level extends Scene {\n  hurt() { this.input.rumble(0.6, 0.2) }\n}" },
+      'It does nothing if the player uses the keyboard or the screen, or if the gamepad or browser cannot do it. Some people do not like it, so let them turn it off.',
       { h: 'Buttons on the screen' },
       'A button with `.held()` tells when a finger goes down on it and when it lets go. Pass that on, and it counts like a key:',
       { code: "const Jump = (scene: Scene) =>\n  button({ width: 64, height: 64 }, () => {}, 'Jump').held((on) => {\n    if (on) scene.input.press('jump')\n    else scene.input.release('jump')\n  })" },
@@ -361,6 +367,20 @@ const entries: Entry[] = [
     demo: Piano, hint: 'Click the keys, or press 1 to 6.', note: 'One sound, played at six speeds.', source: [piano],
   },
   {
+    id: 'hearing', group: 'World', title: 'Music and where sounds come from',
+    lead: 'Hear someone behind the corner, and let the music change with what happens.',
+    body: [
+      { h: 'A place for a sound' },
+      'Say what a sound is `at`, an entity or a point. The camera hears it: louder when it is near, and from its own side.',
+      { code: "const steps = synth(0.1, (t) => Math.sin(t * 700) * Math.exp(-t * 40))\n\nclass Museum extends Scene {\n  assets = [steps]\n  guard = this.world.spawn(Transform.with({ x: 200 }))\n  walk() {\n    this.audio.play(steps, { at: this.guard, reach: 300 })\n  }\n}" },
+      'From `reach` on, nothing can be heard. While it plays, the sound follows the entity and the camera, so a `loop` can be the hum of a machine. If the entity is destroyed, the sound ends where that was.',
+      { h: 'Music' },
+      { code: "const calm = synth(8, (t) => Math.sin(t * 700) * 0.2)\nconst chase = synth(4, (t) => Math.sin(t * 900) * 0.2)\n\nclass Museum extends Scene {\n  assets = [calm, chase]\n  enter() { this.audio.music(calm, { volume: 0.6 }) }\n  seen() { this.audio.music(chase, { fade: 0.3 }) }\n  lost() { this.audio.music(calm, { fade: 3 }) }\n  end() { this.audio.music(null) }\n}" },
+      'Music repeats, and goes on in the next scene. If that scene asks for the same music, it does not start again. With another one, the two fade over in `fade` seconds. Call it again with another `volume` to change that.',
+    ],
+    demo: Steps, hint: 'Click somewhere to turn the sound on and send the walker there.', note: 'You are the white dot. Outside of the ring, you hear nothing.', source: [steps],
+  },
+  {
     id: 'ui', group: 'Interface', title: 'Building an interface',
     lead: 'UI functions run once and return elements. Signals then change single things in place, so nothing is built twice.',
     body: [
@@ -508,7 +528,11 @@ const entries: Entry[] = [
         ['Accessibility', 'Screen readers, search and selecting text work on the web, but not yet in native games.'],
       ], plain: true },
       { h: 'The Windows program' },
-      'It is one file of about 110 MB, because it contains the Bun runtime. It is not signed, so Windows may warn about it. F11 and Alt+Enter switch to the full screen. `width` and `height` in your `Window` set the size of the window.',
+      'It is one file of about 110 MB, because it contains the Bun runtime. It is not signed, so Windows may warn about it. F11 and Alt+Enter fill the screen. `width` and `height` in your `Window` set the size of the window.',
+      { h: 'The full screen' },
+      '`game.fullscreen` is a signal. Set it, or read it for a switch in your options. It also changes when the player uses F11 or Esc:',
+      { code: "const Full = (game: Game) => when(() => game.canFullscreen, () =>\n  button({}, () => { game.fullscreen.value = !game.fullscreen.value },\n    text(() => (game.fullscreen.value ? 'Window' : 'Full screen'))))" },
+      'Browsers allow it only right after a key or a click. If you set it earlier, for example from a saved option, it happens with the next one. iPhones do not allow it at all, and then `canFullscreen` is false.',
       { h: 'Starting it yourself' },
       'To put a game into a page of your own, import `launch` and give the window a `parent`.',
       { code: "import { launch } from 'glyde/web'\nimport { Scene, type Game, type Window } from 'glyde'\n\nclass Small implements Window {\n  parent = document.querySelector<HTMLElement>('#game')!\n  main(game: Game) { game.go(Scene) }\n}\nconst game = await launch(Small)\ngame.stop()" },
@@ -564,7 +588,7 @@ const entries: Entry[] = [
         ['Backdrop', 'Pictures far away.'],
         ['fade, wipe, iris, transition, Transition, TransitionOptions, Stage', 'What covers the picture between two scenes.'],
         ['Script, Wait, Task, tween, ease, Ease', 'Things that happen in order.'],
-        ['Audio, Sound, synth, PlayOptions, Voice', 'Sound.'],
+        ['Audio, Sound, synth, PlayOptions, MusicOptions, Voice', 'Sound.'],
       ] },
       { h: 'Interface' },
       { list: [

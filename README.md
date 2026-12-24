@@ -224,6 +224,13 @@ this.audio.volume.value = 0.5                                          // everyt
 
 Sounds end with their scene unless they have `keep: true`. Browsers stay silent until the first click or key.
 
+```ts
+this.audio.play(steps, { at: guard, reach: 300 })        // quieter and to the side, as the camera hears it. Follows the guard
+this.audio.music(chase, { fade: 1.5 })                   // fades over from the last one, and goes on in the next scene
+this.input.rumble(0.6, 0.2)                              // strength and seconds, if a gamepad is in use
+this.game!.fullscreen.value = true                       // a signal. `game.canFullscreen` is false on iPhones
+```
+
 ## Scripts
 
 For things that happen in order. `yield` waits, in simulation time, so scripts pause and repeat exactly like systems.

@@ -6,7 +6,7 @@ const user = library('user32.dll', {
   RegisterClassExW: [[P], u32], CreateWindowExW: [[u32, P, P, u32, i32, i32, i32, i32, P, P, P, P], P], DefWindowProcW: [[P, u32, u64, i64], i64],
   ShowWindow: [[P, i32], i32], DestroyWindow: [[P], i32], PeekMessageW: [[P, P, u32, u32, u32], i32], TranslateMessage: [[P], i32], DispatchMessageW: [[P], i64],
   GetClientRect: [[P, P], i32], GetWindowRect: [[P, P], i32], SetWindowPos: [[P, P, i32, i32, i32, i32, u32], i32], IsIconic: [[P], i32],
-  GetSystemMetrics: [[i32], i32], LoadCursorW: [[P, P], P], SetCursor: [[P], P], SetCapture: [[P], P], ReleaseCapture: [[], i32],
+  GetSystemMetrics: [[i32], i32], MonitorFromWindow: [[P, u32], P], GetMonitorInfoW: [[P, P], i32], LoadCursorW: [[P, P], P], SetCursor: [[P], P], SetCapture: [[P], P], ReleaseCapture: [[], i32],
   ScreenToClient: [[P, P], i32], GetKeyState: [[i32], i32], GetForegroundWindow: [[], P], SetTimer: [[P, u64, u32, P], u64], KillTimer: [[P, u64], i32],
   SetWindowLongPtrW: [[P, i32, i64], i64], TrackMouseEvent: [[P], i32],
 })
@@ -39,6 +39,7 @@ export interface WindowEvents {
   leave(): void
   blur(): void
   resized(): void
+  fullscreen(on: boolean): void
   /** Windows is busy moving or resizing the window, and wants a picture now. */
   tick(): void
   hand(): boolean
@@ -106,7 +107,8 @@ export class NativeWindow {
     }
   }
 
-  toggleFullscreen(): void {
+  setFullscreen(on: boolean): void {
+    if (on === (this.restore !== null)) return
     if (this.restore) {
       const [l, t, r, b] = this.restore
       this.restore = null
@@ -116,8 +118,13 @@ export class NativeWindow {
       this.restore = new Int32Array(4)
       user.GetWindowRect(this.handle, this.restore)
       user.SetWindowLongPtrW(this.handle, -16, BARE + VISIBLE)
-      user.SetWindowPos(this.handle, null, 0, 0, user.GetSystemMetrics(0), user.GetSystemMetrics(1), 0x24)
+      // The monitor that it is on, which need not be the first.
+      const info = new Int32Array(10).fill(40, 0, 1)
+      user.GetMonitorInfoW(user.MonitorFromWindow(this.handle, 2), info)
+      const [, x, y, right, bottom] = info
+      user.SetWindowPos(this.handle, null, x, y, right - x, bottom - y, 0x24)
     }
+    this.events.fullscreen(on)
   }
 
   private receive(window: Ptr, message: number, w: number, l: number): number | undefined {
@@ -155,7 +162,7 @@ export class NativeWindow {
         const down = message === 0x0100 || message === 0x0104
         const code = KEYS[((l >> 16) & 0xff) | ((l >> 16) & 0x100)]
         const repeated = down && (l & 0x40000000) !== 0
-        if (down && !repeated && (code === 'F11' || (code === 'Enter' && message === 0x0104))) { this.toggleFullscreen(); return 0 }
+        if (down && !repeated && (code === 'F11' || (code === 'Enter' && message === 0x0104))) { this.setFullscreen(this.restore === null); return 0 }
         if (code) events.key(code, down, (user.GetKeyState(0x10) & 0x8000) !== 0)
         return message >= 0x0104 ? undefined : 0 // Alt and its combinations belong to Windows
       }

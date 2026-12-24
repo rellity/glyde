@@ -1,13 +1,15 @@
 // Checks sound in the browser, and that the page reloads when a file changes.
 // Usage: node tests/web.mjs   (CHROME=/path/to/chrome to override)
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { chromium } from 'playwright-core'
 import { serve } from './server.mjs'
 
 let failed = false
 const check = (ok, message) => { if (!ok) failed = true; console.log(`  ${ok ? 'ok  ' : 'FAIL'} ${message}`) }
 // A copy, so that nobody's files are touched. Inside the project, so that it finds `glyde`.
-const copy = mkdtempSync('battle/tmp-')
+// Not inside of battle, or a check that plays that would reload.
+mkdirSync('tests/out', { recursive: true })
+const copy = mkdtempSync('tests/out/web-')
 cpSync('battle/src', `${copy}/src`, { recursive: true })
 cpSync('battle/art', `${copy}/art`, { recursive: true })
 const server = await serve(copy)

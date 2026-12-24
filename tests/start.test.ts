@@ -7,6 +7,8 @@ import { Crash } from '../packages/glyde/src/crash'
 import { launch, type Game } from '../packages/glyde/src/game'
 import { platform, setPlatform, type HostEvents } from '../packages/glyde/src/platform'
 import { Scene } from '../packages/glyde/src/scene'
+import { flush } from '../packages/glyde/src/core/signal'
+import { synth } from '../packages/glyde/src/sound/sound'
 import { fade } from '../packages/glyde/src/transition'
 import { text } from '../packages/glyde/src/ui/node'
 import { isMarked, web } from '../packages/glyde/src/mark'
@@ -362,5 +364,45 @@ describe('transitions', () => {
     await done
     frames(40)
     expect(wanted).toBe(false)
+  })
+})
+
+describe('controls', () => {
+  test('fullscreen follows the game and the player', async () => {
+    const asked: boolean[] = []
+    extra = { canFullscreen: true, setFullscreen: (on: boolean) => { asked.push(on) } }
+    const game = await start(Level)
+    expect([game.canFullscreen, game.fullscreen.value]).toEqual([true, false])
+    game.fullscreen.value = true
+    flush()
+    expect(asked.at(-1)).toBe(true)
+    events.fullscreen(false)
+    flush()
+    expect([asked.at(-1), game.fullscreen.value]).toEqual([false, false])
+  })
+  test('only the gamepad that is used shakes', async () => {
+    const shaken: number[][] = []
+    extra = { rumble: (...a: number[]) => { shaken.push(a) } }
+    const { scene } = await start(Level)
+    scene.input.rumble(1, 0.2)
+    events.pad('PadA', 1)
+    scene.input.rumble(3, 0.2)
+    events.key('Space', true)
+    scene.input.rumble(1)
+    expect(shaken).toEqual([[1, 0.2]])
+    new Level().input.rumble(1)
+  })
+  test('the camera hears', async () => {
+    const played: { volume: number; pan: number }[] = []
+    const voice = { done: false, setVolume: (v: number) => { played.push({ volume: v, pan: 9 }) }, setPan() {}, stop() {} }
+    extra = { sound: { setVolume() {}, play: (_: unknown, o: { volume: number; pan: number }) => { played.push(o); return voice } } }
+    const { scene } = await start(Level)
+    const s = synth(0.1, () => 0)
+    await s.load()
+    scene.audio.play(s, { at: { x: 0, y: 0 }, reach: 100 })
+    expect(played[0]).toMatchObject({ volume: 1, pan: 0 })
+    scene.camera.x = 50
+    frames(3)
+    expect(played.at(-1)!.volume).toBe(0.25)
   })
 })

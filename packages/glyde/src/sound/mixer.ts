@@ -1,6 +1,6 @@
 // Mixes voices in software, for hosts whose system only takes finished samples.
 
-import type { PlayOptions, Sound, SoundOut, Voice } from './sound'
+import type { Sound, Sounding, SoundOut, Voice } from './sound'
 
 class Playing implements Voice {
   at = 0
@@ -10,10 +10,19 @@ class Playing implements Voice {
   target: number
   step = 1 / 256
   ending = false
-  constructor(readonly sound: Sound, readonly options: Required<PlayOptions>, readonly rate: number) {
+  pan: number
+  /** Loudness of both sides when the last samples were mixed. */
+  gains: [number, number] | null = null
+  constructor(readonly sound: Sound, readonly options: Sounding, readonly rate: number) {
     this.level = this.target = options.volume
+    this.pan = options.pan
   }
-  setVolume(volume: number): void { if (!this.ending) this.target = volume }
+  setVolume(volume: number, seconds = 0): void {
+    if (this.ending) return
+    this.target = volume
+    this.step = seconds > 0 ? Math.max(1e-9, Math.abs(volume - this.level) / (seconds * this.rate)) : 1 / 256
+  }
+  setPan(pan: number): void { this.pan = pan }
   stop(fade = 0.02): void {
     this.ending = true
     this.target = 0
@@ -27,7 +36,7 @@ export class Mixer implements SoundOut {
   constructor(readonly rate = 44_100) {}
   get playing(): number { return this.voices.length }
 
-  play(sound: Sound, options: Required<PlayOptions>): Voice {
+  play(sound: Sound, options: Sounding): Voice {
     const v = new Playing(sound, options, this.rate)
     this.voices.push(v)
     return v
@@ -44,8 +53,12 @@ export class Mixer implements SoundOut {
       const { length } = left
       const step = v.options.rate * v.sound.rate / this.rate
       // Equal power, so that a sound does not get quieter in the middle.
-      const angle = (v.options.pan + 1) * Math.PI / 4
-      const gl = Math.cos(angle) * Math.SQRT2 * this.volume, gr = Math.sin(angle) * Math.SQRT2 * this.volume
+      const angle = (v.pan + 1) * Math.PI / 4
+      const toL = Math.cos(angle) * Math.SQRT2 * this.volume, toR = Math.sin(angle) * Math.SQRT2 * this.volume
+      let [gl, gr] = v.gains ?? [toL, toR]
+      // Not from one sample to the next, which would crackle.
+      const stepL = (toL - gl) / (out.length / 2), stepR = (toR - gr) / (out.length / 2)
+      v.gains = [toL, toR]
       for (let i = 0; i < out.length; i += 2) {
         if (v.at >= length) {
           if (!v.options.loop || !length) { v.done = true; break }
@@ -58,6 +71,8 @@ export class Mixer implements SoundOut {
         out[i] += (left[a] + (left[b] - left[a]) * t) * v.level * gl
         out[i + 1] += (right[a] + (right[b] - right[a]) * t) * v.level * gr
         v.at += step
+        gl += stepL
+        gr += stepR
       }
     }
     this.voices = this.voices.filter((v) => !v.done)

@@ -98,6 +98,8 @@ class BrowserHost implements Host {
     // Zooming can change the pixel ratio without changing the element's size.
     window.addEventListener('resize', () => { if (devicePixelRatio !== this.dpr) events.resized() }, { signal })
 
+    document.addEventListener('fullscreenchange', () => events.fullscreen(document.fullscreenElement === this.element), { signal })
+
     // Browsers allow sound only after the player has done something.
     for (const type of ['pointerdown', 'keydown'] as const) window.addEventListener(type, () => this.sound.unlock(), { signal, capture: true })
 
@@ -144,6 +146,29 @@ class BrowserHost implements Host {
     }, { signal })
     this.canvas.addEventListener('pointermove', (e) => send(e, 'move'), { signal })
     for (const type of ['pointerup', 'pointercancel'] as const) this.canvas.addEventListener(type, (e) => send(e, 'up'), { signal })
+  }
+
+  rumble(strength: number, seconds: number): void {
+    for (const pad of navigator.getGamepads?.() ?? []) {
+      // Some gamepads cannot, and some browsers do not know how.
+      pad?.vibrationActuator?.playEffect?.('dual-rumble', { duration: Math.min(5000, seconds * 1000), strongMagnitude: strength, weakMagnitude: strength }).catch(() => {})
+    }
+  }
+
+  readonly canFullscreen = document.fullscreenEnabled ?? false
+  private asked: AbortController | null = null
+  setFullscreen(on: boolean): void {
+    this.asked?.abort()
+    if (!this.canFullscreen || on === (document.fullscreenElement === this.element)) return
+    if (!on) { void document.exitFullscreen().catch(() => {}); return }
+    const go = () => {
+      this.asked?.abort()
+      this.element.requestFullscreen().catch(() => this.events.fullscreen(false))
+    }
+    if (navigator.userActivation?.isActive ?? true) { go(); return }
+    // Browsers want the player to have done something just now.
+    const { signal } = (this.asked = new AbortController())
+    for (const type of ['pointerup', 'keydown'] as const) window.addEventListener(type, () => { if (navigator.userActivation?.isActive ?? true) go() }, { signal })
   }
 
   report(error: unknown): void { reportError(error) }
