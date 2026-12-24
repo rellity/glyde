@@ -1,5 +1,5 @@
 // Shaders that use every feature, next to what the same functions give on the processor.
-import { alpha, box, clamp, color, fract, hash, hsl, lerp, mix, noise, rgb, row, Scene, shader, smoothstep, type App, type Paint } from 'glyde'
+import { alpha, box, clamp, color, fract, hash, hsl, lerp, mix, noise, rgb, row, Scene, shader, smoothstep, type Window, type Paint } from 'glyde'
 import { checker, DARK, speck, tone, wobble } from './helpers'
 
 const list = [
@@ -46,4 +46,4 @@ class Look extends Scene {
   background = '#000' as const
   ui() { return row({}, list.map((fill) => box({ width: 64, height: 64, fill }))) }
 }
-export default class Main implements App { scene = Look }
+export default class Main implements Window { scene = Look }

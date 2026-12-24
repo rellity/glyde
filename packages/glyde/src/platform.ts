@@ -8,7 +8,7 @@ import type { SoundOut } from './sound/sound'
 import type { Focus, InkInput } from './ui/focus'
 import type { UINode } from './ui/node'
 import type { Measurer } from './ui/text'
-import type { App } from './game'
+import type { Window } from './game'
 
 export interface View { scale: number; x: number; y: number }
 
@@ -63,7 +63,7 @@ export interface Host {
 }
 
 export interface Platform {
-  host(app: App, events: HostEvents): Host
+  host(window: Window, events: HostEvents): Host
   /** Pixels are premultiplied. */
   image(url: string): Promise<{ width: number; height: number; pixels: Uint8ClampedArray<ArrayBuffer> }>
   /** One array per channel. */

@@ -3,7 +3,7 @@
 
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import type { App } from '../game'
+import type { Window } from '../game'
 import { shader } from '../gpu/shader'
 import { setPlatform, type Host, type HostEvents } from '../platform'
 import { readWav } from '../sound/wav'
@@ -39,11 +39,11 @@ class WindowsHost implements Host {
   private closed = false
   private quitting = false
 
-  constructor(app: App, private events: HostEvents) {
+  constructor(config: Window, private events: HostEvents) {
     const controls = (this.controls = new Controls(() => events.repaint()))
     this.inputs = controls.focus
     const ready = () => this.listening
-    this.window = new NativeWindow(app.title ?? 'glyde', app.width ?? 1280, app.height ?? 720, {
+    this.window = new NativeWindow(config.title ?? 'glyde', config.width ?? 1280, config.height ?? 720, {
       key: (code, down, shift) => {
         if (!ready()) return
         // Letting go always counts, or a key could stay down.
@@ -133,7 +133,7 @@ setPlatform({
       renameSync(`${file}.new`, file)
     },
   },
-  host: (app, events) => new WindowsHost(app, events),
+  host: (config, events) => new WindowsHost(config, events),
   measurer: gdiMeasurer,
   // Web addresses only: Windows would start a program just as happily.
   openLink: (url) => { if (/^https?:\/\//.test(url)) shell().ShellExecuteW(null, wide('open'), wide(url), null, null, 1) },

@@ -12,8 +12,11 @@ import { paintUI } from './ui/paint'
 
 export type SceneClass = new () => Scene
 
-/** The entry point. `src/main.ts` exports a class that implements this as its default. */
-export interface App {
+/**
+ * The window of the game, and its entry point: `src/main.ts` exports a class that
+ * implements this as its default. In a browser it is the page, or a part of it.
+ */
+export interface Window {
   /** The first scene. */
   scene: SceneClass
   title?: string
@@ -30,22 +33,22 @@ export interface App {
   description?: string
 }
 
-/** Start an app. Import this from glyde/web or glyde/native. */
-export async function launch(Main: new () => App): Promise<Game> {
-  if (typeof Main !== 'function') throw new Error('The entry file must have a class that implements App as its default export')
-  const app = new Main()
-  if (typeof app.scene !== 'function') throw new Error(`${Main.name || 'The app'} needs a \`scene\``)
-  const game = new Game(app)
+/** Open the window of a game. Import this from glyde/web or glyde/native. */
+export async function launch(Main: new () => Window): Promise<Game> {
+  if (typeof Main !== 'function') throw new Error('The entry file must have a class that implements Window as its default export')
+  const window = new Main()
+  if (typeof window.scene !== 'function') throw new Error(`${Main.name || 'The window'} needs a \`scene\``)
+  const game = new Game(window)
   try {
     await game.start()
   } catch (error) {
-    if (app.failed) {
+    if (window.failed) {
       game.stop()
-      app.failed(error)
+      window.failed(error)
     }
     throw error
   }
-  app.ready?.(game)
+  window.ready?.(game)
   return game
 }
 
@@ -74,8 +77,8 @@ export class Game {
   private stopped = false
   private turn = 0
 
-  constructor(readonly app: App) {
-    this.host = platform().host(app, {
+  constructor(readonly window: Window) {
+    this.host = platform().host(window, {
       frame: (now) => {
         this.requested = false
         if (!this.stopped) this.frame(now)
@@ -105,9 +108,9 @@ export class Game {
   get renderer() { return this.host.renderer }
 
   async start(): Promise<this> {
-    await this.host.open(this.app.title)
+    await this.host.open(this.window.title)
     this.renderer.onRestore = () => { this.layoutDirty = this.paintDirty = true; this.wake() }
-    await this.go(this.app.scene)
+    await this.go(this.window.scene)
     this.host.listen()
     return this
   }

@@ -1,6 +1,6 @@
 // Runs a game in a browser: WebGPU, Web Audio, and real DOM elements for the UI.
 
-import type { App } from '../game'
+import type { Window } from '../game'
 import { setPlatform, type Host, type HostEvents } from '../platform'
 import type { InkInput } from '../ui/focus'
 import type { UINode } from '../ui/node'
@@ -27,8 +27,8 @@ class BrowserHost implements Host {
   private request = 0
   private off = new AbortController()
 
-  constructor(private app: App, private events: HostEvents) {
-    this.element.style.cssText = app.parent ? 'position:absolute;inset:0' : 'position:fixed;inset:0'
+  constructor(private config: Window, private events: HostEvents) {
+    this.element.style.cssText = config.parent ? 'position:absolute;inset:0' : 'position:fixed;inset:0'
     this.canvas.style.cssText = 'position:absolute;inset:0;touch-action:none'
     this.canvas.setAttribute('aria-hidden', 'true')
     this.mirror = new Mirror(() => this.dpr, () => events.repaint())
@@ -39,7 +39,7 @@ class BrowserHost implements Host {
 
   async open(title: string | undefined): Promise<void> {
     if (title !== undefined) document.title = title
-    ;(this.app.parent ?? document.body).append(this.element)
+    ;(this.config.parent ?? document.body).append(this.element)
     try {
       await Promise.all([this.renderer.ready, document.fonts.ready])
     } catch (error) {
@@ -112,7 +112,7 @@ async function read(url: string): Promise<Response> {
 }
 
 setPlatform({
-  host: (app, events) => new BrowserHost(app, events),
+  host: (config, events) => new BrowserHost(config, events),
   measurer: browserMeasurer,
   memory: {
     read: (name) => localStorage.getItem(`glyde:${name}`),

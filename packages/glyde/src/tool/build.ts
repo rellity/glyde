@@ -8,7 +8,7 @@ import { ShaderCompiler } from './shader'
 
 export type Target = 'web' | 'native'
 export interface BuildOptions {
-  /** Folder of the game, or anything in it. Its `src/main.ts` exports the App. */
+  /** Folder of the game, or anything in it. Its `src/main.ts` exports the Window. */
   root: string
   target: Target
   /** Web: a folder. Native: the .exe file. Leave out to keep the result in memory. */
@@ -129,7 +129,7 @@ async function hideConsole(exe: string): Promise<string> {
   return `; ${(file.size / 1024 / 1024).toFixed(0)} MB with the runtime`
 }
 
-/** Text that the App class sets. Search engines and tabs like to know it before the game runs. */
+/** Text that the Window class sets. Search engines and tabs like to know it before the game runs. */
 async function field(root: string, name: string): Promise<string | undefined> {
   return (await Bun.file(join(root, 'src/main.ts')).text()).match(new RegExp(`\\b${name}\\s*=\\s*(['"\`])(.*?)\\1`))?.[2]
 }

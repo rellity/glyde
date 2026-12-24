@@ -23,6 +23,6 @@ export { box, button, column, each, heading, image, input, link, row, span, stac
 export type { Child, Span, StyleValue, TextContent } from './ui/node'
 export { Camera, Scene, simulate } from './scene'
 export { Game } from './game'
-export type { App, SceneClass } from './game'
+export type { Window, SceneClass } from './game'
 export { Input } from './input'
 export type { Pointer } from './input'

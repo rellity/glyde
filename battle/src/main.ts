@@ -1,7 +1,7 @@
-import type { App } from 'glyde'
+import type { Window } from 'glyde'
 import { Arena } from './arena'
 
-export default class Main implements App {
+export default class Main implements Window {
   title = 'Cinderfall: a glyde battle'
   scene = Arena
 }

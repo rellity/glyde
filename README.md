@@ -9,10 +9,10 @@ work, although the GPU draws everything.
 
 ```ts
 // src/main.ts
-import type { App } from 'glyde'
+import type { Window } from 'glyde'
 import { Sandbox } from './sandbox'
 
-export default class Main implements App {
+export default class Main implements Window {
   title = 'My game'
   scene = Sandbox
 }
@@ -47,7 +47,7 @@ if (game.canQuit) game.quit()                                             // nat
 | You have | Use |
 |---|---|
 | Many similar things | **ECS**: `Component`, `System` |
-| One thing with a lifetime | **Classes**: `App`, `Scene`, `Entity` |
+| One thing with a lifetime | **Classes**: `Window`, `Scene`, `Entity` |
 | A description of a screen | **Functions**: `column`, `text`, `button`, with signals |
 
 ## World
@@ -189,7 +189,7 @@ files. Anything that cannot work on a GPU is an error that shows the line.
 | Screen readers, find in page, selecting text, IME | yes | not yet |
 
 Games import only `glyde`. The build adds one platform, and fails if any code of the other ends up in the result.
-In native games F11 and Alt+Enter switch to the full screen. `App.width` and `App.height` set the size of the window.
+In native games F11 and Alt+Enter switch to the full screen. `Window.width` and `Window.height` set the size of the window.
 The .exe is about 110 MB, nearly all of it Bun's runtime. It is not signed, so Windows may warn about it.
 
 ## Commands
