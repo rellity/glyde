@@ -93,6 +93,12 @@ Images are textures of their own, so a change of image also splits the batch. Pi
 between two texels, one screen pixel wide, which keeps it even at any zoom and rotation.
 Sorting by `z` and writing 10,000 sprites takes about 3.5 ms per frame on the CPU (Bun, this container).
 
+Colors are premultiplied, so light needs no other blend mode: a pixel with color but without alpha only adds. `GLOW` is one bit
+in the kind of a quad, and glowing things share draw calls with everything else.
+
+The pieces of a line are cut where they meet. Both work out from the same numbers on which side a pixel is, because rounding
+in two different ways left holes. A transition is one more quad over the interface, and below the filter.
+
 ## Scripts
 A battle is a sequence, and sequences are awkward as systems: each one becomes a state machine with timers. A script is
 a generator that the scene advances once per step. Promises would do the same, but they run in real time: they would not

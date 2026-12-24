@@ -113,6 +113,16 @@ const dust = new Particles({ life: [0.2, 0.5], size: 6, sizeTo: 0 })   // goes i
 dust.burst(x, y, 20)
 ```
 
+## Light, trails and transitions
+
+```ts
+this.game?.go(Level, fade())                     // also wipe(angle), iris({ at: hero }), or transition(yourShader)
+world.spawn(Transform, circle(20, '#ffb52e', { glow: true }))                  // adds light. Sprites and particles can too
+world.spawn(Transform, line([0, 0, 40, 10, 80, 0], '#fff', { width: 3 }))
+hero.add(Trail.with({ seconds: 0.3, width: 10 }))                              // with `trails` in `systems`
+world.spawn(Transform, Backdrop.with({ sheet: hills, follow: 0.3, repeat: 'x' }))   // far away
+```
+
 ## When something goes wrong
 
 An error in a step ends the scene and shows a screen that says what happened, with a button to start again. While you develop,

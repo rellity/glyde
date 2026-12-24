@@ -27,20 +27,20 @@ export function worldPlace(entity: Entity): Place {
   return at
 }
 
-/** A rounded rectangle, drawn centred on the Transform. Higher `z` is drawn later. `value` is a number for the shader. */
+/** A rounded rectangle, drawn centred on the Transform. Higher `z` is drawn later. `value` is a number for the shader. With `glow` it adds its light to what is behind it. */
 export const Shape = new Component({
   width: 10, height: 10, radius: 0, fill: 0xffffffff, border: 0, borderWidth: 0, z: 0, shader: null as Shader | null,
-  value: 0,
+  value: 0, glow: false,
 })
 
 /**
  * A frame of a Sheet. Width and height of 0 mean the size of the frame. The
  * anchor is the point of the image that sits on the Transform, from 0 to 1.
- * `flash` covers the image with a color, as strongly as its alpha says.
+ * `flash` covers the image with a color, as strongly as its alpha says. With `glow` it adds its light to what is behind it.
  */
 export const Sprite = new Component({
   sheet: null as Sheet | null, frame: 0, width: 0, height: 0, anchorX: 0.5, anchorY: 0.5, flip: false,
-  tint: 0xffffffff, flash: 0, z: 0,
+  tint: 0xffffffff, flash: 0, z: 0, glow: false,
 })
 
 /** Plays a Clip on the entity's Sprite. Needs `animate` in the scene's systems. */
@@ -74,7 +74,7 @@ export function layers<const N extends readonly string[]>(...names: N): Record<N
   return Object.fromEntries(names.map((n, i) => [n, 2 << i])) as Record<N[number], number>
 }
 
-export interface ShapeOptions { border?: ColorInput; borderWidth?: number; z?: number; shader?: Shader; value?: number }
+export interface ShapeOptions { border?: ColorInput; borderWidth?: number; z?: number; shader?: Shader; value?: number; glow?: boolean }
 
 export const rect = (width: number, height: number, fill: ColorInput, options: ShapeOptions & { radius?: number } = {}): Part =>
   Shape.with({ width, height, ...options, fill: color(fill), border: options.border === undefined ? 0 : color(options.border) })

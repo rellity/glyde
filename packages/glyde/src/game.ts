@@ -8,6 +8,7 @@ import { platform, type Host } from './platform'
 import type { Scene } from './scene'
 import { Crash } from './crash'
 import { Audio } from './sound/sound'
+import type { Stage, Transition } from './transition'
 import { layout } from './ui/layout'
 import { animating, Box, type UINode } from './ui/node'
 import { paintUI } from './ui/paint'
@@ -83,6 +84,7 @@ export class Game {
   private world = new Quads()
   private ui = new Quads()
   private notes = new Quads()
+  private curtains = new Quads()
   /** Collision outlines and frame times. F2 shows and hides them while you develop. */
   debug: DebugView | null = null
   private root: UINode = new Box(null, null)
@@ -106,8 +108,8 @@ export class Game {
       },
       key: (code, down) => {
         // Holding a key down repeats it.
-        const fresh = down && !this.input.down(code)
-        if (down) this.input.press(code)
+        const fresh = down && !this.input.down(code) && !this.closing
+        if (down && !this.closing) this.input.press(code)
         else this.input.release(code)
         if (fresh && code === 'F2' && process.env.NODE_ENV === 'development') this.debug = this.debug ? null : new DebugView()
         if (fresh) { this.scene.keyDown(code); this.skip() }
@@ -115,8 +117,8 @@ export class Game {
       },
       blur: () => this.input.clear(),
       pad: (code, value) => {
-        const fresh = value >= 0.5 && !this.input.down(code)
-        if (value > 0) this.input.press(code, value)
+        const fresh = value >= 0.5 && !this.input.down(code) && !this.closing
+        if (value > 0 && !this.closing) this.input.press(code, value)
         else this.input.release(code)
         if (fresh) { this.scene.keyDown(code); this.skip() }
         this.wake()
@@ -125,6 +127,7 @@ export class Game {
       pointer: (kind, id, screenX, screenY, button) => {
         const { scene } = this
         const p = { id, ...scene.camera.toWorld(screenX, screenY), screenX, screenY, button }
+        if (this.closing && kind !== 'up') return
         if (kind === 'down') { scene.pointerDown(p); this.skip() }
         else if (kind === 'move') scene.pointerMove(p)
         else scene.pointerUp(p)
@@ -192,24 +195,51 @@ export class Game {
   private onScene = () => {}
   private going: Promise<void> | null = null
 
-  /** Switch to another scene. The current one keeps running until the new one's assets are loaded. */
-  go(next: SceneClass): Promise<void> { return (this.going = this.open(next)) }
+  /**
+   * Switch to another scene. The current one keeps running until the new one's assets are loaded.
+   * With a transition such as `fade()`, the picture closes in the meantime, and then opens on the new scene.
+   */
+  go(next: SceneClass, how?: Transition): Promise<void> { return (this.going = this.open(next, how ?? null)) }
 
-  private async open(next: SceneClass): Promise<void> {
+  /** What covers the picture, how much of it, and what waits for that. */
+  private curtain: { how: Transition; covered: number; opening: boolean; closed: (() => void) | null } | null = null
+  /** The player has seen the last of this scene, so it does not hear from them any more. */
+  private get closing(): boolean { return this.curtain !== null && !this.curtain.opening }
+
+  private close(how: Transition): Promise<void> | null {
+    const { curtain } = this
+    curtain?.closed?.()
+    // Nobody has to wait for a picture that is not there.
+    const covered = curtain?.covered ?? (this.scene ? 0 : 1)
+    const next = (this.curtain = { how, covered, opening: false, closed: null as (() => void) | null })
+    this.input.clear()
+    this.wake()
+    return covered < 1 ? new Promise((resolve) => { next.closed = resolve }) : null
+  }
+
+  private async open(next: SceneClass, how: Transition | null): Promise<void> {
     const scene = new next()
     const turn = ++this.turn
-    if (scene.assets.length) {
-      await Promise.all(scene.assets.map((s) => s.load()))
+    const first = !this.scene || this.scene === this.intro?.scene
+    const closed = how && !first && this.close(how)
+    try {
+      if (scene.assets.length) await Promise.all(scene.assets.map((s) => s.load()))
+    } catch (error) {
+      // There is no new scene, so the old one has to be seen again.
+      if (turn === this.turn && this.curtain) { this.curtain.closed?.(); this.curtain.opening = true; this.wake() }
+      throw error
     }
+    await closed
     // The game begins when it can be seen.
     if (this.intro) await this.intro.seen
     else if (!this.scene) await this.host.splash?.played()
-    const first = !this.scene
+    const alone = !this.scene
     // Another switch was asked for in the meantime.
     if (turn !== this.turn || this.stopped) return
+    this.curtain = how && { how, covered: 1, opening: true, closed: null }
     try { this.show(scene) } catch (error) {
       // The first one tells `launch`. After that there is something on screen that can say it.
-      if (first) throw error
+      if (alone) throw error
       this.crash(error)
     }
   }
@@ -252,6 +282,8 @@ export class Game {
     if (this.scene instanceof Crash) return
     try { this.leave() } catch (e) { console.error(e) }
     this.scene = undefined as never
+    this.curtain?.closed?.()
+    this.curtain = null
     animating.clear()
     this.show(new Crash(error, () => { void this.begin().catch((e) => this.crash(e)) }, process.env.NODE_ENV === 'development'))
   }
@@ -417,6 +449,8 @@ export class Game {
       debug.text(this.notes, scene, renderer.atlas, dpr)
       lists.push({ quads: this.notes, view: { ...flat, scale: dpr } })
     }
+    const moved = this.draw(dt, scene, blend)
+    if (moved) lists.push({ quads: this.curtains, view: flat })
     const cover = this.host.cover?.()
     if (cover) lists.push({ quads: cover, view: flat })
     renderer.draw(lists, color(scene.background), (now - this.started) / 1000, scene.filter)
@@ -425,7 +459,28 @@ export class Game {
       step: stepping, draw: performance.now() - drawing - stepping,
       quads: this.world.count + this.ui.count, calls: this.world.batches.length + this.ui.batches.length,
     })
-    this.rest(moving || animating.size > 0 || this.usesShader || scene.filter !== null || Boolean(cover) || this.frames === 1)
+    this.rest(moving || animating.size > 0 || this.usesShader || scene.filter !== null || moved || Boolean(cover) || this.frames === 1)
+  }
+
+  /** Moves the curtain and draws it. False if there is none. */
+  private draw(dt: number, scene: Scene, blend: number): boolean {
+    const { curtain } = this
+    if (!curtain) return false
+    const by = dt / Math.max(1e-3, curtain.how.seconds / 2)
+    // The first picture of a new scene can take long. It should not miss the opening.
+    curtain.covered = curtain.opening ? curtain.covered - Math.min(by, 0.1) : curtain.covered + by
+    if (curtain.covered <= 0 && curtain.opening) { this.curtain = null; return false }
+    curtain.covered = Math.min(1, curtain.covered)
+    const { dpr, pixelWidth: width, pixelHeight: height } = this.host
+    const { camera } = scene
+    const stage: Stage = { width, height, dpr, toScreen: (at) => {
+      const { x, y } = 'alive' in at ? scene.placeOf(at, blend) : at
+      return { x: width / 2 + (x - camera.viewX) * camera.zoom * dpr, y: height / 2 + (y - camera.viewY) * camera.zoom * dpr }
+    } }
+    this.curtains.clear()
+    curtain.how.draw(this.curtains, curtain.covered, curtain.opening, stage)
+    if (curtain.covered >= 1 && curtain.closed) { curtain.closed(); curtain.closed = null }
+    return true
   }
 
   /** Until the next frame, or until something happens. */

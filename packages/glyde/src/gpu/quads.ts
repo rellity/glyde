@@ -5,7 +5,9 @@ import type { Sheet } from './sheet'
 
 /** Values per quad. The layout matches the vertex buffer in renderer.ts. */
 export const STRIDE = 21
-export const KIND = { shape: 0, mask: 1, shadow: 2, image: 3, sprite: 4 } as const
+export const KIND = { shape: 0, mask: 1, shadow: 2, image: 3, sprite: 4, /** From x, y to the point in place of the half size. */ line: 5 } as const
+/** Added to a kind: light on top of what is there, instead of covering it. */
+export const GLOW = 8
 
 export type Rect = readonly [left: number, top: number, right: number, bottom: number]
 export const NO_CLIP: Rect = [-1e9, -1e9, 1e9, 1e9]

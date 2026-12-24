@@ -7,6 +7,7 @@ import { Crash } from '../packages/glyde/src/crash'
 import { launch, type Game } from '../packages/glyde/src/game'
 import { platform, setPlatform, type HostEvents } from '../packages/glyde/src/platform'
 import { Scene } from '../packages/glyde/src/scene'
+import { fade } from '../packages/glyde/src/transition'
 import { text } from '../packages/glyde/src/ui/node'
 import { isMarked, web } from '../packages/glyde/src/mark'
 import { web as nativeWeb } from '../packages/glyde/src/native/web'
@@ -297,5 +298,69 @@ describe('splash', () => {
     events.key('Enter', true)
     await done
     expect(game.scene).toBeInstanceOf(Level)
+  })
+})
+
+describe('transitions', () => {
+  class Next extends Level {}
+  const closing = fade({ seconds: 0.4 })
+  test('the old scene goes on until it is covered, without its player', async () => {
+    const game = await start(Level)
+    const old = game.scene
+    const done = game.go(Next, closing)
+    frames(6)
+    await Bun.sleep(1)
+    expect(game.scene).toBe(old)
+    const { steps } = old
+    let pressed = 0
+    old.keyDown = () => { pressed++ }
+    events.key('Space', true)
+    expect([pressed, game.input.down('Space')]).toEqual([0, false])
+    frames(3)
+    expect(old.steps).toBeGreaterThan(steps)
+    frames(6)
+    await done
+    expect(game.scene).toBeInstanceOf(Next)
+    // The new one listens while it opens.
+    events.key('Enter', true)
+    expect(game.input.down('Enter')).toBe(true)
+  })
+  test('a scene that cannot load opens the old one again', async () => {
+    const game = await start(Level)
+    class Broken extends Level { assets = [{ load: async () => { throw new Error('no file') } }] as never }
+    const done = game.go(Broken, closing)
+    await expect(done).rejects.toThrow('no file')
+    frames(30)
+    events.key('Space', true)
+    expect(game.input.down('Space')).toBe(true)
+  })
+  test('the last wish counts, with or without a transition', async () => {
+    const game = await start(Level)
+    class Third extends Level {}
+    const a = game.go(Next, closing)
+    frames(4)
+    const b = game.go(Third, closing)
+    frames(20)
+    await Promise.all([a, b])
+    expect(game.scene).toBeInstanceOf(Third)
+    const c = game.go(Next, closing), d = game.go(Level)
+    await d
+    expect(game.scene.constructor).toBe(Level)
+    frames(20)
+    await c
+    expect(game.scene.constructor).toBe(Level)
+    events.key('Space', true)
+    expect(game.input.down('Space')).toBe(true)
+  })
+  test('the game rests again when it is open', async () => {
+    class Still extends Scene {}
+    const game = await start(Still as never)
+    frames(5)
+    expect(wanted).toBe(false)
+    const done = game.go(Still, closing)
+    frames(20)
+    await done
+    frames(40)
+    expect(wanted).toBe(false)
   })
 })

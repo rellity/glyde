@@ -3,6 +3,7 @@ import { Balls } from './demos/balls'
 import { Boxes } from './demos/boxes'
 import { Buttons } from './demos/buttons'
 import { Climb } from './demos/climb'
+import { Comets } from './demos/comets'
 import { Counter } from './demos/counter'
 import { Crates } from './demos/crates'
 import { Fountain } from './demos/fountain'
@@ -19,6 +20,7 @@ import balls from './demos/balls.ts?source'
 import boxes from './demos/boxes.ts?source'
 import buttons from './demos/buttons.ts?source'
 import climb from './demos/climb.ts?source'
+import comets from './demos/comets.ts?source'
 import counter from './demos/counter.ts?source'
 import crates from './demos/crates.ts?source'
 import fountain from './demos/fountain.ts?source'
@@ -291,6 +293,32 @@ const entries: Entry[] = [
     demo: Sparks, hint: 'Click for a burst.', note: 'Two kinds of particles follow the ball. A click adds a burst and shakes the camera.', source: [sparks],
   },
   {
+    id: 'looks', group: 'World', title: 'Light, trails and transitions',
+    lead: 'Small things that make a game look finished.',
+    body: [
+      { h: 'From scene to scene' },
+      'Give `game.go` a transition. The picture closes while the next scene loads, and then opens on it:',
+      { code: "class Level extends Scene {\n  hero = this.world.spawn(Transform)\n  won() { this.game?.go(Level, fade()) }\n  lost() { this.game?.go(Level, iris({ at: this.hero, seconds: 1.2 })) }\n  next() { this.game?.go(Level, wipe(90, { color: '#1d2737' })) }\n}" },
+      { list: [
+        ['fade()', 'Through one color.'],
+        ['wipe(angle)', 'A straight edge. 0 degrees goes from left to right, 90 from top to bottom.'],
+        ['iris()', 'A round hole that closes on the middle, or on something in the world.'],
+      ] },
+      'The old scene goes on while it closes, but the player cannot do anything in it any more. For one of your own, write a shader. Its `value` goes from 0, where all can be seen, to 1, where nothing can:',
+      { code: "const blinds = shader(({ x, color, value }) =>\n  fract(x * 8) < value ? color : '#00000000')\n\nclass Menu extends Scene {\n  start() { this.game?.go(Scene, transition(blinds, 0.8)) }\n}" },
+      { h: 'Light' },
+      'With `glow`, a shape or sprite adds its color to what is behind it, as light does. Red and green make yellow. Particles can do it too.',
+      { code: "const glow = true\nworld.spawn(Transform, circle(30, '#ff7a1a', { glow }))\nconst sparks = new Particles({ glow, colors: ['#ffd60a', '#ff000000'] })" },
+      { h: 'Lines and trails' },
+      { code: "world.spawn(Transform, line([0, 0, 40, 20, 80, 0], '#fff', { width: 4 }))\n\nclass Night extends Scene {\n  systems = [trails]            // after what moves things\n  star = this.world.spawn(Transform, Trail.with({\n    seconds: 0.5, width: 12,\n    color: rgb(255, 214, 10), colorTo: rgb(255, 0, 0, 0),\n  }))\n}" },
+      'The points of a line are x, y, x, y and so on, seen from its `Transform`. Clear lines have no darker spots where their pieces meet. If something with a trail jumps to another place, empty the trail with `points.length = 0`.',
+      { h: 'Far away' },
+      'A `Backdrop` moves less than the world in front of it. `follow: 0` stays on the screen, and `follow: 1` moves with everything else.',
+      { code: "import hillsPng from './hills.png'\n\nconst hills = new Sheet(hillsPng)\nworld.spawn(Transform, Backdrop.with({\n  sheet: hills, follow: 0.3, repeat: 'x', driftX: -4,\n}))" },
+    ],
+    demo: Comets, hint: 'Watch what happens where they meet.', note: 'Two backdrops, a line, and three comets with trails that glow.', source: [comets],
+  },
+  {
     id: 'sound', group: 'World', title: 'Sound',
     lead: 'Play files, or make sounds from a formula.',
     body: [
@@ -478,6 +506,9 @@ const entries: Entry[] = [
         ['TileMap, TileMapOptions, TileSign, TileKind, Tiles', 'Levels made of tiles.'],
         ['tiled, TiledMap, TiledObject', 'Reads maps of the Tiled editor.'],
         ['Particles, ParticleOptions, Range', 'Dust, sparks and smoke.'],
+        ['Line, line, LineOptions, Trail, trails', 'Lines, and what fast things leave behind.'],
+        ['Backdrop', 'Pictures far away.'],
+        ['fade, wipe, iris, transition, Transition, TransitionOptions, Stage', 'What covers the picture between two scenes.'],
         ['Script, Wait, Task, tween, ease, Ease', 'Things that happen in order.'],
         ['Audio, Sound, synth, PlayOptions, Voice', 'Sound.'],
       ] },

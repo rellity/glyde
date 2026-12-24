@@ -8,7 +8,7 @@ A 2D game engine for the web (WebGPU) and Windows (Direct3D 11). Read `README.md
   `platformer`: Ember, which uses collisions, actions, tiles, the camera and particles. `platformer/tools/make.mjs` draws its art and writes `src/level.json`, a map for Tiled. `tests/platformer.test.ts` plays each part of the level.
   `site`: the documentation, a glyde game that runs other scenes. `.github/workflows/site.yml` checks everything and deploys it.
 - A new export has to be listed on the reference page in `site/src/pages.ts`. Samples there are type-checked by `tests/site.test.ts`.
-- Checks: `bun test tests`, `bun run typecheck`, `node tests/browser.mjs [dpr ...]`. `node tests/battle.mjs [menu|wide|phone ...]`, `node tests/lastlight.mjs [wide|phone]`, `node tests/platformer.mjs [wide|phone|crash]`, `node tests/web.mjs`, `node tests/shader.mjs`, `node tests/splash.mjs`, `node tests/site.mjs [wide|phone]`.
+- Checks: `bun test tests`, `bun run typecheck`, `node tests/browser.mjs [dpr ...]`. `node tests/battle.mjs [menu|wide|phone ...]`, `node tests/lastlight.mjs [wide|phone]`, `node tests/platformer.mjs [wide|phone|crash]`, `node tests/web.mjs`, `node tests/shader.mjs`, `node tests/splash.mjs`, `node tests/looks.mjs`, `node tests/site.mjs [wide|phone]`.
   DPRs and parts can run in separate processes.
   Look at the screenshots in `tests/out`. Native builds have no automatic check beyond `tests/engine.test.ts`: run the .exe.
 

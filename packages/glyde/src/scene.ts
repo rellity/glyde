@@ -5,15 +5,19 @@ import { compose, Label, Shape, Sprite, Transform, type Place } from './componen
 import { World, type Entity, type Runner } from './ecs/world'
 import type { Game } from './game'
 import type { Atlas } from './gpu/atlas'
-import { KIND, NO_CLIP, type Quads } from './gpu/quads'
+import { GLOW, KIND, NO_CLIP, type Quads } from './gpu/quads'
 import type { Shader } from './gpu/shader'
 import type { Sheet } from './gpu/sheet'
 import { actionsOf, Input, type Actions, type Pointer } from './input'
 import { Camera } from './camera'
+import { Backdrop, drawBackdrop } from './backdrop'
+import { drawLine, drawTrail, Line, Trail } from './line'
 import { Tiles } from './tiles'
 import { Audio, type Sound } from './sound/sound'
 import { DEFAULT_FONT } from './ui/layout'
 import type { Child } from './ui/node'
+
+const NONE = { entities: [] as number[], count: 0 }
 
 /** One screen of the game: a menu, a level. Extend it and override what you need. */
 export class Scene {
@@ -152,10 +156,12 @@ export class Scene {
     const s = world.store(Shape)
     const p = world.store(Sprite)
     const l = world.store(Label)
-    const kinds = [Shape, Sprite, Label, Tiles].map((c) => world.query([Transform, c]))
+    // By the number that they have below. 4 is for systems that draw.
+    const types = [Shape, Sprite, Label, Tiles, null, Line, Trail, Backdrop]
+    const kinds = types.map((c) => (c ? world.query([Transform, c]) : NONE))
     const drawers = this.systems.filter((r) => r.draw)
     const g = world.store(Tiles)
-    const depths: ArrayLike<number>[] = [s.z, p.z, l.z, g.z]
+    const depths: ArrayLike<number>[] = [s.z, p.z, l.z, g.z, [], world.store(Line).z, world.store(Trail).z, world.store(Backdrop).z]
     const depth = (item: number) => ((item & 7) === 4 ? drawers[(item >> 3) - world.capacity].z ?? 0 : depths[item & 7][item >> 3])
     // An entity can have several of these. Each item is a row times 8, plus its kind.
     const order: number[] = []
@@ -183,6 +189,12 @@ export class Scene {
         continue
       }
       this.drawnAt(e, blend, at)
+      if (kind > 4) {
+        if (kind === 5) drawLine(quads, world, e, at)
+        else if (kind === 6) drawTrail(quads, world, e, at, (1 - blend) / this.stepRate)
+        else drawBackdrop(quads, world, e, at, { x: this.camera.viewX, y: this.camera.viewY }, view, (this.steps + blend - 1) / this.stepRate, { zoom: this.camera.zoom * dpr, ...this.pixels(dpr) })
+        continue
+      }
       const { rotation, scale } = at
       let { x, y } = at
       if (kind === 2) {
@@ -209,11 +221,11 @@ export class Scene {
       const reach = hx + hy
       if (x + reach < view.left || x - reach > view.right || y + reach < view.top || y - reach > view.bottom) continue
       if (kind === 0) {
-        quads.add(KIND.shape, x, y, hx, hy, s.fill[e], NO_CLIP, s.radius[e] * scale, s.border[e], s.borderWidth[e] * scale,
+        quads.add(s.glow[e] ? KIND.shape | GLOW : KIND.shape, x, y, hx, hy, s.fill[e], NO_CLIP, s.radius[e] * scale, s.border[e], s.borderWidth[e] * scale,
           rotation, 0, s.fill[e], s.shader[e] ? s.value[e] : 0, undefined, s.shader[e])
       } else {
         const [u0, v0, u1, v1] = sheet!.rect(p.frame[e])
-        quads.add(KIND.sprite, x, y, hx, hy, p.tint[e], NO_CLIP, 0, 0, 0, rotation, 0, p.flash[e], sheet!.smooth ? 1 : 0,
+        quads.add(p.glow[e] ? KIND.sprite | GLOW : KIND.sprite, x, y, hx, hy, p.tint[e], NO_CLIP, 0, 0, 0, rotation, 0, p.flash[e], sheet!.smooth ? 1 : 0,
           p.flip[e] ? [u1, v0, u0, v1] : [u0, v0, u1, v1], null, sheet)
       }
     }

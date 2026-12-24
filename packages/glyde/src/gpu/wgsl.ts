@@ -34,15 +34,21 @@ struct GlOut {
 @vertex fn gl_vertex(@builtin(vertex_index) i: u32, in: GlIn) -> GlOut {
   let corner = vec2f(f32(i & 1u), f32(i >> 1u)) * 2 - 1;
   let scale = gl_view.scale;
-  let half = in.rect.zw * scale;
+  let kind = in.extra.y % 8;
+  // A line goes from one point to another, and has no half size of its own.
+  let isLine = kind == 5;
+  let way = in.rect.zw - in.rect.xy;
+  let half = select(in.rect.zw, vec2f(length(way) / 2, max(in.shape.x, in.shape.y)), isLine) * scale;
+  let middle = select(in.rect.xy, (in.rect.xy + in.rect.zw) / 2, isLine);
+  let turn = select(in.shape.z, atan2(way.y, way.x), isLine);
   // Room for antialiasing and blur. Text maps texels to pixels exactly, so it gets none.
-  let isText = in.extra.y == 1 || in.extra.y == 3;
+  let isText = kind == 1 || kind == 3;
   let grow = select(1 + in.shape.w * scale, 0, isText);
   let local = corner * (half + grow);
   let across = corner * (half + grow) / max(half, vec2f(1e-6));
-  let c = cos(in.shape.z);
-  let s = sin(in.shape.z);
-  let p = in.rect.xy * scale + gl_view.offset + vec2f(local.x * c - local.y * s, local.x * s + local.y * c);
+  let c = cos(turn);
+  let s = sin(turn);
+  let p = middle * scale + gl_view.offset + vec2f(local.x * c - local.y * s, local.x * s + local.y * c);
   var out: GlOut;
   out.position = vec4f(p.x / gl_view.size.x * 2 - 1, 1 - p.y / gl_view.size.y * 2, 0, 1);
   out.local = local;
@@ -56,6 +62,11 @@ struct GlOut {
   out.extra = in.extra;
   out.offset = in.uv.xy * scale;
   out.frame = vec4f(min(in.uv.xy, in.uv.zw), max(in.uv.xy, in.uv.zw));
+  if (isLine) {
+    // Both ends in pixels, and the direction in which each is cut.
+    out.frame = vec4f(in.rect.xy * scale + gl_view.offset, in.rect.zw * scale + gl_view.offset);
+    out.border = in.uv;
+  }
   return out;
 }
 
@@ -64,6 +75,7 @@ fn gl_distance(p: vec2f, half: vec2f, radius: f32) -> f32 {
   let q = abs(p) - half + r;
   return length(max(q, vec2f(0))) + min(max(q.x, q.y), 0) - r;
 }
+fn gl_beyond(at: vec2f, cut: vec2f, way: vec2f) -> bool { return dot(at - cut, way) >= 0; }
 fn gl_premultiply(c: vec4f) -> vec4f { return vec4f(c.rgb * c.a, c.a); }
 
 // The picture that a filter works on, blended by hand like the sprites below.
@@ -80,9 +92,14 @@ fn gl_screen(x: f32, y: f32) -> vec4f {
 }
 
 @fragment fn gl_fragment(in: GlOut) -> @location(0) vec4f {
+  let color = gl_color(in, in.extra.y % 8);
+  // Colors are premultiplied, so one without alpha takes nothing away from what is below.
+  return vec4f(color.rgb, select(color.a, 0, in.extra.y >= 8));
+}
+
+fn gl_color(in: GlOut, kind: f32) -> vec4f {
   let at = in.position.xy;
   if (at.x < in.clip.x || at.y < in.clip.y || at.x > in.clip.z || at.y > in.clip.w) { discard; }
-  let kind = in.extra.y;
   if (kind == 1) { return gl_premultiply(in.fill) * textureLoad(gl_atlas, vec2i(in.uv), 0).a; }
   if (kind == 4) {
     let edge = clamp(0.5 - gl_distance(in.local, in.half, 0), 0, 1);
@@ -103,6 +120,16 @@ fn gl_screen(x: f32, y: f32) -> vec4f {
     return vec4f(mix(texel.rgb, in.fillTo.rgb * texel.a, in.fillTo.a), texel.a) * in.fill.a * edge;
   }
   if (kind == 3) { return textureLoad(gl_atlas, vec2i(in.uv), 0) * in.fill.a; }
+  if (kind == 5) {
+    // A piece of a line. The next one begins where this is cut, and gets the same result
+    // from the same numbers, so that each pixel belongs to exactly one of them.
+    let along = in.local.x;
+    if (any(in.border.xy != vec2f(0)) && !gl_beyond(in.position.xy, in.frame.xy, in.border.xy)) { return vec4f(0); }
+    if (any(in.border.zw != vec2f(0)) && gl_beyond(in.position.xy, in.frame.zw, in.border.zw)) { return vec4f(0); }
+    let t = clamp(along / max(in.half.x * 2, 0.001) + 0.5, 0, 1);
+    let far = length(vec2f(max(abs(along) - in.half.x, 0), in.local.y)) - mix(in.shape.x, in.shape.y, t);
+    return gl_premultiply(mix(in.fill, in.fillTo, t)) * clamp(0.5 - far, 0, 1);
+  }
   let d = gl_distance(in.local, in.half, in.shape.x);
   if (kind == 2) {
     // Nothing under the box itself, or it would show through a translucent fill.

@@ -1,6 +1,6 @@
 import { color, mix, type Color, type ColorInput } from './core/color'
 import type { Runner, World } from './ecs/world'
-import { KIND, NO_CLIP, type Quads } from './gpu/quads'
+import { GLOW, KIND, NO_CLIP, type Quads } from './gpu/quads'
 import type { Sheet } from './gpu/sheet'
 import type { Bounds } from './physics'
 
@@ -32,6 +32,8 @@ export interface ParticleOptions {
   sheet?: Sheet
   frames?: readonly number[]
   z?: number
+  /** Add their light to what is behind them. */
+  glow?: boolean
   /** More at once than this replace the oldest. */
   limit?: number
 }
@@ -116,7 +118,8 @@ export class Particles implements Runner {
 
   /** `ago` is how many seconds before the last step this picture is. */
   draw(quads: Quads, view: Bounds, ago: number): void {
-    const { sheet = null, round = 1 } = this.options
+    const { sheet = null, round = 1, glow = false } = this.options
+    const light = glow ? GLOW : 0
     for (let i = 0; i < this.count; i++) {
       const t = this.age[i] / this.life[i]
       const half = (this.from[i] + (this.to[i] - this.from[i]) * t) / 2
@@ -124,8 +127,8 @@ export class Particles implements Runner {
       if (half <= 0 || x + half * 2 < view.left || x - half * 2 > view.right || y + half * 2 < view.top || y - half * 2 > view.bottom) continue
       const shade = this.shades[Math.min(SHADES - 1, Math.floor(t * SHADES))]
       if (!(shade >>> 24)) continue
-      if (sheet) quads.add(KIND.sprite, x, y, half, half * sheet.frameHeight / sheet.frameWidth, shade, NO_CLIP, 0, 0, 0, this.turn[i], 0, 0, sheet.smooth ? 1 : 0, sheet.rect(this.frame[i]), null, sheet)
-      else quads.add(KIND.shape, x, y, half, half, shade, NO_CLIP, half * round, 0, 0, this.turn[i])
+      if (sheet) quads.add(KIND.sprite | light, x, y, half, half * sheet.frameHeight / sheet.frameWidth, shade, NO_CLIP, 0, 0, 0, this.turn[i], 0, 0, sheet.smooth ? 1 : 0, sheet.rect(this.frame[i]), null, sheet)
+      else quads.add(KIND.shape | light, x, y, half, half, shade, NO_CLIP, half * round, 0, 0, this.turn[i])
     }
   }
 }
