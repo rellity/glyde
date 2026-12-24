@@ -9,7 +9,7 @@ import { basename, join, resolve } from 'node:path'
 /** What a page needs to know about a splash scene. */
 export interface First { ground: `#${string}`; /** The interface, if it is marked with `@web`. */ html: string | null; notes: string }
 /** What `play.ts` finds out. */
-export interface Played { ground: `#${string}`; html: string | null; missing: string[] }
+export interface Played { ground: `#${string}`; html: string | null; missing: string[]; fonts: { name: string; file: string }[] }
 
 /** Images up to this size go into the page. Others would delay it, so they load beside it. */
 const INLINE = 48 * 1024
@@ -45,7 +45,7 @@ export async function firstOf(bundle: (source: string) => Promise<Map<string, Bl
     const [said] = await Promise.all([new Response(child.stderr).text(), child.exited])
     const result = Bun.file(join(folder, 'result.json'))
     if (!await result.exists()) throw new Error(child.signalCode ? 'it takes too long' : said.match(/^\s*(?:\w*[Ee]rror: )(.+)$/m)?.[1] ?? 'it stopped')
-    const { ground, html, missing } = await result.json() as Played
+    const { ground, html, missing, fonts } = await result.json() as Played
     if (html === null) return { ground, html, notes: '' }
 
     // Each is written once, however often it is used.
@@ -57,6 +57,11 @@ export async function firstOf(bundle: (source: string) => Promise<Map<string, Bl
       images.set(`--i${images.size}`, blob.size <= INLINE ? `data:image/${type};base64,${Buffer.from(await blob.arrayBuffer()).toString('base64')}` : `./${name}`)
       text = text.replaceAll(`url(glyde:${name})`, `var(--i${images.size - 1})`)
     }
+    const faces = await Promise.all(fonts.map(async ({ name, file }) => {
+      const blob = files.get(file)!
+      return `@font-face { font-family: "${name}"; src: url(${blob.size <= INLINE ? `data:font/ttf;base64,${Buffer.from(await blob.arrayBuffer()).toString('base64')}` : `./${file}`}); }`
+    }))
+    if (faces.length) text = `<style>${faces.join('\n')}</style>${text}`
     if (images.size) text = `<style>#glyde-splash { ${[...images].map(([name, url]) => `${name}: url(${url});`).join(' ')} }</style>${text}`
     return { ground, html: text, notes: `splash ${(text.length / 1024).toFixed(1)} kB in the page${missing.length ? `, without ${missing.join(' and ')}` : ''}` }
   } finally { await rm(folder, { recursive: true, force: true }) }

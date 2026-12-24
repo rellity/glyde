@@ -1,11 +1,12 @@
 // Turns an interface into HTML that needs no script. Its layout was modelled on
 // flex boxes, so real ones put everything in the same place, on any screen.
 
-import { channels, type Color, type ColorInput } from '../core/color'
+import { faceOf, type Font } from '../font'
+import { channels, color, type Color, type ColorInput } from '../core/color'
 import { Shader } from '../gpu/shader'
 import type { Sheet } from '../gpu/sheet'
 import { Box, Input, Picture, Text, type UINode } from '../ui/node'
-import { edges, type Style } from '../ui/style'
+import { edges, Slice, type Style } from '../ui/style'
 
 const n = (v: number) => String(+v.toFixed(2))
 const css = (c: Color) => { const [r, g, b, a] = channels(c); return `rgb(${r} ${g} ${b}${a < 1 ? ` / ${+a.toFixed(3)}` : ''})` }
@@ -15,11 +16,18 @@ const escape = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};
 export class HtmlWriter {
   /** What HTML cannot show. */
   readonly missing = new Set<string>()
+  readonly fonts = new Set<Font>()
   /** `address` says where the page finds an image. */
   constructor(private address: (url: string) => string) {}
 
   /** After a layout, which rounds the height of lines in a way that CSS does not. */
   write(root: Box): string { return root.items().map((c) => this.node(c, 'stack', 'column')).join('') }
+
+  private family(font: Font | string): string {
+    if (typeof font === 'string') return font
+    this.fonts.add(font)
+    return font.family
+  }
 
   private picture(sheet: Sheet, w: number, h: number): string {
     const url = `url(${this.address(sheet.url)})`
@@ -47,15 +55,19 @@ export class HtmlWriter {
     }
     for (const [name, value] of [['min-width', s.minWidth], ['max-width', s.maxWidth], ['min-height', s.minHeight], ['max-height', s.maxHeight]] as const) if (value !== undefined) rules.push(`${name}:${n(value)}px`)
     if (s.padding) rules.push(`padding:${edges(s.padding).map((v) => `${n(v)}px`).join(' ')}`)
-    if (s.font) rules.push(`font-family:${s.font}`)
+    if (s.font) rules.push(`font-family:${this.family(s.font)}`)
     if (s.size !== undefined) rules.push(`font-size:${n(s.size)}px`)
-    if (s.weight !== undefined) rules.push(`font-weight:${s.weight}`)
+    if (s.weight !== undefined && !(node instanceof Text)) rules.push(`font-weight:${s.weight}`)
     if (s.letterSpacing !== undefined) rules.push(`letter-spacing:${n(s.letterSpacing)}px`)
     if (s.color !== undefined) rules.push(`color:${paint(s.color)}`)
     if (s.textAlign) rules.push(`text-align:${s.textAlign}`)
     const { fill } = s
     if (fill instanceof Shader) this.missing.add('boxes with a shader')
-    else if (typeof fill === 'object') rules.push(`background:linear-gradient(${n(fill.angle + 90)}deg,${css(fill.from)},${css(fill.to)})`)
+    else if (fill instanceof Slice) {
+      const { sheet, edges: [t, r, b, l], scale, tint } = fill
+      if (sheet.frameWidth !== sheet.width || sheet.frameHeight !== sheet.height || color(tint) !== 0xffffffff) this.missing.add('slices with a tint or several frames')
+      else rules.push('border:0 solid', `border-image:url(${this.address(sheet.url)}) ${t} ${r} ${b} ${l} fill/${[t, r, b, l].map((v) => `${n(v * scale)}px`).join(' ')}`, ...(sheet.smooth ? [] : ['image-rendering:pixelated']))
+    } else if (typeof fill === 'object') rules.push(`background:linear-gradient(${n(fill.angle + 90)}deg,${css(fill.from)},${css(fill.to)})`)
     else if (fill !== undefined) rules.push(`background:${paint(fill)}`)
     if (s.radius) rules.push(`border-radius:${n(s.radius)}px`)
     const shadows = [
@@ -77,12 +89,12 @@ export class HtmlWriter {
       const inner = node.spans?.map((p) => {
         if (typeof p === 'string') return escape(p)
         const look = [
-          p.font && `font-family:${p.font}`, p.size !== undefined && `font-size:${n(p.size)}px`, p.weight !== undefined && `font-weight:${p.weight}`,
+          p.font && `font-family:${this.family(p.font)}`, p.size !== undefined && `font-size:${n(p.size)}px`, (p.font || p.weight !== undefined) && `font-weight:${faceOf(p.font, p.weight, node.font).weight}`,
           p.letterSpacing !== undefined && `letter-spacing:${n(p.letterSpacing)}px`, p.color !== undefined && `color:${paint(p.color)}`, 'line-height:0',
         ].filter(Boolean).join(';')
         return `<span style="${escape(look)}">${escape(p.text)}</span>`
       }).join('') ?? escape(node.text)
-      return `<div style="${escape(['white-space:pre-wrap', `line-height:${node.font.line}px`, ...rules].join(';'))}">${inner}</div>`
+      return `<div style="${escape(['white-space:pre-wrap', `line-height:${node.font.line}px`, `font-weight:${node.font.weight}`, ...rules].join(';'))}">${inner}</div>`
     }
     if (s.scroll) rules.push('overflow:hidden')
     if (direction === 'stack') rules.push('display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr)')

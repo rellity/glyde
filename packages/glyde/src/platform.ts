@@ -84,6 +84,8 @@ export interface Platform {
   host(window: Window, events: HostEvents): Host
   /** Pixels are premultiplied. */
   image(url: string): Promise<{ width: number; height: number; pixels: Uint8ClampedArray<ArrayBuffer> }>
+  /** Makes the font in a file known as `name`. */
+  font(url: string, name: string): Promise<void>
   /** One array per channel. */
   sound(url: string): Promise<{ channels: Float32Array[]; rate: number }>
   measurer(): Measurer

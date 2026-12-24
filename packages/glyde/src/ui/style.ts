@@ -2,6 +2,8 @@
 // selectors and no cascade. Only text properties pass down to children.
 
 import { channels, color, rgb, type Color, type ColorInput } from '../core/color'
+import type { Font } from '../font'
+import type { Sheet } from '../gpu/sheet'
 import { Shader } from '../gpu/shader'
 
 /** Pixels, `fit` to the content, `grow` into free space, or a share of the parent. */
@@ -12,10 +14,30 @@ export type Place = 'top-left' | 'top' | 'top-right' | 'left' | 'center' | 'righ
 /** 0 degrees runs left to right, 90 runs top to bottom. */
 export interface Gradient { angle: number; from: Color; to: Color }
 export const gradient = (angle: number, from: ColorInput, to: ColorInput): Gradient => ({ angle, from: color(from), to: color(to) })
-export type Fill = ColorInput | Gradient | Shader
+export interface SliceOptions {
+  /** How large its pixels are drawn. */
+  scale?: number
+  frame?: number
+  tint?: ColorInput
+}
+/** A picture whose corners keep their size. Its edges stretch along the box, and its middle fills the rest. */
+export class Slice {
+  readonly edges: readonly [top: number, right: number, bottom: number, left: number]
+  readonly scale: number
+  readonly frame: number
+  readonly tint: ColorInput
+  constructor(readonly sheet: Sheet, edge: Padding, { scale = 1, frame = 0, tint = '#fff' }: SliceOptions = {}) {
+    this.edges = edges(edge)
+    this.scale = scale; this.frame = frame; this.tint = tint
+  }
+}
+/** Fills a box with a picture of a frame or panel. `edge` is how much of each side belongs to the border, in pixels of the picture. */
+export const slice = (sheet: Sheet, edge: Padding, options?: SliceOptions): Slice => new Slice(sheet, edge, options)
+export type Fill = ColorInput | Gradient | Shader | Slice
 
 export interface TextStyle {
-  font?: string
+  /** A family as in CSS, or a Font from a file. */
+  font?: string | Font
   size?: number
   weight?: number
   /** Multiple of `size`. */
@@ -123,6 +145,7 @@ export function paintValues(s: Style): Float64Array {
   }
   const { fill, border, shadow } = s
   if (fill instanceof Shader) { put(0, '#fff'); put(1, '#fff') }
+  else if (fill instanceof Slice) { put(0, fill.tint); put(1, fill.tint) }
   else if (typeof fill === 'object') { put(0, fill.from); put(1, fill.to); out[P.angle] = fill.angle }
   else { put(0, fill); put(1, fill) }
   put(2, border?.color)

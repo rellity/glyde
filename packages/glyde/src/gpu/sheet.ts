@@ -44,6 +44,6 @@ export class Sheet {
   private async fetch(): Promise<void> { Object.assign(this, await platform().image(this.url)) }
 }
 
-/** Frames to play in order. */
-export interface Clip { frames: readonly number[]; fps: number; loop: boolean }
+/** Frames to play in order. With `times`, each is shown for as many seconds, and `fps` does not count. */
+export interface Clip { frames: readonly number[]; fps: number; loop: boolean; times?: readonly number[] }
 export const clip = (frames: readonly number[], fps = 8, loop = true): Clip => ({ frames, fps, loop })

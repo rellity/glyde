@@ -1,11 +1,11 @@
-import { cssFont, type Font } from '../ui/text'
+import { cssFont, type FontSpec } from '../ui/text'
 
 /** Draws words into a square picture. */
 export interface Ink {
   /** Start with an empty picture of this size. */
   clear(size: number): void
   /** How far the ink of a word reaches from its starting point. */
-  reach(text: string, font: Font, dpr: number): { left: number; up: number; right: number; down: number }
+  reach(text: string, font: FontSpec, dpr: number): { left: number; up: number; right: number; down: number }
   /** Draw the word that was measured last. Dark is black ink, otherwise white. */
   draw(text: string, x: number, y: number, dark: boolean): void
   /** Some rows, premultiplied. */
@@ -28,7 +28,7 @@ export class Atlas {
   constructor(private ink: Ink) { ink.clear(this.size) }
 
   /** Null means it is full: `reset()` and draw everything again. */
-  get(text: string, font: Font, dpr: number, dark: boolean): Glyphs | null {
+  get(text: string, font: FontSpec, dpr: number, dark: boolean): Glyphs | null {
     const image = EMOJI.test(text)
     // Browsers adjust text weight for light and dark ink, so each gets its own copy.
     const key = `${cssFont(font, dpr)}|${font.spacing}|${dark || image ? 'd' : 'l'}|${text}`

@@ -3,15 +3,16 @@ import { platform } from '../platform'
 
 // Measuring is left to the platform. In browsers that makes the canvas and the DOM mirror agree.
 
-export interface Font { family: string; size: number; weight: number; line: number; spacing: number }
+/** All that is needed to write with a font. `Font` is one from a file. */
+export interface FontSpec { family: string; size: number; weight: number; line: number; spacing: number }
 /** Part of a text with its own look. */
-export interface Mark { start: number; end: number; font: Font; color?: ColorInput }
+export interface Mark { start: number; end: number; font: FontSpec; color?: ColorInput }
 /** A word. `mark` is set in texts that have marks. */
 export interface Run { text: string; x: number; mark?: Mark }
-export interface Line { text: string; width: number; runs: Run[]; hard: boolean; /** The line cut up by marks. */ parts?: { text: string; font: Font }[] }
-export interface Measurer { width(text: string, font: Font): number; baseline(font: Font): number }
+export interface Line { text: string; width: number; runs: Run[]; hard: boolean; /** The line cut up by marks. */ parts?: { text: string; font: FontSpec }[] }
+export interface Measurer { width(text: string, font: FontSpec): number; baseline(font: FontSpec): number }
 
-export const cssFont = (f: Font, scale = 1) => `${f.weight} ${f.size * scale}px ${f.family}`
+export const cssFont = (f: FontSpec, scale = 1) => `${f.weight} ${f.size * scale}px ${f.family}`
 
 let measurer: Measurer | null = null
 export const measure = (): Measurer => (measurer ??= platform().measurer())
@@ -22,7 +23,7 @@ const RTL = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/
 
 /** Width of the text between two positions. */
 type Ruler = (from: number, to: number) => number
-const ruler = (text: string, font: Font, marks: Mark[] | null): Ruler => {
+const ruler = (text: string, font: FontSpec, marks: Mark[] | null): Ruler => {
   const m = measure()
   if (!marks) return (from, to) => m.width(text.slice(from, to), font)
   return (from, to) => {
@@ -33,7 +34,7 @@ const ruler = (text: string, font: Font, marks: Mark[] | null): Ruler => {
 }
 
 /** The longest line, and the longest word. */
-export function textWidths(text: string, font: Font, marks: Mark[] | null = null): [line: number, word: number] {
+export function textWidths(text: string, font: FontSpec, marks: Mark[] | null = null): [line: number, word: number] {
   const w = ruler(text, font, marks)
   const longest = (parts: RegExp) => {
     let max = 0
@@ -44,7 +45,7 @@ export function textWidths(text: string, font: Font, marks: Mark[] | null = null
 }
 
 /** Greedy line breaking. `hard` marks lines that end at a newline in the text. */
-export function breakLines(text: string, font: Font, width: number, marks: Mark[] | null = null): Line[] {
+export function breakLines(text: string, font: FontSpec, width: number, marks: Mark[] | null = null): Line[] {
   const w = ruler(text, font, marks)
   const out: Line[] = []
   let at = 0

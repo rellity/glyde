@@ -12,6 +12,7 @@ import { actionsOf, Input, type Actions, type Pointer } from './input'
 import { Camera } from './camera'
 import { Backdrop, drawBackdrop } from './backdrop'
 import { drawLine, drawTrail, Line, Trail } from './line'
+import { faceOf, type Font } from './font'
 import { Tiles } from './tiles'
 import { Audio, type Sound } from './sound/sound'
 import { DEFAULT_FONT } from './ui/layout'
@@ -25,7 +26,7 @@ export class Scene {
   /** Run in order, once per step. */
   systems: Runner[] = []
   /** Images and sounds to load before the scene starts. */
-  assets: (Sheet | Sound)[] = []
+  assets: (Sheet | Sound | Font)[] = []
   camera = new Camera()
   /** Kept when the scene is not running in a browser, so scenes can be tested. */
   input = new Input()
@@ -243,7 +244,7 @@ export class Scene {
     const { camera } = this
     // Drawn at the size it has on screen, and placed on whole pixels, so it stays sharp.
     const zoom = camera.zoom * dpr
-    const g = atlas.get(l.text[e], { ...DEFAULT_FONT, size: l.size[e], weight: l.weight[e] }, zoom, false)
+    const g = atlas.get(l.text[e], { ...DEFAULT_FONT, ...faceOf(l.font[e], l.weight[e], DEFAULT_FONT), size: l.size[e] }, zoom, false)
     if (!g) return false
     const { middleX, middleY } = this.pixels(dpr)
     const left = Math.round(x * zoom + middleX - g.width / 2)

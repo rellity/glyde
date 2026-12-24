@@ -4,8 +4,8 @@ import { KIND, NO_CLIP, type Quads, type Rect } from '../gpu/quads'
 import { Shader } from '../gpu/shader'
 import type { Focus, InkInput } from './focus'
 import { Input, Picture, Text, type UINode } from './node'
-import { edges, P, paintColor } from './style'
-import { measure, type Font } from './text'
+import { edges, P, paintColor, Slice } from './style'
+import { measure, type FontSpec } from './text'
 
 const INK = rgb(0, 0, 0)
 const FOCUS_RING = rgb(90, 160, 255)
@@ -15,6 +15,23 @@ const baselines = new Map<string, number>()
 export const lineOffset = (n: Text, width: number): number =>
   n.style.textAlign === 'center' ? (n.size[0] - width) / 2 : n.style.textAlign === 'right' ? n.size[0] - width : 0
 
+/** The nine parts of a Slice, on whole pixels so that nothing shows between them. */
+function nine(quads: Quads, { sheet, edges: [t, r, b, l], scale, frame }: Slice, left: number, top: number, right: number, bottom: number, tint: Color, clip: Rect, dpr: number): void {
+  if (!sheet.width) return
+  const [u0, v0, u3, v3] = sheet.rect(frame)
+  // In a box that is too small for them, the corners shrink.
+  const size = scale * dpr * Math.min(1, (right - left) / Math.max(1e-6, (l + r) * scale * dpr), (bottom - top) / Math.max(1e-6, (t + b) * scale * dpr))
+  const xs = [left, left + Math.round(l * size), 0, right], ys = [top, top + Math.round(t * size), 0, bottom]
+  // Rounded away from each other, the corners of a tiny box could overlap.
+  xs[2] = Math.max(xs[1], right - Math.round(r * size)); ys[2] = Math.max(ys[1], bottom - Math.round(b * size))
+  const us = [u0, u0 + l, u3 - r, u3], vs = [v0, v0 + t, v3 - b, v3]
+  for (let y = 0; y < 3; y++) for (let x = 0; x < 3; x++) {
+    const w = xs[x + 1] - xs[x], h = ys[y + 1] - ys[y]
+    if (w <= 0 || h <= 0 || us[x + 1] <= us[x] || vs[y + 1] <= vs[y]) continue
+    quads.add(KIND.sprite, xs[x] + w / 2, ys[y] + h / 2, w / 2, h / 2, tint, clip, 0, 0, 0, 0, 0, 0, sheet.smooth ? 1 : 0, [us[x], vs[y], us[x + 1], vs[y + 1]], null, sheet)
+  }
+}
+
 /** Write the UI as quads in device pixels. Returns false if the atlas ran out of room. */
 export function paintUI(root: UINode, quads: Quads, atlas: Atlas, dpr: number, inputs: Focus | InkInput): boolean {
   const focus = typeof inputs === 'function' ? null : inputs
@@ -22,7 +39,7 @@ export function paintUI(root: UINode, quads: Quads, atlas: Atlas, dpr: number, i
   const snap = (v: number) => Math.round(v * dpr)
 
   const rings: (() => void)[] = []
-  const baseline = (font: Font): number => {
+  const baseline = (font: FontSpec): number => {
     const key = JSON.stringify(font)
     let base = baselines.get(key)
     if (base === undefined) baselines.set(key, (base = measure().baseline(font)))
@@ -70,9 +87,13 @@ export function paintUI(root: UINode, quads: Quads, atlas: Atlas, dpr: number, i
     }
     const from = paintColor(v, 0, alpha), to = paintColor(v, 1, alpha), border = paintColor(v, 2, alpha)
     const borderWidth = v[P.borderWidth] * dpr
-    if ((from | to) >>> 24 || (borderWidth > 0 && border >>> 24)) {
+    const { fill } = n.style
+    if (fill instanceof Slice) {
+      if (from >>> 24) nine(quads, fill, left, top, right, bottom, from, clip, dpr)
+      if (borderWidth > 0 && border >>> 24) quads.add(KIND.shape, cx, cy, hx, hy, 0, clip, radius, border, borderWidth)
+    } else if ((from | to) >>> 24 || (borderWidth > 0 && border >>> 24)) {
       quads.add(KIND.shape, cx, cy, hx, hy, from, clip, radius, border, borderWidth, 0, 0, to, v[P.angle] * Math.PI / 180, undefined,
-        n.style.fill instanceof Shader ? n.style.fill : null)
+        fill instanceof Shader ? fill : null)
     }
 
     if (n instanceof Picture) {

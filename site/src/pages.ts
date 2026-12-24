@@ -2,6 +2,7 @@ import type { SceneClass } from 'glyde'
 import { Balls } from './demos/balls'
 import { Boxes } from './demos/boxes'
 import { Buttons } from './demos/buttons'
+import { Badge } from './demos/badge'
 import { Climb } from './demos/climb'
 import { Comets } from './demos/comets'
 import { Counter } from './demos/counter'
@@ -20,6 +21,7 @@ import { Water } from './demos/water'
 import balls from './demos/balls.ts?source'
 import boxes from './demos/boxes.ts?source'
 import buttons from './demos/buttons.ts?source'
+import badge from './demos/badge.ts?source'
 import climb from './demos/climb.ts?source'
 import comets from './demos/comets.ts?source'
 import counter from './demos/counter.ts?source'
@@ -437,6 +439,24 @@ const entries: Entry[] = [
     demo: Buttons, hint: 'Point, press and type.', note: 'Three styles share one base.', source: [buttons],
   },
   {
+    id: 'assets', group: 'Interface', title: 'Fonts, panels and drawings',
+    lead: 'Bring your own files. Import them, and the build does the rest.',
+    body: [
+      { h: 'A font of your own' },
+      'Wrap the file in a `Font`, load it with the other assets, and use it wherever a style takes a `font`:',
+      { code: "import jerseyTtf from './jersey.ttf'\n\nconst jersey = new Font(jerseyTtf)\n\nclass Menu extends Scene {\n  assets = [jersey]\n  ui() { return text('Night Shift', { font: jersey, size: 64 }) }\n}" },
+      'Files that end in `.ttf` or `.otf` work everywhere. Windows cannot read `.woff2`, so the build tells you if you use one. A font has the weight of its file. For a bold one, add the bold file as a second `Font`.',
+      { h: 'Panels from a picture' },
+      '`slice` fills a box with a picture and keeps its corners as they are. Say how many pixels of the picture belong to the border:',
+      { code: "import panelPng from './panel.png'\n\nconst panel = new Sheet(panelPng)\nconst dialog = column({\n  fill: slice(panel, 4, { scale: 3 }),   // or [top, right, bottom, left]\n  padding: 20,\n}, text('Hello'))" },
+      { h: 'Straight from Aseprite' },
+      'You do not need to export anything. Import the file itself, and you get its frames as a sheet, and a clip for each tag:',
+      { code: "import hero from './hero.aseprite'\n\nclass Level extends Scene {\n  assets = [hero.sheet]\n  systems = [animate]\n  enter() {\n    this.world.spawn(\n      Transform,\n      Sprite.with({ sheet: hero.sheet }),\n      Animated.with({ clip: hero.clips.run }),\n    )\n  }\n}" },
+      'Frames keep their times, and tags their direction and how often they repeat. Hidden layers stay hidden. Layers need the blend mode "normal", and layers made of tiles do not work: the build names the layer. `hero.all` is the whole animation.',
+    ],
+    demo: Badge, hint: 'Press the button.', note: 'The face is an .aseprite file that blinks, and the button is a picture of 12 by 12 pixels.', source: [badge],
+  },
+  {
     id: 'shaders', group: 'Interface', title: 'Shaders',
     lead: 'A shader is a TypeScript function that gives the color of one pixel. The GPU runs it for all of them at once.',
     body: [
@@ -533,6 +553,9 @@ const entries: Entry[] = [
         ['Physics, PhysicsOptions, Body, Bounds, Normal, layers, ALL', 'Circles and boxes that collide, and who meets whom.'],
         ['Mover, MoverOptions', 'A character that runs and jumps.'],
         ['TileMap, TileMapOptions, TileSign, TileKind, Slope, Tiles', 'Levels made of tiles.'],
+        ['Font', 'A font from a file.'],
+        ['slice, Slice, SliceOptions', 'Fills a box with a picture that keeps its corners.'],
+        ['Aseprite', 'What importing a drawing gives.'],
         ['ray, RayOptions, RayHit', 'What is on a straight line.'],
         ['path, PathOptions', 'The way around walls.'],
         ['tiled, TiledMap, TiledObject', 'Reads maps of the Tiled editor.'],

@@ -1,8 +1,8 @@
 import type { Ink } from '../gpu/atlas'
-import { cssFont, type Font, type Measurer } from '../ui/text'
+import { cssFont, type FontSpec, type Measurer } from '../ui/text'
 
 type Context2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
-function setFont(ctx: Context2D, f: Font, scale = 1): void {
+function setFont(ctx: Context2D, f: FontSpec, scale = 1): void {
   ctx.font = cssFont(f, scale)
   ctx.letterSpacing = f.spacing * scale + 'px'
   ctx.fontKerning = 'normal'
@@ -42,7 +42,7 @@ export class CanvasInk implements Ink {
     if (this.canvas.width !== size) this.canvas.width = this.canvas.height = size
     else this.ctx.clearRect(0, 0, size, size)
   }
-  reach(text: string, font: Font, dpr: number) {
+  reach(text: string, font: FontSpec, dpr: number) {
     setFont(this.ctx, font, dpr)
     const m = this.ctx.measureText(text)
     return { left: m.actualBoundingBoxLeft, up: m.actualBoundingBoxAscent, right: m.actualBoundingBoxRight, down: m.actualBoundingBoxDescent }

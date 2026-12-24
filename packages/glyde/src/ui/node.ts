@@ -5,7 +5,7 @@ import { effect, isReactive, onCleanup, read, scope, signal, type Readable, type
 import { applyStates, layoutDiffers, paintValues, style, type StateName, type Style, type StyleInput, type TextStyle } from './style'
 import type { Sheet } from '../gpu/sheet'
 import { platform } from '../platform'
-import type { Font, Line, Mark } from './text'
+import type { FontSpec, Line, Mark } from './text'
 
 export type Child = UINode | string | number | (() => string | number) | Readable<string | number> | false | null | undefined | readonly Child[]
 export type StyleValue = StyleInput | Readable<StyleInput> | (() => StyleInput)
@@ -28,7 +28,7 @@ export abstract class UINode {
   min: [number, number] = [0, 0]
   content = 0
   scrollY = 0
-  font!: Font
+  font!: FontSpec
 
   // Paint
   paint = paintValues({})

@@ -174,6 +174,10 @@ setPlatform({
     write: (name, text) => localStorage.setItem(`glyde:${name}`, text),
   },
   openLink: (url) => { location.href = url },
+  async font(url, name) {
+    const face = new FontFace(name, `url(${JSON.stringify(new URL(url, document.baseURI).href)})`)
+    document.fonts.add(await face.load())
+  },
   sound: async (url) => decodeSound(await (await read(url)).arrayBuffer()),
   async image(url) {
     const bitmap = await createImageBitmap(await (await read(url)).blob())

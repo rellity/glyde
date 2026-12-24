@@ -16,7 +16,7 @@ import { Direct3D } from './d3d11'
 import { i32, library, P, wide } from './ffi'
 import { Pads } from '../input'
 import { XInput } from './xinput'
-import { gdiMeasurer } from './gdi'
+import { addFont, gdiMeasurer } from './gdi'
 import { readPng } from './png'
 import { WaveOut } from './wave'
 import { NativeWindow } from './window'
@@ -177,5 +177,6 @@ setPlatform({
   // Web addresses only: Windows would start a program just as happily.
   openLink: (url) => { if (/^https?:\/\//.test(url)) shell().ShellExecuteW(null, wide('open'), wide(url), null, null, 1) },
   image: async (path) => readPng(await load(path)),
+  font: async (path, name) => addFont(name, await load(path)),
   sound: async (path) => readWav(await load(path)),
 })

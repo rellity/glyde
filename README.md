@@ -183,6 +183,19 @@ class Level extends Scene {
 `tint`, `flash` (cover with a color), `flip`, `width`, `height` and `z` are on `Sprite`. `z` orders shapes, sprites and
 labels together. In the UI, use `image(sheet, style, frame).label('What it shows')`.
 
+## Your own files
+
+```ts
+import titleTtf from './title.ttf'                       // .ttf or .otf
+import hero from './hero.aseprite'                       // no export needed
+
+const title = new Font(titleTtf)                         // goes into `assets`, like a Sheet
+text('Night Shift', { font: title, size: 64 })
+column({ fill: slice(panel, 6, { scale: 3 }) }, …)       // corners keep their size, the rest stretches
+Sprite.with({ sheet: hero.sheet })
+Animated.with({ clip: hero.clips.run })                  // a tag of the drawing
+```
+
 ## Parents
 
 ```ts

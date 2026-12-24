@@ -51,8 +51,16 @@ export async function toHlsl(paint: string): Promise<string> {
   }
 }
 
+/** Reads a file of Aseprite, and says which one it is if something is wrong with it. */
+async function drawing(path: string) {
+  const { readAseprite } = await import('./aseprite')
+  try { return readAseprite(await Bun.file(path).bytes()) } catch (error) { throw new Error(`${basename(path)}: ${(error as Error).message}`) }
+}
+
 function glyde({ root, target, dev }: BuildOptions, source?: string): BunPlugin {
   const shaders = new ShaderCompiler()
+  /** Drawn from files of Aseprite. */
+  const sheets = new Map<string, Uint8Array>()
   return {
     name: 'glyde',
     setup(build) {
@@ -72,6 +80,17 @@ function glyde({ root, target, dev }: BuildOptions, source?: string): BunPlugin 
       // `import code from './level.ts?source'` gives the text of a file.
       build.onResolve({ filter: /\?source$/ }, ({ path, importer }) => ({ path: resolve(dirname(importer), path), namespace: 'source' }))
       build.onLoad({ filter: /.*/, namespace: 'source' }, async ({ path }) => ({ loader: 'text', contents: await Bun.file(path.replace('?source', '')).text() }))
+      build.onLoad({ filter: /\.woff2?$/ }, ({ path }) => { throw new Error(`Windows cannot read ${basename(path)}. Use the .ttf or .otf file of this font.`) })
+      // A drawing becomes a sheet of all its frames, and code that knows its clips.
+      build.onLoad({ filter: /\.(aseprite|ase)$/, namespace: 'file' }, async ({ path }) => {
+        const { all, clips, frameWidth, frameHeight, png } = await drawing(path)
+        const sheet = path.replace(/\.\w+$/, '.png')
+        sheets.set(sheet, png)
+        const code = [basename(path), 'url', frameWidth, frameHeight, all, clips].map((v) => (v === 'url' ? v : JSON.stringify(v))).join(', ')
+        return { loader: 'js', contents: `import { aseprite } from ${JSON.stringify(join(ENGINE, 'aseprite.ts'))}\nimport url from ${JSON.stringify(`${sheet}?sheet`)}\nexport default /* @__PURE__ */ aseprite(${code})\n` }
+      })
+      build.onResolve({ filter: /\?sheet$/ }, ({ path }) => ({ path: path.slice(0, -6), namespace: 'aseprite' }))
+      build.onLoad({ filter: /.*/, namespace: 'aseprite' }, ({ path }) => ({ loader: 'file', contents: sheets.get(path)! }))
       build.onLoad({ filter: /\.ts$/, namespace: 'file' }, async ({ path }) => {
         const text = await Bun.file(path).text()
         const contents = await shaders.transform(path, text, async (wgsl) => {
@@ -151,7 +170,7 @@ async function bundle(options: BuildOptions, source: string): Promise<Map<string
   if (!result.success) throw new AggregateError(result.logs, 'The build failed')
   return new Map(result.outputs.map((o) => [basename(o.path), o]))
 }
-const LOADERS = { '.tmj': 'json', ...Object.fromEntries(['.png', '.jpg', '.jpeg', '.webp', '.wav', '.ogg', '.mp3'].map((e) => [e, 'file' as const])) } as Record<string, Bun.Loader>
+const LOADERS = { '.tmj': 'json', ...Object.fromEntries(['.png', '.jpg', '.jpeg', '.webp', '.wav', '.ogg', '.mp3', '.ttf', '.otf'].map((e) => [e, 'file' as const])) } as Record<string, Bun.Loader>
 
 /** A game is a windowed program. Bun makes console programs, which open a black window next to it. */
 async function hideConsole(exe: string): Promise<string> {

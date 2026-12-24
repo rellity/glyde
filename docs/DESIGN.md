@@ -42,6 +42,16 @@ against 0.16 ms for a loop over the arrays (Node 22, this container). Physics us
 
 Every component reserves its columns for the whole `capacity` (65,536 by default), so arrays never move.
 
+## Files
+
+A font from a file is asked for by a name that comes from the name of the file. In browsers that is all there is to it. Windows
+only knows fonts by the name inside, so `native/ttf.ts` reads that. Weights are left to the file, because browsers and Windows
+make fonts bold in different ways when the file is not.
+
+The build reads `.aseprite` files itself (`tool/aseprite.ts`), after the official description. The game gets a PNG and the
+clips. What cannot be shown exactly, such as blend modes, is an error with the name of the layer, not a picture that is a little
+wrong. `tests/aseprite.ts` writes such files for the tests.
+
 ## Time
 Fixed steps, 120 per second by default, and drawing blends the last two. At most 12 steps per frame: a slow device runs
 in slow motion instead of falling behind. Nothing is drawn while nothing changes.

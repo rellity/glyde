@@ -15,6 +15,7 @@ export async function play(load: () => Promise<{ default: new () => Window }>): 
   setPlatform({
     host: () => { throw new Error('there is no window yet') },
     image: async (url) => ({ ...imageSize(readFileSync(join(import.meta.dir, basename(url)))), pixels: new Uint8ClampedArray(0) }),
+    font: async () => {},
     sound: async () => ({ channels: [new Float32Array(1)], rate: 44_100 }),
     // The page lays its text out by itself, so this only has to be about right.
     measurer: () => ({ width: (text, font) => text.length * (font.size * 0.55 + font.spacing), baseline: (font) => Math.round(font.line * 0.72) }),
@@ -25,7 +26,7 @@ export async function play(load: () => Promise<{ default: new () => Window }>): 
   const Splash = new Main().splash?.()
   if (typeof Splash !== 'function') throw new Error('`splash()` returned something else this time')
   const scene = new Splash()
-  const result: Played = { ground: '#000000', html: null, missing: [] }
+  const result: Played = { ground: '#000000', html: null, missing: [], fonts: [] }
   if (isMarked(scene.ui)) {
     // In the order of the game, so that it looks the same when that takes over.
     await Promise.all(scene.assets.map((a) => a.load()))
@@ -35,6 +36,7 @@ export async function play(load: () => Promise<{ default: new () => Window }>): 
     flush()
     layout(root, 1280, 720)
     result.html = writer.write(root)
+    result.fonts = [...writer.fonts].map(({ name, url }) => ({ name, file: basename(url) }))
     result.missing = [...writer.missing]
   }
   result.ground = `#${channels(color(scene.background)).slice(0, 3).map((v) => v.toString(16).padStart(2, '0')).join('')}`

@@ -1,6 +1,7 @@
 import { color, type ColorInput } from './core/color'
 import { Component, System, type Entity, type Part } from './ecs/world'
 import type { Shader } from './gpu/shader'
+import type { Font } from './font'
 import type { Clip, Sheet } from './gpu/sheet'
 
 /** Where something is in the world, or from its parent if it has one. y points down and rotation is in radians. */
@@ -43,19 +44,28 @@ export const Sprite = new Component({
   tint: 0xffffffff, flash: 0, z: 0, glow: false,
 })
 
+/** Which one it is after `time`, if all have their own length. */
+function frameAt(times: readonly number[], time: number, loop: boolean): number {
+  let all = 0
+  for (const t of times) all += t
+  let left = (loop && all > 0 ? time % all : time) + 1e-6
+  for (let i = 0; i < times.length; i++) { left -= times[i]; if (left < 0) return i }
+  return loop ? 0 : times.length
+}
+
 /** Plays a Clip on the entity's Sprite. Needs `animate` in the scene's systems. */
 export const Animated = new Component({ clip: null as Clip | null, time: 0, speed: 1 })
 
 export const animate = new System([Sprite, Animated], (sprite, state, { dt }) => {
   const { clip } = state
   if (!clip) return
-  const at = Math.floor(state.time * clip.fps + 1e-6)
+  const at = clip.times ? frameAt(clip.times, state.time, clip.loop) : Math.floor(state.time * clip.fps + 1e-6)
   sprite.frame = clip.frames[clip.loop ? at % clip.frames.length : Math.min(at, clip.frames.length - 1)]
   state.time += dt * state.speed
 })
 
 /** Text in the world, centred on the Transform. For short-lived things like damage numbers: it is not in the mirror. */
-export const Label = new Component({ text: '', size: 16, weight: 700, color: 0xffffffff, shadow: 0, opacity: 1, z: 0 })
+export const Label = new Component({ text: '', font: null as Font | string | null, size: 16, weight: 700, color: 0xffffffff, shadow: 0, opacity: 1, z: 0 })
 
 /** Every layer. */
 export const ALL = 0xffffffff

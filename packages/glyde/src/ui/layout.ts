@@ -1,11 +1,12 @@
 // Widths first, then line breaks, then heights, because text height depends on
 // width. Each axis goes bottom-up for content sizes and top-down for real ones.
 
+import { faceOf } from '../font'
 import { Box, Input, Text, type Span, type UINode } from './node'
 import { edges, type Style } from './style'
-import { breakLines, textWidths, type Font } from './text'
+import { breakLines, textWidths, type FontSpec } from './text'
 
-export const DEFAULT_FONT: Font = { family: 'system-ui, sans-serif', size: 16, weight: 400, line: 24, spacing: 0 }
+export const DEFAULT_FONT: FontSpec = { family: 'system-ui, sans-serif', size: 16, weight: 400, line: 24, spacing: 0 }
 
 type Axis = 0 | 1
 const sizeOf = (s: Style, a: Axis) => (a === 0 ? s.width : s.height) ?? 'fit'
@@ -24,13 +25,13 @@ const padding = (n: UINode, a: Axis) => {
   return a === 0 ? p[3] + p[1] : p[0] + p[2]
 }
 
-function fonts(n: UINode, from: Font): void {
+function fonts(n: UINode, from: FontSpec): void {
   const s = n.style
   if (s.font === undefined && s.size === undefined && s.weight === undefined && s.lineHeight === undefined && s.letterSpacing === undefined) n.font = from
   else {
     const size = s.size ?? from.size
     n.font = {
-      family: s.font ?? from.family, size, weight: s.weight ?? from.weight,
+      ...faceOf(s.font, s.weight, from), size,
       line: Math.round(size * (s.lineHeight ?? from.line / from.size)), spacing: s.letterSpacing ?? from.spacing,
     }
   }
@@ -38,7 +39,7 @@ function fonts(n: UINode, from: Font): void {
     let at = 0
     n.marks = n.spans.map((p) => {
       const { text, font, size, weight, letterSpacing, color } = typeof p === 'string' ? { text: p } as Span : p
-      const f: Font = { family: font ?? n.font.family, size: size ?? n.font.size, weight: weight ?? n.font.weight, line: n.font.line, spacing: letterSpacing ?? n.font.spacing }
+      const f: FontSpec = { ...faceOf(font, weight, n.font), size: size ?? n.font.size, line: n.font.line, spacing: letterSpacing ?? n.font.spacing }
       return { start: at, end: (at += text.length), font: f, color }
     })
   }

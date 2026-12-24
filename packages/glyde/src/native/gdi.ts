@@ -2,13 +2,15 @@
 // large and shrunk, so that they are smooth and exactly as wide as measured.
 
 import type { Ink } from '../gpu/atlas'
-import type { Font, Measurer } from '../ui/text'
+import type { FontSpec, Measurer } from '../ui/text'
+import { fontInfo } from './ttf'
 import { i32, library, P, Struct, toArrayBuffer, u32, wide, type Pointer } from './ffi'
 
 const gdi = () => (loaded ??= library('gdi32.dll', {
   CreateCompatibleDC: [[P], P], CreateDIBSection: [[P, P, u32, P, P, u32], P], SelectObject: [[P, P], P], DeleteObject: [[P], i32],
   CreateFontW: [[i32, i32, i32, i32, i32, u32, u32, u32, u32, u32, u32, u32, u32, P], P],
   SetTextColor: [[P, u32], u32], SetBkMode: [[P, i32], i32], SetTextAlign: [[P, u32], u32], SetTextCharacterExtra: [[P, i32], i32],
+  AddFontMemResourceEx: [[P, u32, P, P], P],
   TextOutW: [[P, i32, i32, P, i32], i32], GetTextExtentPoint32W: [[P, P, i32, P], i32], GetTextMetricsW: [[P, P], i32], GdiFlush: [[], i32],
 }))
 let loaded: any = null
@@ -19,12 +21,24 @@ const family = (css: string): string => {
   return FAMILIES[first] ?? first
 }
 
+/** Fonts from files, by the names that the engine gives them. */
+const files = new Map<string, ReturnType<typeof fontInfo>>()
+export function addFont(name: string, bytes: Uint8Array): void {
+  const info = fontInfo(bytes)
+  // Only this program sees it, and Windows forgets it when the program ends.
+  if (!gdi().AddFontMemResourceEx(bytes, bytes.length, null, new Uint32Array(1))) throw new Error(`Windows cannot read the font ${info.family}`)
+  files.set(name, info)
+}
+
 const fonts = new Map<string, Pointer>()
 /** `size` is the size of the letter M, in pixels. */
-function fontHandle(f: Font, size: number): Pointer {
-  const key = `${family(f.family)}|${f.weight}|${size}`
+function fontHandle(f: FontSpec, size: number): Pointer {
+  const face = family(f.family)
+  const file = files.get(face)
+  const weight = file?.weight ?? f.weight
+  const key = `${face}|${weight}|${size}`
   let h = fonts.get(key)
-  if (!h) fonts.set(key, (h = gdi().CreateFontW(-size, 0, 0, 0, f.weight, 0, 0, 0, 1 /* any character set */, 0, 0, 4 /* smooth */, 0, wide(family(f.family)))))
+  if (!h) fonts.set(key, (h = gdi().CreateFontW(-size, 0, 0, 0, weight, Number(file?.italic ?? false), 0, 0, 1 /* any character set */, 0, 0, 4 /* smooth */, 0, wide(file?.family ?? face))))
   return h!
 }
 
@@ -33,7 +47,7 @@ const RULER = 1000
 export function gdiMeasurer(): Measurer {
   const dc: Pointer = gdi().CreateCompatibleDC(null)
   const widths = new Map<string, number>()
-  const use = (f: Font) => gdi().SelectObject(dc, fontHandle(f, RULER))
+  const use = (f: FontSpec) => gdi().SelectObject(dc, fontHandle(f, RULER))
   return {
     width(text, font) {
       if (!text) return 0
@@ -78,7 +92,7 @@ export class GdiInk implements Ink {
     this.pixels = new Uint8ClampedArray(size * size * 4)
   }
 
-  reach(text: string, font: Font, dpr: number) {
+  reach(text: string, font: FontSpec, dpr: number) {
     const size = Math.round(font.size * dpr * SHRINK)
     gdi().SelectObject(this.dc, fontHandle(font, size))
     gdi().SetTextCharacterExtra(this.dc, Math.round(font.spacing * dpr * SHRINK))
