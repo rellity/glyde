@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { animate, Animated, clip, ease, Scene, simulate, Sprite, Transform, tween, type Script } from '../packages/glyde/src'
+import { animate, Animated, clip, ease, Scene, simulate, Sprite, Transform, tween, type Script, type Task } from '../packages/glyde/src'
 import { Quads, KIND, STRIDE } from '../packages/glyde/src/gpu/quads'
 import { Sheet } from '../packages/glyde/src/gpu/sheet'
 import { Arena } from '../battle/src/arena'
@@ -31,6 +31,24 @@ describe('scripts', () => {
     open = true
     simulate(s, 0.1)
     expect(log.splice(0)).toEqual(['f 1.50'])
+  })
+  test('a script can end its own task, and start another', () => {
+    const s = new Scene(), log: string[] = []
+    let mind!: Task
+    mind = s.play((function* (): Script {
+      try {
+        yield 0.1
+        const first = mind
+        mind = s.play((function* (): Script { yield; log.push('second') })())
+        first.stop()
+        log.push('still here')
+        yield
+        log.push('never')
+      } finally { log.push('cleaned') }
+    })())
+    for (let i = 0; i < 30; i++) s.tick()
+    expect(log).toEqual(['still here', 'cleaned', 'second'])
+    expect(s.playing).toBe(false)
   })
   test('tween ends exactly, and stopping runs finally blocks, also in parallel parts', () => {
     const s = new Scene()

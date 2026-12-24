@@ -54,13 +54,23 @@ function plant(kind) {
   else { a.line(8, 15, 8, 8, MOSS3); a.set(7, 12, MOSS); a.set(9, 11, MOSS); a.ball(8, 6, 2.4, 2.4, 0xffd9ec, 0xffffff, 0xe59ac0); a.set(8, 6, 0xffc93c) }
   return a
 }
+/** Ground that rises from one height to another, in pixels. */
+function slope(from, to) {
+  const a = stone(6)
+  for (let x = 0; x < T; x++) {
+    const y = Math.round(T - from - (to - from) * (x + 0.5) / T)
+    for (let i = 0; i < T; i++) if (i < y) a.set(x, i, 0); else if (i < y + 4) a.set(x, i, i === y ? MOSS2 : MOSS); else if (i === y + 4) a.set(x, i, MOSS3)
+  }
+  return a
+}
 // Rows of the picture: with moss, inside, planks, things. The number is the frame.
 const tiles = [
   ...[{ left: 1 }, {}, { right: 1 }, { left: 1, right: 1 }].map((e, i) => stone(i + 1, { ...e, top: true })),
   ...[{ left: 1 }, {}, { right: 1 }, { left: 1, right: 1 }].map((e, i) => stone(i + 5, e)),
   plank(-1), plank(0), plank(1), spikes(), plant(0), plant(1), plant(2), stone(12),
+  slope(0, 8), slope(8, 16),
 ]
-const picture = new Art(T * 8, T * 2)
+const picture = new Art(T * 8, T * 3)
 tiles.forEach((t, i) => picture.paste(t, (i % 8) * T, Math.floor(i / 8) * T))
 picture.save(to('tiles.png'))
 
@@ -133,11 +143,24 @@ const place = (type, column, row, width = 1, height = 1, properties = {}) => obj
   properties: Object.entries(properties).map(([name, value]) => ({ name, type: 'float', value })),
 })
 const land = (from, to, top) => { for (let x = from; x <= to; x++) for (let y = top; y < H; y++) solid[y][x] = true }
+/** Gently up to the right from `from`, one tile higher in every two, and down again on the other side of `top` and the one next to it. */
+const slopes = new Map()
+const hill = (from, top) => {
+  for (let i = 0; i < top - from; i++) {
+    const row = 13 - (i >> 1)
+    for (const [x, mirrored] of [[from + i, false], [top + 1 + top - from - i, true]]) {
+      land(x, x, row)
+      // Tiled marks a mirrored tile with the highest bit.
+      slopes.set(row * W + x, 17 + (i & 1) + (mirrored ? 0x80000000 : 0))
+    }
+  }
+}
 const ledge = (from, to, row) => { for (let x = from; x <= to; x++) ground[row * W + x] = (x === from ? 8 : x === to ? 10 : 9) + 1 }
 const sparks = (...places) => { for (const [x, y] of places) place('spark', x, y) }
 
 place('hero', 3, 13)
-land(0, 17, 14); sparks([9, 12], [10, 11], [11, 12])
+land(0, 17, 14); sparks([8, 10], [9, 9], [10, 9], [11, 10])
+hill(5, 9); land(9, 10, 12)
 sparks([18, 10], [19, 9], [20, 10])
 land(21, 26, 14); land(27, 34, 12); place('slime', 30, 11); sparks([24, 11], [32, 10], [33, 10])
 ledge(36, 37, 11); sparks([36, 9], [37, 9])
@@ -157,6 +180,7 @@ const at = (x, y) => y >= H || x < 0 || x >= W || (y >= 0 && solid[y][x])
 const roll = dice(4)
 for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (solid[y][x]) {
   const left = !at(x - 1, y), right = !at(x + 1, y), top = !at(x, y - 1)
+  if (slopes.has(y * W + x)) { ground[y * W + x] = slopes.get(y * W + x); continue }
   ground[y * W + x] = 1 + (top ? 0 : 4) + (left && right ? 3 : left ? 0 : right ? 2 : 1)
   if (!top && !left && !right && roll(5) === 0) ground[y * W + x] = 16
   if (top && y > 0 && !plants[(y - 1) * W + x] && roll(3) === 0) plants[(y - 1) * W + x] = 13 + roll(3)
@@ -167,8 +191,8 @@ writeFileSync(new URL('../src/level.json', import.meta.url), JSON.stringify({
   type: 'map', version: '1.10', tiledversion: '1.11.0', orientation: 'orthogonal', renderorder: 'right-down', infinite: false,
   width: W, height: H, tilewidth: T, tileheight: T, compressionlevel: -1, nextlayerid: 1000, nextobjectid: 1000,
   tilesets: [{
-    firstgid: 1, name: 'quarry', image: '../art/tiles.png', imagewidth: T * 8, imageheight: T * 2, columns: 8, tilecount: 16, tilewidth: T, tileheight: T, margin: 0, spacing: 0,
-    tiles: [...[0, 1, 2, 3, 4, 5, 6, 7, 15].map((id) => ({ id, properties: flag('solid') })), ...[8, 9, 10].map((id) => ({ id, properties: flag('oneWay') }))],
+    firstgid: 1, name: 'quarry', image: '../art/tiles.png', imagewidth: T * 8, imageheight: T * 3, columns: 8, tilecount: 24, tilewidth: T, tileheight: T, margin: 0, spacing: 0,
+    tiles: [...[0, 1, 2, 3, 4, 5, 6, 7, 15].map((id) => ({ id, properties: flag('solid') })), ...[8, 9, 10].map((id) => ({ id, properties: flag('oneWay') })), ...['0,0.5', '0.5,1'].map((value, i) => ({ id: 16 + i, properties: [{ name: 'slope', type: 'string', value }] }))],
   }],
   layers: [layer('plants', plants), layer('ground', ground), { id: id++, name: 'things', type: 'objectgroup', draworder: 'topdown', x: 0, y: 0, opacity: 1, visible: true, objects }],
 }) + '\n')

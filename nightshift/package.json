@@ -1,0 +1,8 @@
+{
+  "name": "nightshift",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "glyde": "workspace:*"
+  }
+}

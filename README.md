@@ -6,7 +6,7 @@ work, although the GPU draws everything.
 
 **[Documentation](https://rellity.github.io/glyde/)**, made with glyde itself, with live examples. Also there:
 [a turn-based battle](https://rellity.github.io/glyde/battle/), [Last Light](https://rellity.github.io/glyde/lastlight/), a small game with menus,
-[Ember](https://rellity.github.io/glyde/platformer/), a platformer, and [a sandbox](https://rellity.github.io/glyde/sandbox/).
+[Ember](https://rellity.github.io/glyde/platformer/), a platformer, [Night Shift](https://rellity.github.io/glyde/nightshift/), a stealth game, and [a sandbox](https://rellity.github.io/glyde/sandbox/).
 
 ```ts
 // src/main.ts
@@ -314,6 +314,7 @@ bun run dev                # the sandbox
 bun run battle             # the turn-based battle
 bun run lastlight          # a small game with a main menu
 bun run platformer         # a platformer with a level from Tiled
+bun run nightshift         # a stealth game with drawings of Aseprite
 bun run site               # the documentation
 bun run build:native       # battle/dist/battle.exe
 bun run build:web          # battle/dist/web
@@ -325,6 +326,7 @@ CHROME=/path/to/chrome node tests/battle.mjs menu          # or wide, phone
 CHROME=/path/to/chrome node tests/web.mjs                  # sound and reloading
 CHROME=/path/to/chrome node tests/lastlight.mjs            # Last Light; or one part: wide, phone
 CHROME=/path/to/chrome node tests/platformer.mjs          # Ember; or one part: wide, phone, crash
+CHROME=/path/to/chrome node tests/nightshift.mjs           # Night Shift; or one part: wide, phone
 CHROME=/path/to/chrome node tests/splash.mjs               # the splash, and a hidden tab
 CHROME=/path/to/chrome node tests/shader.mjs               # shaders, against the same functions in TypeScript
 CHROME=/path/to/chrome node tests/site.mjs                 # the documentation; or one part: wide, phone

@@ -13,6 +13,7 @@ export class Task {
   private left = 0
   private until: (() => boolean) | null = null
   private others: Task[] | null = null
+  private running = false
   constructor(private script: Script<unknown>) {}
 
   step(dt: number): void {
@@ -32,7 +33,12 @@ export class Task {
   }
 
   private advance(dt: number): void {
-    const { value, done } = this.script.next(dt)
+    this.running = true
+    let result: IteratorResult<Wait, unknown>
+    try { result = this.script.next(dt) } finally { this.running = false }
+    // It ended itself. That takes effect here, where it waits.
+    if (this.done) { this.script.return(undefined); return }
+    const { value, done } = result
     if (done) this.done = true
     else if (typeof value === 'number') this.left = value
     else if (typeof value === 'function') this.until = value
@@ -48,7 +54,8 @@ export class Task {
     if (this.done) return
     this.done = true
     for (const t of this.others ?? []) t.stop()
-    this.script.return(undefined)
+    // A script can also stop its own task. It then goes on until its next `yield`.
+    if (!this.running) this.script.return(undefined)
   }
 }
 

@@ -30,6 +30,12 @@
         "glyde": "workspace:*",
       },
     },
+    "nightshift": {
+      "name": "nightshift",
+      "dependencies": {
+        "glyde": "workspace:*",
+      },
+    },
     "packages/glyde": {
       "name": "glyde",
       "version": "0.0.0",
@@ -122,6 +128,8 @@
     "lastlight": ["lastlight@workspace:lastlight"],
 
     "naga-wasm": ["naga-wasm@31.1.0", "", {}, "sha512-Qc3SvXZ34oRVZpLtt9U9D+IQlOPptLR/cI071DPzbL41PgEzKkj7NYZpq9mw7ZE3e05FHOWWRlbZgKIv31ngLQ=="],
+
+    "nightshift": ["nightshift@workspace:nightshift"],
 
     "platformer": ["platformer@workspace:platformer"],
 

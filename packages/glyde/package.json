@@ -6,6 +6,7 @@
     ".": "./src/index.ts",
     "./web": "./src/web/index.ts",
     "./native": "./src/native/index.ts",
+    "./test": "./src/tool/test.ts",
     "./files": {
       "types": "./files.d.ts"
     }

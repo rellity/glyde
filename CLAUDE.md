@@ -6,9 +6,10 @@ A 2D game engine for the web (WebGPU) and Windows (Direct3D 11). Read `README.md
   `demo`: sandbox and reader. `battle`: turn-based battle; its art is drawn by `battle/tools/art.mjs`, its sounds by `sounds.ts`.
   `lastlight`: a small game with menus. Its menu and its game are scenes of the same class. After changing its numbers, look at what `tests/lastlight.test.ts` prints.
   `platformer`: Ember, which uses collisions, actions, tiles, the camera and particles. `platformer/tools/make.mjs` draws its art and writes `src/level.json`, a map for Tiled. `tests/platformer.test.ts` plays each part of the level.
+  `nightshift`: Night Shift, a stealth game which uses rays, paths, glow, transitions, `.aseprite` files, an own font, and sounds with a place. `nightshift/tools/make.ts` draws its art, `src/floors.ts` has the maps. In `tests/nightshift.test.ts` a bot finds an unseen way through each floor: run it after changing a map or a guard.
   `site`: the documentation, a glyde game that runs other scenes. `.github/workflows/site.yml` checks everything and deploys it.
 - A new export has to be listed on the reference page in `site/src/pages.ts`. Samples there are type-checked by `tests/site.test.ts`.
-- Checks: `bun test tests`, `bun run typecheck`, `node tests/browser.mjs [dpr ...]`. `node tests/battle.mjs [menu|wide|phone ...]`, `node tests/lastlight.mjs [wide|phone]`, `node tests/platformer.mjs [wide|phone|crash]`, `node tests/web.mjs`, `node tests/shader.mjs`, `node tests/splash.mjs`, `node tests/looks.mjs`, `node tests/assets.mjs`, `node tests/controls.mjs`, `node tests/site.mjs [wide|phone]`.
+- Checks: `bun test tests`, `bun run typecheck`, `node tests/browser.mjs [dpr ...]`. `node tests/battle.mjs [menu|wide|phone ...]`, `node tests/lastlight.mjs [wide|phone]`, `node tests/platformer.mjs [wide|phone|crash]`, `node tests/nightshift.mjs [wide|phone]`, `node tests/web.mjs`, `node tests/shader.mjs`, `node tests/splash.mjs`, `node tests/looks.mjs`, `node tests/assets.mjs`, `node tests/controls.mjs`, `node tests/site.mjs [wide|phone]`.
   DPRs and parts can run in separate processes.
   Look at the screenshots in `tests/out`. Native builds have no automatic check beyond `tests/engine.test.ts`: run the .exe.
 

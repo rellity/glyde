@@ -1,0 +1,3 @@
+[test]
+# So that tests can import drawings of Aseprite.
+preload = ["./packages/glyde/src/tool/test.ts"]

@@ -58,7 +58,8 @@ make fonts bold in different ways when the file is not.
 
 The build reads `.aseprite` files itself (`tool/aseprite.ts`), after the official description. The game gets a PNG and the
 clips. What cannot be shown exactly, such as blend modes, is an error with the name of the layer, not a picture that is a little
-wrong. `tests/aseprite.ts` writes such files for the tests.
+wrong. `tests/aseprite.ts` writes such files for the tests. `glyde/test` teaches `bun test` to read them, or a scene
+that imports one could not be tested.
 
 ## Time
 Fixed steps, 120 per second by default, and drawing blends the last two. At most 12 steps per frame: a slow device runs

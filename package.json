@@ -8,6 +8,7 @@
     "battle",
     "lastlight",
     "platformer",
+    "nightshift",
     "site"
   ],
   "scripts": {
@@ -15,6 +16,7 @@
     "battle": "glyde web battle",
     "lastlight": "glyde web lastlight",
     "platformer": "glyde web platformer",
+    "nightshift": "glyde web nightshift",
     "build:web": "glyde build web battle",
     "build:native": "glyde build native battle",
     "test": "bun test tests",
