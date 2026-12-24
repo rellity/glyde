@@ -237,9 +237,9 @@ export class Game {
     const { camera } = scene
     const zoom = camera.zoom * dpr
     const view = { scale: zoom, x: pixelWidth / 2 - camera.x * zoom, y: pixelHeight / 2 - camera.y * zoom }
-    renderer.draw([{ quads: this.world, view }, { quads: this.ui, view: { scale: 1, x: 0, y: 0 } }], color(scene.background), (now - this.started) / 1000)
+    renderer.draw([{ quads: this.world, view }, { quads: this.ui, view: { scale: 1, x: 0, y: 0 } }], color(scene.background), (now - this.started) / 1000, scene.filter)
     this.frames++
-    if (scene.animated || animating.size || this.usesShader) this.wake()
+    if (scene.animated || animating.size || this.usesShader || scene.filter) this.wake()
     else this.last = 0
   }
 

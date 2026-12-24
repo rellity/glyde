@@ -66,6 +66,19 @@ fn gl_distance(p: vec2f, half: vec2f, radius: f32) -> f32 {
 }
 fn gl_premultiply(c: vec4f) -> vec4f { return vec4f(c.rgb * c.a, c.a); }
 
+// The picture that a filter works on, blended by hand like the sprites below.
+fn gl_screen(x: f32, y: f32) -> vec4f {
+  let last = vec2i(textureDimensions(gl_image)) - 1;
+  let at = clamp(vec2f(x, y), vec2f(0), vec2f(1)) * vec2f(last + 1) - 0.5;
+  let low = vec2i(floor(at));
+  let part = fract(at);
+  let a = clamp(low, vec2i(0), last);
+  let b = clamp(low + 1, vec2i(0), last);
+  return mix(
+    mix(textureLoad(gl_image, a, 0), textureLoad(gl_image, vec2i(b.x, a.y), 0), part.x),
+    mix(textureLoad(gl_image, vec2i(a.x, b.y), 0), textureLoad(gl_image, b, 0), part.x), part.y);
+}
+
 @fragment fn gl_fragment(in: GlOut) -> @location(0) vec4f {
   let at = in.position.xy;
   if (at.x < in.clip.x || at.y < in.clip.y || at.x > in.clip.z || at.y > in.clip.w) { discard; }

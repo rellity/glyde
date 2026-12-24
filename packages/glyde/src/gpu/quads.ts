@@ -1,4 +1,5 @@
 import type { Color } from '../core/color'
+import type { View } from '../platform'
 import type { Shader } from './shader'
 import type { Sheet } from './sheet'
 
@@ -52,4 +53,12 @@ export class Quads {
     } else this.batches.push({ shader, sheet, start: this.count, count: 1 })
     this.count++
   }
+}
+
+const covering = new Quads()
+/** One quad over the whole picture, for a filter. */
+export function cover(width: number, height: number, shader: Shader): { quads: Quads; view: View } {
+  covering.clear()
+  covering.add(KIND.shape, width / 2, height / 2, width / 2, height / 2, 0xffffffff, NO_CLIP, 0, 0, 0, 0, 0, 0xffffffff, 0, NO_UV, shader)
+  return { quads: covering, view: { scale: 1, x: 0, y: 0 } }
 }

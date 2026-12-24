@@ -1,7 +1,7 @@
 // The sea and everything in it is drawn as if it was cut into wood: the more
 // light there is, the wider the cuts.
 
-import { alpha, clamp, fract, mix, noise, shader, smoothstep } from 'glyde'
+import { alpha, blue, clamp, fract, green, hash, mix, noise, red, rgb, shader, smoothstep } from 'glyde'
 import { REACH } from './rules'
 
 const TAU = Math.PI * 2
@@ -57,4 +57,45 @@ export const ring = shader(({ x, y, color, value }) => {
   // Noise around a circle, so that the rays have no seam.
   const rays = noise(u / far * 7, v / far * 7) * 0.14
   return alpha(color, smoothstep(value - 0.25, value, far + rays) * smoothstep(value + 0.02, value, far + rays) * (1 - value ** 3))
+})
+
+/** An old television, for the whole picture. It bends only a little, so that buttons stay where they are pressed. */
+export const crt = shader(({ x, y, px, py, width, height, time, screen }) => {
+  const cx = x * 2 - 1, cy = y * 2 - 1
+  const u = x + cx * cy * cy * 0.009, bent = y + cy * cx * cx * 0.012
+  // Switched on, the picture opens from a line in the middle.
+  const open = 0.004 + smoothstep(0.1, 0.5, time) * 0.996
+  const v = (bent - 0.5) / open + 0.5
+
+  // The rounded glass.
+  const round = Math.min(width, height) * 0.045
+  const out = Math.hypot(Math.max(0, Math.abs(u - 0.5) * width - width / 2 + round), Math.max(0, Math.abs(bent - 0.5) * height - height / 2 + round))
+  const glass = smoothstep(round, round - 2.5, out) * smoothstep(0.502, 0.5, Math.abs(v - 0.5))
+
+  // One line of the television, in whole pixels so that the lines are even.
+  const line = Math.max(3, Math.round(height / 250))
+  const w = line / width, h = line / height
+  // The three beams do not quite meet.
+  const apart = w * (0.22 + cx * cx * 0.3)
+  const own = 0.76
+  let r = red(screen(u + apart, v)) * own, g = green(screen(u, v)) * own, b = blue(screen(u - apart, v)) * own
+  // Bright parts glow into what is around them. It adds up to 1, so that colors stay what they are.
+  for (let i = 0; i < 4; i++) {
+    const near = screen(u + (i % 2 === 0 ? -1.7 : 1.7) * w, v + (i < 2 ? -1.7 : 1.7) * h)
+    r += red(near) * 0.06
+    g += green(near) * 0.06
+    b += blue(near) * 0.06
+  }
+
+  const bright = clamp((r + g + b) / 620)
+  const lines = 1 - (0.5 - 0.5 * Math.cos((py / line) * TAU)) * (0.5 - bright * 0.25)
+  // Stripes of red, green and blue phosphor.
+  const stripe = Math.floor((px * 3) / line) % 3
+  const band = 1 + smoothstep(0.12, 0, Math.abs(fract(y * 0.8 - time * 0.09) - 0.5)) * 0.05
+  const grain = (hash(px / line * 1.5, py / line + Math.floor(time * 24) * 311) - 0.5) * 9
+  const dim = (1 - (cx * cx + cy * cy) ** 2 * 0.11) * glass * lines * band * 1.16
+  return rgb(
+    (r * (stripe === 0 ? 1.1 : 0.9) + grain + 3) * dim,
+    (g * (stripe === 1 ? 1.1 : 0.9) + grain + 4) * dim,
+    (b * (stripe === 2 ? 1.1 : 0.9) + grain + 5) * dim)
 })

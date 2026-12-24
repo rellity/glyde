@@ -1,6 +1,6 @@
 import { channels, type Color } from '../core/color'
 import { Atlas } from '../gpu/atlas'
-import { STRIDE, type Quads } from '../gpu/quads'
+import { cover, STRIDE, type Quads } from '../gpu/quads'
 import type { Shader } from '../gpu/shader'
 import type { Sheet } from '../gpu/sheet'
 import { PLAIN, WGSL } from '../gpu/wgsl'
@@ -28,6 +28,8 @@ export class Renderer implements Drawer {
   private images = new Map<number, GPUBindGroup>()
   private pipelines = new Map<number, GPURenderPipeline>()
   private layers: Layer[] = []
+  /** The picture before a filter. */
+  private screen: { texture: GPUTexture; view: GPUTextureView; bind: GPUBindGroup } | null = null
   private disposed = false
 
   constructor(readonly canvas: HTMLCanvasElement) {
@@ -53,7 +55,7 @@ export class Renderer implements Drawer {
     this.images.clear()
     this.pipelines.clear()
     this.layers = []
-    this.texture = null
+    this.texture = this.screen = null
     this.atlas.reset()
     this.ok = true
     void device.lost.then((info) => {
@@ -122,17 +124,29 @@ export class Renderer implements Drawer {
     }
   }
 
-  /** Draw the lists over the background, first to last. */
-  draw(lists: { quads: Quads; view: View }[], background: Color, time: number): void {
+  /** Something to draw on that has the size of the canvas. */
+  private offscreen(): NonNullable<Renderer['screen']> {
+    const { device, canvas: { width, height } } = this
+    if (this.screen?.texture.width === width && this.screen.texture.height === height) return this.screen
+    this.screen?.texture.destroy()
+    const texture = device.createTexture({ size: [width, height], format: this.format, usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT })
+    const view = texture.createView()
+    return (this.screen = { texture, view, bind: device.createBindGroup({ layout: this.imageLayout, entries: [{ binding: 0, resource: view }] }) })
+  }
+
+  draw(lists: { quads: Quads; view: View }[], background: Color, time: number, filter: Shader | null): void {
     if (!this.ok) return
     const { device, canvas } = this
     this.upload()
     const [r, g, b] = channels(background)
     const encoder = device.createCommandEncoder()
-    const pass = encoder.beginRenderPass({ colorAttachments: [{
-      view: this.context.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: [r / 255, g / 255, b / 255, 1],
+    const begin = (view: GPUTextureView) => encoder.beginRenderPass({ colorAttachments: [{
+      view, loadOp: 'clear', storeOp: 'store', clearValue: [r / 255, g / 255, b / 255, 1],
     }] })
-    lists.forEach(({ quads, view }, i) => {
+    const front = this.context.getCurrentTexture().createView()
+    const screen = filter && this.offscreen()
+    let pass = begin(screen?.view ?? front)
+    const show = ({ quads, view }: { quads: Quads; view: View }, i: number, picture?: GPUBindGroup) => {
       const layer = (this.layers[i] ??= {
         uniform: device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }), bind: null, quads: null,
       })
@@ -151,10 +165,16 @@ export class Renderer implements Drawer {
       pass.setVertexBuffer(0, layer.quads)
       for (const batch of quads.batches) {
         pass.setPipeline(this.pipeline(batch.shader))
-        pass.setBindGroup(1, this.image(batch.sheet))
+        pass.setBindGroup(1, picture ?? this.image(batch.sheet))
         pass.draw(4, batch.count, 0, batch.start)
       }
-    })
+    }
+    lists.forEach((l, i) => show(l, i))
+    if (screen) {
+      pass.end()
+      pass = begin(front)
+      show(cover(canvas.width, canvas.height, filter), lists.length, screen.bind)
+    }
     pass.end()
     device.queue.submit([encoder.finish()])
   }

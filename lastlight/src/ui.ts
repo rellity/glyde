@@ -48,7 +48,7 @@ const Volume = (name: string, key: 'sound' | 'music', heard: () => void) => {
   ]))
 }
 
-const Switch = (name: string, key: 'shake' | 'flashes') =>
+const Switch = (name: string, key: 'shake' | 'flashes' | 'tv') =>
   Line(name, button([small, { minWidth: 64 }], () => change({ [key]: !settings.peek()[key] }), () => (settings.value[key] ? 'On' : 'Off'))
     .label(() => `${name}: ${settings.value[key] ? 'on' : 'off'}`))
 
@@ -59,6 +59,7 @@ export const Options = (back: () => void, heard: () => void) =>
     Volume('Music', 'music', () => {}),
     Switch('Shaking', 'shake'),
     Switch('Bright flashes', 'flashes'),
+    Switch('Old television', 'tv'),
     Line('Weather', row({ gap: 4 }, (Object.keys(weathers) as Weather[]).map((id) =>
       button(() => [small, settings.value.weather === id && { fill: AMBER, color: INK, hover: { fill: AMBER } }], () => change({ weather: id }), weathers[id].name)
         .label(() => `Weather: ${weathers[id].name}${settings.value.weather === id ? ', chosen' : ''}`)))),

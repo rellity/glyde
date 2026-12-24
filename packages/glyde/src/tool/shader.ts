@@ -137,6 +137,9 @@ const PAINT: Record<string, Value> = {
   time: { code: 'gl_p.time', kind: 'number' }, color: { code: 'gl_p.color', kind: 'color' }, opacity: { code: 'gl_p.color.a', kind: 'number' },
   value: { code: 'gl_p.value', kind: 'number' },
 }
+/** The one thing in `Paint` that is called. */
+const SCREEN = 'screen'
+const KNOWN = [...Object.keys(PAINT), SCREEN]
 const isFunction = (n: Node) => n?.type === 'ArrowFunctionExpression' || n?.type === 'FunctionExpression' || n?.type === 'FunctionDeclaration'
 /** Types are for the editor. */
 const bare = (n: Node): Node =>
@@ -224,7 +227,7 @@ class Writer {
   private unpack(file: Source, pattern: Node, scope: Scope): void {
     for (const f of pattern.properties) {
       if (f.type !== 'ObjectProperty' || f.computed || f.value.type !== 'Identifier') file.fail(f, 'Only plain names work here, as in `{ x, y }`.')
-      if (!(f.key.name in PAINT)) file.fail(f, `There is no \`${f.key.name}\`. There is ${Object.keys(PAINT).join(', ')}.`)
+      if (!KNOWN.includes(f.key.name)) file.fail(f, `There is no \`${f.key.name}\`. There is ${KNOWN.join(', ')}.`)
       scope.set(f.value.name, { inside: f.key.name })
     }
   }
@@ -431,7 +434,7 @@ class Writer {
   private read(n: Node, scope: Scope): Value {
     const v = scope.get(n.name) ?? (n.name === 'Infinity' || n.name === 'NaN' || n.name === 'undefined' ? this.fail(n, `The GPU has no \`${n.name}\`.`) : this.top(this.body.file, n, n.name))
     if ('value' in v) return v.value
-    if ('inside' in v) return PAINT[v.inside]
+    if ('inside' in v) return PAINT[v.inside] ?? this.fail(n, `\`${n.name}\` is a function. Call it, as in \`${n.name}(x, y)\`.`)
     if ('paint' in v) return this.fail(n, `Use one of its values, such as \`${n.name}.x\`.`)
     if ('fn' in v) return this.fail(n, `\`${n.name}\` is a function. Call it.`)
     return { code: this.reach(v), kind: v.kind }
@@ -476,7 +479,7 @@ class Writer {
     const { object, property } = n
     if (!n.computed && object.type === 'Identifier') {
       const v = scope.get(object.name)
-      if (v && 'paint' in v) return PAINT[property.name] ?? this.fail(property, `There is no \`${property.name}\`. There is ${Object.keys(PAINT).join(', ')}.`)
+      if (v && 'paint' in v) return PAINT[property.name] ?? this.fail(property, property.name === SCREEN ? 'This is a function. Call it, as in `screen(x, y)`.' : `There is no \`${property.name}\`. There is ${KNOWN.join(', ')}.`)
       if (!v && object.name === 'Math') {
         const c = (Math as any)[property.name]
         if (typeof c === 'number') return this.literal(n, c)
@@ -493,6 +496,7 @@ class Writer {
       if (name === 'random') this.fail(n, 'Every pixel has to give the same result each time. Use `hash(x, y)` or `noise(x, y)`.')
       return this.known(n, `Math.${name}`, Object.hasOwn(MATH, name) ? MATH[name] : this.fail(n, `\`Math.${name}\` does not work in shaders.`), scope)
     }
+    if (this.isScreen(callee, scope)) return { code: this.known(n, SCREEN, plain('gl_screen', 2), scope).code, kind: 'color' }
     if (callee.type !== 'Identifier') this.fail(callee, 'Shaders can call functions of `Math`, of glyde, and your own.')
     let target = scope.get(callee.name)
     if (!target) {
@@ -503,6 +507,14 @@ class Writer {
     }
     if (!target || !('fn' in target)) this.fail(callee, `\`${callee.name}\` is not a function.`)
     return this.own(n, callee.name, target, scope)
+  }
+
+  private isScreen(callee: Node, scope: Scope): boolean {
+    const named = callee.type === 'Identifier' ? scope.get(callee.name) : undefined
+    if (named) return 'inside' in named && named.inside === SCREEN
+    if (callee.type !== 'MemberExpression' || callee.computed || callee.object.type !== 'Identifier' || callee.property.name !== SCREEN) return false
+    const from = scope.get(callee.object.name)
+    return from !== undefined && 'paint' in from
   }
 
   private known(n: Node, name: string, f: ReturnType<typeof numbers>, scope: Scope): Value {
@@ -524,6 +536,7 @@ class Writer {
     const num = (i: number, or?: string) => (a[i] ? this.number(a[i], scope) : or ?? this.fail(n, `\`${name}\` needs more than that.`))
     switch (name) {
       case 'color': return { code: tint(0), kind: 'color' }
+      case 'red': case 'green': case 'blue': return { code: `(${tint(0)}.${name[0]} * 255.0)`, kind: 'number' }
       case 'mix': return { code: `gl_mix(${tint(0)}, ${tint(1)}, ${num(2)})`, kind: 'color' }
       case 'alpha': return { code: `vec4f(${tint(0)}.rgb, clamp(${num(1)}, 0.0, 1.0))`, kind: 'color' }
       case 'rgb': case 'hsl': return { code: `gl_${name}(${num(0)}, ${num(1)}, ${num(2)}, ${num(3, '1.0')})`, kind: 'color' }

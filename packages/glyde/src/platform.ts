@@ -4,6 +4,7 @@
 import type { Color } from './core/color'
 import type { Atlas } from './gpu/atlas'
 import type { Quads } from './gpu/quads'
+import type { Shader } from './gpu/shader'
 import type { SoundOut } from './sound/sound'
 import type { Focus, InkInput } from './ui/focus'
 import type { UINode } from './ui/node'
@@ -21,7 +22,8 @@ export interface Drawer {
   readonly maxSize: number
   /** Called when the GPU is back after it was lost. */
   onRestore: () => void
-  draw(lists: { quads: Quads; view: View }[], background: Color, time: number): void
+  /** Draw the lists over the background, first to last. A filter then colors the whole picture again. */
+  draw(lists: { quads: Quads; view: View }[], background: Color, time: number, filter: Shader | null): void
 }
 
 /** What a host tells the game. */

@@ -21,6 +21,11 @@ describe('shaders', () => {
     expect(wgsl).toContain('fn paint(gl_input: Paint) -> vec4f')
     expect(await toHlsl(wgsl)).toContain('gl_fragment')
   })
+  test('of a scene can read the picture', async () => {
+    const wgsl = await compile("import { red } from 'glyde'\nconst half = 0.5\nshader(({ x, screen: seen }) => { const at = (u: number) => red(seen(u, half)); return rgb(at(x), 0, 0) })")
+    expect(wgsl).toContain('gl_screen(')
+    expect(await toHlsl(wgsl)).toContain('gl_screen(')
+  })
   test('keep the rest of the file as it was', async () => {
     const source = "import { shader as fill } from 'glyde'\nexport const a = fill((p) => p.color), b = 'fill'\n"
     expect(await new ShaderCompiler().transform(PATH, source, async () => '{}')).toBe(source.replace('p.color)', 'p.color, {})'))
@@ -34,6 +39,9 @@ describe('shaders', () => {
   test('explain mistakes, with the line', async () => {
     const cases: [string, string][] = [
       ['return p.x', 'has to return a color'],
+      ['return p.screen', 'Call it'],
+      ['const { screen } = p; return screen', 'Call it'],
+      ['return p.screen(1)', 'takes 2 numbers'],
       ['return nope', 'cannot see `nope`'],
       ['return p.z', 'There is no `z`'],
       ['return p.color * 2', 'Colors are combined with `mix`'],

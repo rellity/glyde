@@ -3,7 +3,7 @@
 
 import { channels, type Color } from '../core/color'
 import { Atlas } from '../gpu/atlas'
-import { STRIDE, type Quads } from '../gpu/quads'
+import { cover, STRIDE, type Quads } from '../gpu/quads'
 import { Shader } from '../gpu/shader'
 import type { Sheet } from '../gpu/sheet'
 import type { Drawer, View } from '../platform'
@@ -12,7 +12,7 @@ import { GdiInk } from './gdi'
 
 const RGBA8 = 28
 const ONE = 2, REST = 6 /* one minus source alpha */, ADD = 1
-const DYNAMIC = 0, VERTEX_BUFFER = 1, CONSTANT_BUFFER = 4, SHADER_RESOURCE = 8
+const DYNAMIC = 0, VERTEX_BUFFER = 1, CONSTANT_BUFFER = 4, SHADER_RESOURCE = 8, RENDER_TARGET = 32
 
 export class Direct3D implements Drawer {
   readonly atlas = new Atlas(new GdiInk())
@@ -30,6 +30,8 @@ export class Direct3D implements Drawer {
   private images = new Map<number, Com>()
   private atlasTexture: { size: number; texture: Com; view: Com } | null = null
   private layers: { uniform: Com; quads: Com | null; size: number }[] = []
+  /** The picture before a filter. */
+  private screen: { texture: Com; view: Com; target: Com } | null = null
   private width = 1
   private height = 1
   private compiler = library('d3dcompiler_47.dll', { D3DCompile: [[P, u64, P, P, P, P, P, u32, u32, P, P], i32] })
@@ -57,7 +59,7 @@ export class Direct3D implements Drawer {
     this.context = fromSlot(out, 2)
     this.programs.clear()
     this.images.clear()
-    this.atlasTexture = null
+    this.atlasTexture = this.screen = null
     this.layers = []
     this.atlas.reset()
     this.state()
@@ -118,8 +120,8 @@ export class Direct3D implements Drawer {
     return this.device.make('A buffer', 3, [P, P], new Struct(24).u32(0, bytes, DYNAMIC, use).bytes, null)
   }
 
-  private texture(width: number, height: number, pixels: Uint8ClampedArray | null): { texture: Com; view: Com } {
-    const describe = new Struct(44).u32(0, width, height, 1, 1, RGBA8, 1, 0, DYNAMIC, SHADER_RESOURCE)
+  private texture(width: number, height: number, pixels: Uint8ClampedArray | null, use = SHADER_RESOURCE): { texture: Com; view: Com } {
+    const describe = new Struct(44).u32(0, width, height, 1, 1, RGBA8, 1, 0, DYNAMIC, use)
     const texture = this.device.make('A texture', 5, [P, P], describe.bytes, pixels && new Struct(16).ptr(0, pixels).u32(8, width * 4).bytes)
     return { texture, view: this.device.make('A texture view', 7, [P, P], texture.ptr, null) }
   }
@@ -150,20 +152,33 @@ export class Direct3D implements Drawer {
     this.context.call(33, [u32, P, P], VOID, 0, null, null)
     this.target?.release()
     this.target = null
+    if (this.screen) for (const part of Object.values(this.screen)) part.release()
+    this.screen = null
     this.swap.do('Resizing', 13, [u32, u32, u32, u32, u32], 0, width, height, 0, 0)
     this.targetView()
   }
 
-  draw(lists: { quads: Quads; view: View }[], background: Color, time: number): void {
+  /** Something to draw on that has the size of the window. */
+  private offscreen(): NonNullable<Direct3D['screen']> {
+    if (this.screen) return this.screen
+    const made = this.texture(this.width, this.height, null, SHADER_RESOURCE | RENDER_TARGET)
+    return (this.screen = { ...made, target: this.device.make('A render target', 9, [P, P], made.texture.ptr, null) })
+  }
+
+  draw(lists: { quads: Quads; view: View }[], background: Color, time: number, filter: Shader | null): void {
     if (!this.ok) return
     const { context } = this
     this.uploadAtlas()
     const [r, g, b] = channels(background)
     // The back buffer has to be set again after every present.
-    context.call(33, [u32, P, P], VOID, 1, new BigUint64Array([BigInt(this.target!.ptr)]), null)
-    context.call(50, [P, P], VOID, this.target!.ptr, new Float32Array([r / 255, g / 255, b / 255, 1]))
+    const begin = (target: Com) => {
+      context.call(33, [u32, P, P], VOID, 1, new BigUint64Array([BigInt(target.ptr)]), null)
+      context.call(50, [P, P], VOID, target.ptr, new Float32Array([r / 255, g / 255, b / 255, 1]))
+    }
+    const screen = filter && this.offscreen()
+    begin(screen?.target ?? this.target!)
     context.call(44, [u32, P], VOID, 1, new Float32Array([0, 0, this.width, this.height, 0, 1]))
-    lists.forEach(({ quads, view }, i) => {
+    const show = ({ quads, view }: { quads: Quads; view: View }, i: number, picture?: Com) => {
       const layer = (this.layers[i] ??= { uniform: this.buffer(32, CONSTANT_BUFFER), quads: null, size: 0 })
       if (!quads.count) return
       const bytes = quads.count * STRIDE * 4
@@ -183,10 +198,15 @@ export class Direct3D implements Drawer {
         const { vertex, pixel } = this.program(batch.shader ?? this.plain)
         context.call(11, [P, P, u32], VOID, vertex.ptr, null, 0)
         context.call(9, [P, P, u32], VOID, pixel.ptr, null, 0)
-        context.call(8, [u32, u32, P], VOID, 0, 2, new BigUint64Array([BigInt(this.image(batch.sheet).ptr), BigInt(this.atlasTexture!.view.ptr)]))
+        context.call(8, [u32, u32, P], VOID, 0, 2, new BigUint64Array([BigInt((picture ?? this.image(batch.sheet)).ptr), BigInt(this.atlasTexture!.view.ptr)]))
         context.call(21, [u32, u32, u32, u32], VOID, 4, batch.count, 0, batch.start)
       }
-    })
+    }
+    lists.forEach((l, i) => show(l, i))
+    if (screen) {
+      begin(this.target!)
+      show(cover(this.width, this.height, filter), lists.length, screen.view)
+    }
     // Waits for the screen, which sets the pace of the game.
     const code = this.swap.call(8, [u32, u32], i32, 1, 0)
     if (code < 0) this.lost(code)

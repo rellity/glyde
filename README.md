@@ -176,6 +176,7 @@ const stripes = shader(({ px, py, time, color }) =>
 
 box({ height: 60, fill: stripes })                    // in the UI
 rect(100, 100, '#ffd60a', { shader: stripes })        // in the world
+class Level extends Scene { filter = oldTelevision }    // over the finished picture, which it reads with `screen(x, y)`
 ```
 
 It works with numbers, booleans and colors: `if`, loops, `Math`, `mix`, `noise`, and constants and functions of your own, also from other

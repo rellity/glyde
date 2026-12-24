@@ -2,7 +2,7 @@
 // scenes of this kind, so what moves behind the menu is the game itself.
 
 import { circle, Component, rect, Scene, Shape, System, Transform, tween, type Entity, type Script } from 'glyde'
-import { beamValue, ring, rock, SEA, sea, shade } from './fills'
+import { beamValue, crt, ring, rock, SEA, sea, shade } from './fills'
 import { FAR, kinds, lampWith, SHORE, weathers, type Lamp } from './rules'
 import { allSounds, sound, startMusic } from './sounds'
 import { settings } from './store'
@@ -171,6 +171,7 @@ export class Lighthouse extends Scene {
   override paint(...args: Parameters<Scene['paint']>) {
     // Here and not in `frame`, which rests while the game is paused.
     const { camera } = this
+    this.filter = settings.peek().tv ? crt : null
     camera.x = camera.y = 0
     this.look()
     if (this.shaking > 0 && settings.peek().shake && !this.paused.peek()) {

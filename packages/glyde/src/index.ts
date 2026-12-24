@@ -1,7 +1,7 @@
 export { computed, effect, flush, live, onCleanup, scope, Signal, signal, untrack } from './core/signal'
 export type { Readable, Value } from './core/signal'
 export { saved } from './core/saved'
-export { alpha, color, hsl, mix, rgb } from './core/color'
+export { alpha, blue, color, green, hsl, mix, red, rgb } from './core/color'
 export type { Color, ColorInput } from './core/color'
 export { Component, Entity, Step, System, World } from './ecs/world'
 export type { Part, Runner, WorldOptions } from './ecs/world'

@@ -19,6 +19,8 @@ export interface Paint {
   readonly opacity: number
   /** The `value` of a Shape: any number you like. 0 in the UI. */
   readonly value: number
+  /** The finished picture at a place from 0 to 1. Only the `filter` of a scene has one, elsewhere it is empty. */
+  screen(x: number, y: number): ColorInput
 }
 
 /** The shader for the GPU. The build writes it: WGSL for the web, and a whole HLSL program for Windows. */

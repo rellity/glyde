@@ -31,6 +31,11 @@ export function hsl(h: number, s: number, l: number, a = 1): Color {
 export const channels = (c: Color): [r: number, g: number, b: number, a: number] =>
   [c & 255, (c >>> 8) & 255, (c >>> 16) & 255, (c >>> 24) / 255]
 
+/** One part of a color, from 0 to 255 as in `rgb`. */
+export const red = (c: ColorInput): number => color(c) & 255
+export const green = (c: ColorInput): number => (color(c) >>> 8) & 255
+export const blue = (c: ColorInput): number => (color(c) >>> 16) & 255
+
 export function alpha(input: ColorInput, a: number): Color {
   const [r, g, b] = channels(color(input))
   return rgb(r, g, b, a)

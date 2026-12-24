@@ -13,7 +13,7 @@ const browser = await chromium.launch({
 })
 let failed = false
 try {
-  const page = await browser.newPage({ viewport: { width: 700, height: 80 } })
+  const page = await browser.newPage({ viewport: { width: 740, height: 80 } })
   page.on('console', (m) => { if (m.type() === 'error') { failed = true; console.log('  FAIL', m.text()) } })
   page.on('pageerror', (e) => { failed = true; console.log('  FAIL', e.message) })
   await page.goto(server.url)
@@ -45,6 +45,29 @@ try {
     if (!ok) failed = true
     console.log(`  ${ok ? 'ok  ' : 'FAIL'} shader ${i + 1}: ${wrong} of 3844 pixels differ ${first}`)
   })
+
+  // The same picture through a filter: turned around, with red and green swapped. Then without it again.
+  const compare = (other, turned) => page.evaluate(async ([a, b, turned]) => {
+    const pixels = async (data) => {
+      const bitmap = await createImageBitmap(await (await fetch('data:image/png;base64,' + data)).blob())
+      const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')
+      ctx.drawImage(bitmap, 0, 0)
+      return new Uint32Array(ctx.getImageData(0, 0, bitmap.width, bitmap.height).data.buffer)
+    }
+    const from = await pixels(a), to = await pixels(b)
+    return to.reduce((n, c, i) => {
+      const old = turned ? from[from.length - 1 - i] : from[i]
+      const want = turned ? ((old & 0xffff0000) | ((old & 255) << 8) | ((old >>> 8) & 255)) >>> 0 : old
+      return n + (c !== want ? 1 : 0)
+    }, 0)
+  }, [picture.toString('base64'), other.toString('base64'), turned])
+  const report = (name, wrong) => { if (wrong) failed = true; console.log(`  ${wrong ? 'FAIL' : 'ok  '} ${name}: ${wrong} pixels differ`) }
+  await page.evaluate(() => { game.scene.filter = turned; game.wake() })
+  await page.waitForTimeout(500)
+  report('a filter turns the whole picture around', await compare(await page.screenshot(), true))
+  await page.evaluate(() => { game.scene.filter = null; game.wake() })
+  await page.waitForTimeout(500)
+  report('and it can be taken away', await compare(await page.screenshot(), false))
 } finally {
   await browser.close()
   server.close()

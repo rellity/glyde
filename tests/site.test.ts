@@ -31,8 +31,8 @@ test('every sample in the documentation is valid, and every export is mentioned'
   // Shaders in them have to compile as well.
   let shaders = 0
   for (const s of code.filter((s) => s.includes('shader('))) {
-    const imports = "import { clamp, fract, hash, mix, shader, smoothstep } from 'glyde'\n"
+    const imports = "import { blue, clamp, fract, green, hash, mix, red, rgb, shader, smoothstep } from 'glyde'\n"
     await new ShaderCompiler().transform(`${import.meta.dir}/sample.ts`, imports + s, async (wgsl) => { shaders++; await toHlsl(wgsl); return '{}' })
   }
-  expect(shaders).toBe(2)
+  expect(shaders).toBe(3)
 }, 30_000)
