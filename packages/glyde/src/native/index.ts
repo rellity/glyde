@@ -54,7 +54,7 @@ class WindowsHost implements Host {
     const controls = (this.controls = new Controls(() => events.repaint()))
     this.inputs = controls.focus
     this.pads = new Pads((code, value) => events.pad(code, value), (key) => controls.navigate(key))
-    const ground = groundOf(config.splash)
+    const ground = groundOf(config.splash ? config.splash() : true)
     this.splash = ground && new DrawnSplash(ground)
     const ready = () => this.listening
     this.window = new NativeWindow(config.title ?? 'glyde', config.width ?? 1280, config.height ?? 720, {

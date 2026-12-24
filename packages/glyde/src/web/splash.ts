@@ -4,7 +4,8 @@ import { PLAYED, TIME, type Splash } from '../splash'
 export function pageSplash(): Splash | null {
   const element = document.getElementById('glyde-splash')
   const style = document.getElementById('glyde-splash-style')
-  if (!element) { style?.remove(); return null }
+  // Only a color, for a scene that takes over from here.
+  if (!element) return style && { played: () => Promise.resolve(), leave: () => { style.remove() } }
   const off = new AbortController()
   const skipped = new Promise<void>((resolve) => {
     for (const type of ['keydown', 'pointerdown'] as const) window.addEventListener(type, () => resolve(), { signal: off.signal })

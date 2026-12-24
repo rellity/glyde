@@ -73,7 +73,8 @@ a minute of them, so a long sleep does not end in a long freeze.
 
 ## Splash
 It is in the HTML because everything else has to be downloaded first. Only its color is needed before the game runs, and
-the build reads that from the source like the title. The first scene starts when the splash was seen, so that no music or
+the build runs `splash()` of the Window for that, alone, because the
+rest of a game cannot run there. If it returns a scene, the page gets the `background` that is written in its class. The first scene starts when the splash was seen, so that no music or
 countdown runs behind it.
 
 ## Drawing

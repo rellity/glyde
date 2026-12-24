@@ -2,7 +2,7 @@
 // behind, and becomes a square. Browsers play it from the HTML page, before any
 // script has loaded. Native games draw it. Both take their numbers from here.
 
-import { blue, color, green, red, type ColorInput } from './core/color'
+import { blue, green, red, type ColorInput } from './core/color'
 
 /** What the game needs to know about it. */
 export interface Splash {
@@ -24,6 +24,12 @@ export const SIZE = { font: 64, mark: 0.72, gap: 0.26, corner: 0.2, spacing: -0.
 export const inkOn = (ground: ColorInput): `#${string}` =>
   red(ground) * 0.299 + green(ground) * 0.587 + blue(ground) * 0.114 > 160 ? '#14161f' : '#ffffff'
 
-/** The color behind it, or null for none. */
-export const groundOf = (choice: boolean | ColorInput | undefined): `#${string}` | null =>
-  choice === false ? null : typeof choice === 'string' ? (color(choice), choice) : GROUND
+export const HEX = /^#([\da-f]{3}|[\da-f]{6})$/i
+/** The color behind it, or null for none. Takes what `splash()` of the Window returned. */
+export const groundOf = (choice: unknown): `#${string}` | null => {
+  if (choice === true) return GROUND
+  // A scene draws itself.
+  if (choice === undefined || choice === false || typeof choice === 'function') return null
+  if (typeof choice === 'string' && HEX.test(choice)) return choice as `#${string}`
+  throw new Error(`\`splash()\` has to return a color such as '#101a6b', a scene class, or nothing, not ${JSON.stringify(choice)}`)
+}

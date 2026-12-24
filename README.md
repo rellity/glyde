@@ -126,8 +126,10 @@ player leaves, and `back(missed)` when they return, with the seconds that went b
 
 ## While it loads
 
-The page of a web build starts with a small animation, without waiting for scripts, and native builds draw the same one. Set
-`splash = false` in your `Window` to leave it out, or a color such as `splash = '#101a6b'`. A key or a click skips it.
+The page of a web build starts with a small animation, without waiting for scripts, and native builds draw the same one. Give
+your `Window` a method `splash() { return '#101a6b' }` for another color, or let it just `return` to leave it out. Return a
+scene class to play an intro of your own: it is over when the scripts it started have ended and the first scene is loaded. A
+key or a click skips either.
 
 ## Sprites
 

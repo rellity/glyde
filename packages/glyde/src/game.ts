@@ -28,10 +28,15 @@ export interface Window {
   /** Element to fill, in browsers. Defaults to the whole page. */
   parent?: HTMLElement
   /**
-   * The animation with the name of the engine that is there while the game loads. `false` leaves it
-   * out, and a color such as `'#101a6b'` goes behind it. Write the value itself here: the build reads it.
+   * What is there while the game loads. Leave it out for the animation with the name of the engine.
+   * - a color such as `'#101a6b'` goes behind that animation
+   * - a scene class plays instead of it, until its scripts have ended and the first scene is loaded
+   * - `return` alone, or `false`, for no splash
+   *
+   * A key or a click skips it. The build of a page runs this method by itself, before there is a game,
+   * so it can use nothing from outside, except for returning a scene.
    */
-  splash?: boolean | `#${string}`
+  splash?(): string | boolean | void | SceneClass
   /** Called when it cannot start, for example in a browser without WebGPU. Show something else. */
   failed?(error: unknown): void
   /** For search engines. */
@@ -103,7 +108,7 @@ export class Game {
         if (down) this.input.press(code)
         else this.input.release(code)
         if (fresh && code === 'F2' && process.env.NODE_ENV === 'development') this.debug = this.debug ? null : new DebugView()
-        if (fresh) this.scene.keyDown(code)
+        if (fresh) { this.scene.keyDown(code); this.skip() }
         this.wake()
       },
       blur: () => this.input.clear(),
@@ -111,14 +116,14 @@ export class Game {
         const fresh = value >= 0.5 && !this.input.down(code)
         if (value > 0) this.input.press(code, value)
         else this.input.release(code)
-        if (fresh) this.scene.keyDown(code)
+        if (fresh) { this.scene.keyDown(code); this.skip() }
         this.wake()
       },
       watched: (visible, focused) => { this.visible = visible; this.focused = focused; this.watch() },
       pointer: (kind, id, screenX, screenY, button) => {
         const { scene } = this
         const p = { id, ...scene.camera.toWorld(screenX, screenY), screenX, screenY, button }
-        if (kind === 'down') scene.pointerDown(p)
+        if (kind === 'down') { scene.pointerDown(p); this.skip() }
         else if (kind === 'move') scene.pointerMove(p)
         else scene.pointerUp(p)
         this.wake()
@@ -133,17 +138,42 @@ export class Game {
   async start(): Promise<this> {
     await this.host.open(this.window.title)
     this.renderer.onRestore = () => { this.layoutDirty = this.paintDirty = true; this.wake() }
-    await this.begin()
-    this.host.listen()
+    const splash = this.window.splash?.()
+    if (typeof splash === 'function' && !this.host.again) await this.introduce(splash)
+    try {
+      await this.begin()
+    } catch (error) {
+      // There is something on screen already, so that can say it.
+      if (!this.intro || this.window.failed) throw error
+      this.crash(error)
+    }
+    if (!this.listening) this.host.listen()
     return this
   }
+  private listening = false
+
+  /** A splash of the game's own: the scene, and what to call when it was seen. */
+  private intro: { scene: Scene; seen: Promise<void>; end(): void } | null = null
+
+  private async introduce(next: SceneClass): Promise<void> {
+    const scene = new next()
+    await Promise.all(scene.assets.map((s) => s.load()))
+    if (this.stopped) return
+    let end!: () => void
+    const seen = new Promise<void>((resolve) => { end = resolve })
+    this.show(scene)
+    this.intro = { scene, seen, end }
+    this.listening = true
+    this.host.listen()
+  }
+  private skip(): void { if (this.intro && this.scene === this.intro.scene) this.intro.end() }
 
   private async begin(): Promise<void> {
     const shown = new Promise<void>((resolve) => { this.onScene = resolve })
     const main = (async () => {
       await this.window.main(this)
       await this.going
-      if (!this.scene && !this.stopped) throw new Error('`main` has to show a scene, with `game.go(…)`')
+      if ((!this.scene || this.scene === this.intro?.scene) && !this.stopped) throw new Error('`main` has to show a scene, with `game.go(…)`')
     })()
     // `main` may go on for longer, for example to show one scene after another.
     await Promise.race([shown, main])
@@ -165,6 +195,7 @@ export class Game {
     const first = !this.scene
     // The game begins when it can be seen.
     if (first) await this.host.splash?.played()
+    else if (this.scene === this.intro?.scene) await this.intro.seen
     // Another switch was asked for in the meantime.
     if (turn !== this.turn || this.stopped) return
     try { this.show(scene) } catch (error) {
@@ -334,6 +365,7 @@ export class Game {
         scene.camera.update(dt, (entity) => scene.placeOf(entity, blend))
       }
     }
+    if (scene === this.intro?.scene && !scene.playing) this.intro.end()
     // A step may have switched scenes.
     if (this.scene !== scene) return this.wake()
 

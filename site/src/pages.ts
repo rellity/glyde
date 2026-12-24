@@ -436,9 +436,11 @@ const entries: Entry[] = [
       'To put a game into a page of your own, import `launch` and give the window a `parent`.',
       { code: "import { launch } from 'glyde/web'\nimport { Scene, type Game, type Window } from 'glyde'\n\nclass Small implements Window {\n  parent = document.querySelector<HTMLElement>('#game')!\n  main(game: Game) { game.go(Scene) }\n}\nconst game = await launch(Small)\ngame.stop()" },
       { h: 'While it loads' },
-      'A circle rolls aside and leaves the name of the engine behind, then fades into your first scene. In a browser it is part of the page, so there is no white screen before the scripts arrive. A key or a click skips it. Your `Window` can choose the color, or leave it out:',
-      { code: "class Main implements Window {\n  splash = '#101a6b' as const   // or false\n  main(game: Game) { game.go(Scene) }\n}" },
-      'Write the value itself, not a calculation: the build reads it before the game runs.',
+      'A circle rolls aside and leaves the name of the engine behind, then fades into your first scene. In a browser it is part of the page, so there is no white screen before the scripts arrive. A key or a click skips it. Your `Window` can choose the color, or leave it out with a plain `return`:',
+      { code: "class Main implements Window {\n  splash() { return '#101a6b' }   // or just: return\n  main(game: Game) { game.go(Scene) }\n}" },
+      'Or return a scene, for an intro of your own. It plays while the first scene loads, and is over when the scripts it started have ended:',
+      { code: "class Intro extends Scene {\n  background = '#101a6b' as const   // the page has it from the start\n  name = this.world.spawn(Transform, Label.with({ text: 'My Studio', size: 40 }))\n  enter() { this.play(this.show()) }\n  *show(): Script {\n    yield* tween(this.name.get(Transform), { y: -20 }, 0.6, ease.out)\n    yield 1\n  }\n}\n\nclass Main implements Window {\n  splash() { return Intro }\n  main(game: Game) { game.go(Scene) }\n}" },
+      'The build of a page runs `splash()` by itself, before there is a game. It can return a scene, but use nothing else from outside of the method.',
       { h: 'Without WebGPU' },
       'WebGPU is missing in some browsers. Add `failed()` to your `Window` to show something else there. This site then shows its pages as plain text.',
     ],
@@ -450,7 +452,7 @@ const entries: Entry[] = [
     body: [
       { h: 'Game' },
       { list: [
-        ['Window', 'What your entry class implements: `main(game)`, `title`, `description`, `width`, `height`, `parent`, `splash`, `failed()`.'],
+        ['Window', 'What your entry class implements: `main(game)`, `title`, `description`, `width`, `height`, `parent`, `splash()`, `failed()`.'],
         ['Game', 'The running game: `scene`, `go()`, `stop()`, `quit()` and `canQuit` for native games, `wake()`, `audio`, `input`, `debug`.'],
         ['Scene, SceneClass, Camera, FollowOptions', 'One screen, its type, and what it looks at.'],
         ['Input, Actions, Pointer', 'Keys and gamepads, names for them, and what pointer events carry.'],

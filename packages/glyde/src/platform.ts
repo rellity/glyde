@@ -59,6 +59,8 @@ export interface Host {
   readonly inputs: Focus | InkInput
   /** Shown while the first scene loads. */
   readonly splash: Splash | null
+  /** Started again only because the code changed, so nobody wants to see a splash. */
+  readonly again?: boolean
   /** Drawn over everything else, or null. */
   cover?(): Quads | null
   open(title: string | undefined): Promise<void>

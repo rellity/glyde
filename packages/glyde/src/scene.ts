@@ -79,6 +79,8 @@ export class Scene {
     this.tasks.push(task)
     return task
   }
+  /** Does any script still run? */
+  get playing(): boolean { return this.tasks.length > 0 }
   /** Ends all scripts. The game calls this when the scene ends. */
   stopScripts(): void { for (const t of this.tasks.splice(0)) t.stop() }
 

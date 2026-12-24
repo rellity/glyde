@@ -1,10 +1,11 @@
 // Builds a game for the web or for Windows. Both start from the same game code
 // and differ in one import, so tree shaking leaves the other platform out.
 
+import { parse } from '@babel/parser'
 import type { BunPlugin } from 'bun'
 import { existsSync, statSync } from 'node:fs'
 import { basename, dirname, join, resolve, sep } from 'node:path'
-import { groundOf } from '../splash'
+import { GROUND, groundOf, HEX } from '../splash'
 import { splashPage } from './splash'
 import { ShaderCompiler } from './shader'
 
@@ -136,24 +137,83 @@ async function field(root: string, name: string): Promise<string | undefined> {
   return (await Bun.file(join(root, 'src/main.ts')).text()).match(new RegExp(`\\b${name}\\s*=\\s*(['"\`])(.*?)\\1`))?.[2]
 }
 
-/** The choice in the Window class. The page needs it before the game runs. */
-async function splashOf(root: string): Promise<`#${string}` | null> {
-  const text = await Bun.file(join(root, 'src/main.ts')).text()
-  const found = /^\s*(?:readonly\s+)?splash\s*(?::[^=\n]+)?=\s*(.*?)\s*(?:as const)?\s*;?\s*(?:\/\/.*)?$/m.exec(text)?.[1]
-  if (found === undefined || found === 'true') return groundOf(true)
-  if (found === 'false') return null
-  const chosen = /^(['"`])(#[\da-f]{3,8})\1$/i.exec(found)?.[2]
-  if (!chosen) throw new Error(`\`splash = ${found}\` in src/main.ts cannot be read before the game runs. Write false or a color such as '#101a6b'.`)
-  return groundOf(chosen as `#${string}`)
+/** What a page shows before the game: the splash of the engine, or only the color of a scene that is the splash. */
+interface First { ground: `#${string}`; scene: boolean }
+
+const read = async (path: string) => {
+  const text = await Bun.file(path).text()
+  const { body } = parse(text, { sourceType: 'module', plugins: ['typescript'], errorRecovery: true }).program
+  const inner = body.map((n) => (n.type === 'ExportDefaultDeclaration' || n.type === 'ExportNamedDeclaration' ? n.declaration : n))
+  const classes = inner.flatMap((c) => (c?.type === 'ClassDeclaration' ? [c] : []))
+  const main = body.find((n) => n.type === 'ExportDefaultDeclaration')?.declaration
+  return { text, body, classes, main: main?.type === 'Identifier' ? classes.find((c) => c.id?.name === main.name) : classes.find((c) => c === main) }
+}
+type Source = Awaited<ReturnType<typeof read>>
+const member = (c: Source['classes'][number] | undefined, name: string) =>
+  c?.body.body.find((m) => 'key' in m && m.key.type === 'Identifier' && m.key.name === name)
+
+/** What `splash()` of the Window class returns. The page needs it before the game runs, so only that method is run. */
+async function splashOf(root: string): Promise<First | null> {
+  const path = join(root, 'src/main.ts')
+  const source = await read(path)
+  const method = member(source.main, 'splash')
+  if (!method) return { ground: GROUND, scene: false }
+  if (method.type !== 'ClassMethod') throw new Error("`splash` in src/main.ts has to be a method: splash() { return '#101a6b' }")
+
+  // Names from the rest of the file can be returned, but there is nothing behind them yet.
+  const names = new Map<unknown, string>()
+  const outside = Object.fromEntries([
+    ...source.classes.flatMap((c) => (c.id ? [c.id.name] : [])),
+    ...source.body.flatMap((n) => (n.type === 'ImportDeclaration' ? n.specifiers.map((s) => s.local.name) : [])),
+  ].map((name) => {
+    const no = () => { throw new Error(`${name} cannot be used here, only returned`) }
+    const stand = new Proxy(function () {}, { get: no, apply: no, construct: no, has: no })
+    names.set(stand, name)
+    return [name, stand]
+  }))
+  let result: unknown
+  try {
+    const code = new Bun.Transpiler({ loader: 'ts' }).transformSync(`globalThis.x = class { ${source.text.slice(method.start!, method.end!)} }`)
+    const Alone = new Function(...Object.keys(outside), code.replace('globalThis.x =', 'return'))(...Object.values(outside)) as new () => { splash(): unknown }
+    result = new Alone().splash()
+  } catch (error) {
+    throw new Error(`\`splash()\` in src/main.ts runs before there is a game, so it can use nothing from outside of it: ${(error as Error).message}`)
+  }
+  const scene = names.get(result)
+  if (scene !== undefined) return { ground: await backgroundOf(scene, path, source, root), scene: true }
+  const ground = groundOf(result)
+  return ground && { ground, scene: false }
+}
+
+/** The `background` of a scene class, if it is written down as a color. Black otherwise, as scenes have it. */
+async function backgroundOf(name: string, path: string, source: Source, root: string): Promise<`#${string}`> {
+  let found = source.classes.find((c) => c.id?.name === name)
+  for (const n of source.body) {
+    if (n.type !== 'ImportDeclaration') continue
+    const s = n.specifiers.find((s) => s.local.name === name)
+    if (!s) continue
+    let file: string
+    try { file = Bun.resolveSync(n.source.value, dirname(path)) } catch { break }
+    if (!file.startsWith(root + sep)) break
+    const other = await read(file)
+    const real = s.type === 'ImportSpecifier' ? (s.imported.type === 'Identifier' ? s.imported.name : s.imported.value) : null
+    found = real === null || real === 'default' ? other.main : other.classes.find((c) => c.id?.name === real)
+  }
+  const field = member(found, 'background')
+  let value = field?.type === 'ClassProperty' ? field.value : null
+  if (value?.type === 'TSAsExpression') value = value.expression
+  return value?.type === 'StringLiteral' && HEX.test(value.value) ? value.value as `#${string}` : '#000000'
 }
 
 export const escape = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
 /** Lets a page in development know when to reload. */
 export const LISTEN = `<script>new EventSource('/glyde-changes').onmessage = () => { sessionStorage.glydeReload = 1; location.reload() }</script>`
-const page = (name: string, description: string | undefined, ground: `#${string}` | null, dev: boolean) => {
-  const splash = ground && splashPage(ground)
+const page = (name: string, description: string | undefined, first: First | null, dev: boolean) => {
+  const splash = !first ? null : first.scene
+    ? { style: `<style id="glyde-splash-style">html { background: ${first.ground}; }</style>`, body: '' }
+    : splashPage(first.ground)
   // After an edit nobody wants to see it again.
-  const again = splash && dev ? `<script>if (sessionStorage.glydeReload) { delete sessionStorage.glydeReload; document.getElementById('glyde-splash').remove() }</script>` : ''
+  const again = splash && dev ? `<script>if (sessionStorage.glydeReload) { delete sessionStorage.glydeReload; document.documentElement.dataset.glydeAgain = ''; document.getElementById('glyde-splash')?.remove() }</script>` : ''
   return `<!doctype html>
 <html lang="en">
 <head>

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { Crash } from '../packages/glyde/src/crash'
 import { launch, type Game } from '../packages/glyde/src/game'
 import { platform, setPlatform, type HostEvents } from '../packages/glyde/src/platform'
 import { Scene } from '../packages/glyde/src/scene'
@@ -148,6 +149,54 @@ describe('splash', () => {
     frames(3)
     expect(left).toBe(1)
   })
+  const intro = async (Intro: new () => Scene, main: (g: Game) => unknown, more: object = {}) => {
+    let game!: Game
+    extra = { ...extra, listen() {} }
+    const done = launch(class { splash() { return Intro } main(g: Game) { game = g; return main(g) as void } failed = undefined; constructor() { Object.assign(this, more) } } as never)
+    done.catch(() => {})
+    await Bun.sleep(2)
+    return { game: game as Game & { scene: Level }, done }
+  }
+  class Intro extends Scene {
+    enter() { this.play(this.show()) }
+    *show() { yield 1 }
+  }
+  test('can be a scene, which is over when its scripts are, and the game is loaded', async () => {
+    let loaded!: () => void
+    class Heavy extends Level { assets = [{ load: () => new Promise<void>((r) => { loaded = r }) }] as never }
+    const { game, done } = await intro(Intro, (g) => { g.go(Heavy) })
+    expect(game.scene).toBeInstanceOf(Intro)
+    frames(90); await Bun.sleep(1)
+    expect(game.scene).toBeInstanceOf(Intro)
+    loaded(); await done
+    expect(game.scene).toBeInstanceOf(Heavy)
+
+    const quick = await intro(Intro, (g) => { g.go(Level) })
+    frames(30); await Bun.sleep(1)
+    expect(quick.game.scene).toBeInstanceOf(Intro)
+    frames(40); await quick.done
+    expect(quick.game.scene).toBeInstanceOf(Level)
+  })
+  test('a key skips that scene, and an edit of the code does too', async () => {
+    const { game, done } = await intro(Intro, (g) => { g.go(Level) })
+    events.key('Enter', true)
+    await done
+    expect(game.scene).toBeInstanceOf(Level)
+    extra = { again: true }
+    expect((await intro(Intro, (g) => { g.go(Level) })).game.scene).toBeInstanceOf(Level)
+  })
+  test('a mistake in `main` shows instead of an endless intro', async () => {
+    const error = console.error
+    console.error = () => {}
+    try {
+      const { game, done } = await intro(Intro, () => { throw new Error('mine') })
+      await done
+      expect(game.scene).toBeInstanceOf(Crash)
+      const nothing = await intro(Intro, () => {})
+      await nothing.done
+      expect(nothing.game.scene).toBeInstanceOf(Crash)
+    } finally { console.error = error }
+  })
   test('is in the page before any script, in the chosen color, or not at all', async () => {
     const game = await mkdtemp(join(tmpdir(), 'glyde-'))
     const page = async (line: string) => {
@@ -159,11 +208,18 @@ describe('splash', () => {
       const usual = await page('')
       expect(usual.indexOf('id="glyde-splash"')).toBeGreaterThan(0)
       expect(usual.indexOf('id="glyde-splash"')).toBeLessThan(usual.indexOf('<script'))
-      expect(await page('splash = true')).toBe(usual)
-      const light = await page("splash = '#ffe08a' as const")
+      const light = await page("splash() { return '#ffe08a' }")
       expect(light).toContain('background: #ffe08a; color: #14161f')
-      expect(await page('splash = false')).not.toContain('glyde-splash')
-      await expect(page('splash = Math.random() > 0.5')).rejects.toThrow('cannot be read before the game runs')
+      expect(await page('splash(): string { const parts: string[] = ["10", "1a", "6b"]; return "#" + parts.join("") }')).toContain('background: #101a6b')
+      expect(await page('splash() { return false }')).not.toContain('glyde-splash')
+      const scene = await page('splash() { return Intro }\n}\nclass Intro extends Scene { background = "#123456" as const')
+      expect(scene).toContain('html { background: #123456; }')
+      expect(scene).not.toContain('id="glyde-splash"')
+      expect(await page('splash() { return Scene }')).toContain('html { background: #000000; }')
+      await expect(page('splash() { return Scene.name }')).rejects.toThrow('use nothing from outside')
+      await expect(page("splash() { return 'blue' }")).rejects.toThrow('has to return a color')
+      for (const none of ['return', 'return;', '']) expect(await page(`splash() { ${none} }`)).not.toContain('glyde-splash')
+      await expect(page("splash = '#ffe08a'")).rejects.toThrow('has to be a method')
     } finally { await rm(game, { recursive: true }) }
   })
 })

@@ -27,6 +27,7 @@ class BrowserHost implements Host {
   height = 0
   dpr = 1
   readonly splash: Splash | null
+  readonly again = 'glydeAgain' in document.documentElement.dataset
   private element = document.createElement('div')
   private mirror: Mirror
   private request = 0
