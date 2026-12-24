@@ -9,12 +9,15 @@ work, although the GPU draws everything.
 
 ```ts
 // src/main.ts
-import type { Window } from 'glyde'
+import type { Game, Window } from 'glyde'
 import { Sandbox } from './sandbox'
 
-export default class Main implements Window {
+export default class MyGame implements Window {
   title = 'My game'
-  scene = Sandbox
+
+  main(game: Game) {
+    game.go(Sandbox)
+  }
 }
 ```
 

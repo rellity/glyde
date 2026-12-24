@@ -77,8 +77,8 @@ const entries: Entry[] = [
       { h: 'Your own game' },
       'Make a folder with a `package.json` and a `src/main.ts`, and add the folder to `workspaces` in the `package.json` of the repository. Then run `bun install` again.',
       { code: '# mygame/package.json\n{\n  "name": "mygame",\n  "private": true,\n  "type": "module",\n  "dependencies": { "glyde": "workspace:*" }\n}' },
-      'The entry point is a class that implements `Window`: it says what the window shows first, its title and its size. Import the type from `glyde`, because browsers have another one with the same name. There is no HTML page to write and nothing to configure.',
-      { code: "import { rect, Scene, Transform, type Window } from 'glyde'\n\nclass Level extends Scene {\n  enter() {\n    this.world.spawn(Transform, rect(80, 80, '#ffd60a'))\n  }\n}\n\nexport default class Main implements Window {\n  title = 'My game'\n  scene = Level\n}" },
+      'The entry point is a class that implements `Window`: it has the title and the size of the window, and a `main` method. The game starts there once the window is open, and `game.go` shows the first scene. Import the type from `glyde`, because browsers have another one with the same name. There is no HTML page to write and nothing to configure.',
+      { code: "import { rect, Scene, Transform, type Game, type Window } from 'glyde'\n\nclass Level extends Scene {\n  enter() {\n    this.world.spawn(Transform, rect(80, 80, '#ffd60a'))\n  }\n}\n\nexport default class MyGame implements Window {\n  title = 'My game'\n\n  main(game: Game) {\n    game.go(Level)\n  }\n}" },
       'The folder can also be somewhere else on your computer, without a `package.json`. Any relative path works, and inside of a game you can leave it out:',
       { code: '# from the folder of glyde\nbunx glyde web ../mygame\n\n# from inside the game, if it is in the workspace\nbunx glyde web' },
       { code: '# play it in a browser, and reload it when a file changes\nbunx glyde web mygame' },
@@ -337,7 +337,7 @@ const entries: Entry[] = [
       'It is one file of about 110 MB, because it contains the Bun runtime. It is not signed, so Windows may warn about it. F11 and Alt+Enter switch to the full screen. `width` and `height` in your `Window` set the size of the window.',
       { h: 'Starting it yourself' },
       'To put a game into a page of your own, import `launch` and give the window a `parent`.',
-      { code: "import { launch } from 'glyde/web'\nimport { Scene, type Window } from 'glyde'\n\nclass Small implements Window {\n  scene = Scene\n  parent = document.querySelector<HTMLElement>('#game')!\n}\nconst game = await launch(Small)\ngame.stop()" },
+      { code: "import { launch } from 'glyde/web'\nimport { Scene, type Game, type Window } from 'glyde'\n\nclass Small implements Window {\n  parent = document.querySelector<HTMLElement>('#game')!\n  main(game: Game) { game.go(Scene) }\n}\nconst game = await launch(Small)\ngame.stop()" },
       'WebGPU is missing in some browsers. Add `failed()` to your `Window` to show something else there. This site then shows its pages as plain text.',
     ],
     demo: Swarm, hint: 'Move the pointer over it.', note: 'The same scene runs in both.', source: [swarm],
@@ -348,7 +348,7 @@ const entries: Entry[] = [
     body: [
       { h: 'Game' },
       { list: [
-        ['Window', 'What your entry class implements: `scene`, `title`, `description`, `width`, `height`, `parent`, `ready()`, `failed()`.'],
+        ['Window', 'What your entry class implements: `main(game)`, `title`, `description`, `width`, `height`, `parent`, `failed()`.'],
         ['Game', 'The running game: `scene`, `go()`, `stop()`, `quit()` and `canQuit` for native games, `wake()`, `audio`, `input`.'],
         ['Scene, SceneClass, Camera', 'One screen, its type, and what it looks at.'],
         ['Input, Pointer', 'Keys, and what pointer events carry.'],

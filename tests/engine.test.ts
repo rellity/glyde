@@ -304,7 +304,7 @@ describe('project paths', () => {
       await mkdir(join(game, 'src/parts'), { recursive: true })
       await writeFile(join(game, 'tsconfig.json'), '{ "compilerOptions": { "paths": { "~/*": ["./src/*"] } } }')
       await writeFile(join(game, 'src/parts/tone.ts'), "import { mix } from 'glyde'\nexport const tone = (t: number) => mix('#000', '#fff', t)\n")
-      await writeFile(join(game, 'src/main.ts'), "import { box, Scene, shader } from 'glyde'\nimport { tone } from '~/parts/tone'\nconst fill = shader((p) => tone(p.x))\nclass S extends Scene { ui() { return box({ fill }) } }\nexport default class { scene = S }\n")
+      await writeFile(join(game, 'src/main.ts'), "import { box, Scene, shader, type Game } from 'glyde'\nimport { tone } from '~/parts/tone'\nconst fill = shader((p) => tone(p.x))\nclass S extends Scene { ui() { return box({ fill }) } }\nexport default class { main(game: Game) { game.go(S) } }\n")
       const path = relative('.', game)
       expect(path.startsWith('..')).toBe(true)
       for (const p of ['', 'src', 'src/main.ts', 'src/parts']) expect(findProject(join(path, p))).toBe(game)
@@ -313,5 +313,42 @@ describe('project paths', () => {
       expect((await (await build({ root: path, target: 'web', dev: true })).files.get('game.js')!.text())).toContain('fn tone_')
       expect((await (await build({ root: path, target: 'native', dev: true })).files.get('game.js')!.text())).toContain('gl_fragment')
     } finally { await rm(game, { recursive: true }) }
+  })
+})
+
+describe('main', () => {
+  const start = async (main: (game: any) => unknown) => {
+    const { launch } = await import('../packages/glyde/src/game')
+    const { platform, setPlatform } = await import('../packages/glyde/src/platform')
+    const before = platform(true)
+    const host = { width: 100, height: 100, dpr: 1, renderer: {}, open: async () => {}, resize() {}, listen() {}, close() {}, requestFrame() {} }
+    setPlatform({ ...before, host: () => host } as never)
+    try { return await launch(class { main(game: any) { return main(game) as void } }) } finally { setPlatform(before as never) }
+  }
+  test('shows the first scene, and may go on after it', async () => {
+    const { Scene } = await import('../packages/glyde/src/scene')
+    class Splash extends Scene {}
+    class Menu extends Scene {}
+    expect((await start((game) => { game.go(Menu) })).scene).toBeInstanceOf(Menu)
+    let next!: () => void
+    const game = await start(async (game) => {
+      await game.go(Splash)
+      await new Promise<void>((resolve) => { next = resolve })
+      await game.go(Menu)
+    })
+    expect(game.scene).toBeInstanceOf(Splash)
+    next()
+    await Bun.sleep(1)
+    expect(game.scene).toBeInstanceOf(Menu)
+  })
+  test('explains what is wrong', async () => {
+    const { Scene } = await import('../packages/glyde/src/scene')
+    await expect(start(() => {})).rejects.toThrow('has to show a scene')
+    await expect(start(() => { throw new Error('mine') })).rejects.toThrow('mine')
+    class Broken extends Scene { enter() { throw new Error('in enter') } }
+    await expect(start((game) => { game.go(Broken) })).rejects.toThrow('in enter')
+    // Stopped while it was still busy: nothing opens anymore.
+    const game = await start(async (game) => { game.stop(); await game.go(Scene) })
+    expect(game.scene).toBeUndefined()
   })
 })

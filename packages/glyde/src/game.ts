@@ -17,16 +17,14 @@ export type SceneClass = new () => Scene
  * implements this as its default. In a browser it is the page, or a part of it.
  */
 export interface Window {
-  /** The first scene. */
-  scene: SceneClass
+  /** The game starts here, once the window is open. Show the first scene with `game.go`. */
+  main(game: Game): void | Promise<void>
   title?: string
   /** Size of the window in native builds. */
   width?: number
   height?: number
   /** Element to fill, in browsers. Defaults to the whole page. */
   parent?: HTMLElement
-  /** Called once, when the first scene is on screen. */
-  ready?(game: Game): void
   /** Called when it cannot start, for example in a browser without WebGPU. Show something else. */
   failed?(error: unknown): void
   /** For search engines. */
@@ -37,7 +35,7 @@ export interface Window {
 export async function launch(Main: new () => Window): Promise<Game> {
   if (typeof Main !== 'function') throw new Error('The entry file must have a class that implements Window as its default export')
   const window = new Main()
-  if (typeof window.scene !== 'function') throw new Error(`${Main.name || 'The window'} needs a \`scene\``)
+  if (typeof window.main !== 'function') throw new Error(`${Main.name || 'The window'} needs a method \`main(game)\` that shows the first scene`)
   const game = new Game(window)
   try {
     await game.start()
@@ -48,7 +46,6 @@ export async function launch(Main: new () => Window): Promise<Game> {
     }
     throw error
   }
-  window.ready?.(game)
   return game
 }
 
@@ -110,20 +107,34 @@ export class Game {
   async start(): Promise<this> {
     await this.host.open(this.window.title)
     this.renderer.onRestore = () => { this.layoutDirty = this.paintDirty = true; this.wake() }
-    await this.go(this.window.scene)
+    const shown = new Promise<void>((resolve) => { this.onScene = resolve })
+    const main = (async () => {
+      await this.window.main(this)
+      await this.going
+      if (!this.scene && !this.stopped) throw new Error('`main` has to show a scene, with `game.go(…)`')
+    })()
+    // `main` may go on for longer, for example to show one scene after another.
+    await Promise.race([shown, main])
     this.host.listen()
+    // Without this, a mistake in the rest of it would go unnoticed.
+    void main.then(() => {})
     return this
   }
+  private onScene = () => {}
+  private going: Promise<void> | null = null
 
   /** Switch to another scene. The current one keeps running until the new one's assets are loaded. */
-  async go(next: SceneClass): Promise<void> {
+  go(next: SceneClass): Promise<void> { return (this.going = this.open(next)) }
+
+  private async open(next: SceneClass): Promise<void> {
     const scene = new next()
     const turn = ++this.turn
     if (scene.assets.length) {
       await Promise.all(scene.assets.map((s) => s.load()))
       // Another switch was asked for in the meantime.
-      if (turn !== this.turn || this.stopped) return
+      if (turn !== this.turn) return
     }
+    if (this.stopped) return
     this.leave()
     this.scene = scene
     scene.game = this
@@ -147,6 +158,7 @@ export class Game {
     }
     this.layoutDirty = this.paintDirty = true
     this.wake()
+    this.onScene()
   }
 
   stop(): void {
@@ -179,6 +191,7 @@ export class Game {
 
   private frame(now: number): void {
     const { scene, renderer } = this
+    if (!scene) return
     const { dpr, pixelWidth, pixelHeight } = this.host
     this.started ||= now
     // After a pause the clock starts over, instead of catching up.
