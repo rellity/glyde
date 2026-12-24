@@ -7,6 +7,7 @@ import { Comets } from './demos/comets'
 import { Counter } from './demos/counter'
 import { Crates } from './demos/crates'
 import { Fountain } from './demos/fountain'
+import { Guard } from './demos/guard'
 import { Hello } from './demos/hello'
 import { Hero } from './demos/hero'
 import { Move } from './demos/move'
@@ -24,6 +25,7 @@ import comets from './demos/comets.ts?source'
 import counter from './demos/counter.ts?source'
 import crates from './demos/crates.ts?source'
 import fountain from './demos/fountain.ts?source'
+import guard from './demos/guard.ts?source'
 import hello from './demos/hello.ts?source'
 import hero from './demos/hero.ts?source'
 import move from './demos/move.ts?source'
@@ -259,7 +261,11 @@ const entries: Entry[] = [
       { h: 'From the Tiled editor' },
       'Tiled is a free editor for such maps. Save the map as JSON, with the tileset embedded:',
       { code: "import file from './level.tmj'\nimport tilesPng from './tiles.png'\n\nconst size = { frameWidth: 16, frameHeight: 16 }\nconst sheet = new Sheet(tilesPng, size)\nconst level = tiled(file, sheet)\n\nclass Level extends Scene {\n  assets = [sheet]\n  enter() {\n    const { ground } = level.layers      // by their names in Tiled\n    this.world.spawn(Transform, Tiles.with({ map: ground }))\n    for (const { type, x, y } of level.objects) {\n      if (type === 'coin') this.world.spawn(Transform.with({ x, y }))\n    }\n    this.camera.limits = ground.bounds\n  }\n}" },
-      'Tiles collide if they have the property `solid` or `oneWay` in Tiled, or if their whole layer has it. If something in a map cannot be used, the error says what to change.',
+      'Tiles collide if they have the property `solid`, `oneWay` or `slope` in Tiled, or if their whole layer has it. If something in a map cannot be used, the error says what to change.',
+      { h: 'Slopes' },
+      'A tile can be ground that rises. Say how high it is at its left and right edge, from 0 to 1. In Tiled, that is the property `slope` with a text such as `0,1`.',
+      { code: "const hills = TileMap.fromText([\n  '...ab##cd....',\n  '#############',\n], {\n  '#': { tile: 0, kind: 'solid' },\n  a: { tile: 2, kind: { slope: [0, 0.5] } },     // two tiles for a gentle one\n  b: { tile: 3, kind: { slope: [0.5, 1] } },\n  c: { tile: 4, kind: { slope: [1, 0.5] } },\n  d: { tile: 5, kind: { slope: [0.5, 0] } },\n}, { tileWidth: 16 })" },
+      'Characters walk up and down on them, balls roll, and boxes slide unless their `friction` holds them. A flipped tile is a flipped slope. There are no slopes on ceilings.',
       { h: 'Someone who runs and jumps' },
       'Characters in games do not behave like crates. A `Mover` goes exactly as fast as you say, stops at walls, slides along them, and rides on what moves:',
       { code: "class Level extends Scene {\n  actions = { left: ['KeyA'], right: ['KeyD'], jump: ['Space'] }\n  hero = this.world.spawn(\n    Transform,\n    Body.with({ width: 12, height: 18, mass: 0 }),\n  )\n  mover = new Mover(this.hero)\n\n  step(dt: number) {\n    const { input, mover } = this\n    mover.vx = input.axis('left', 'right') * 120\n    mover.vy += 900 * dt\n    if (input.pressed('jump', 0.1) && mover.air < 0.1) mover.vy = -320\n    mover.move(dt)\n  }\n}" },
@@ -267,10 +273,33 @@ const entries: Entry[] = [
         ['floor, ceiling, wall', 'What it ran into. `wall` is -1 for left and 1 for right.'],
         ['air', 'Seconds since it stood on something. With `air < 0.1`, a jump just after running off an edge still counts.'],
         ['ground', 'The entity it stands on.'],
+        ['lean', 'How the ground leans, as a rotation. Good for the `rotation` of its picture.'],
         ['drop', 'While true, it falls through one-way ground.'],
       ] },
     ],
     demo: Climb, hint: 'Arrow keys and Space, a gamepad, or hold a finger where you want to go.', note: 'The level is the text at the top.', source: [climb],
+  },
+  {
+    id: 'seeing', group: 'World', title: 'Seeing and finding the way',
+    lead: 'What is between two points, and how to get around it.',
+    body: [
+      { h: 'Can they see each other?' },
+      'A `ray` goes straight from one point to another, and tells what it hits first:',
+      { code: "const { walls, folk } = layers('walls', 'folk')\nconst guard = { x: 0, y: 0 }, thief = { x: 200, y: 40 }\n\nconst hit = ray(world, guard, thief, { hits: walls })\nif (!hit) console.log('I can see you!')\nelse console.log(`A wall, ${hit.distance} away`)" },
+      { list: [
+        ['entity', 'What it hit: a body, or the map with the tile.'],
+        ['x, y', 'Where.'],
+        ['normal', 'Straight away from the surface. A ball or a laser bounces around it.'],
+        ['distance', 'From the start.'],
+      ] },
+      'It can start in the middle of a character, because bodies in which it starts do not count. Leave out `hits` for everything, or `ignore` one entity.',
+      { h: 'Around the walls' },
+      '`path` finds the shortest way through a map that is seen from above. It gives you the corners where the way turns, or `null` if there is none:',
+      { code: "const map = TileMap.fromText(['...', '.#.', '...'], {\n  '#': { tile: 0, kind: 'solid' },\n}, { tileWidth: 48 })\nconst from = { x: 24, y: 24 }, to = { x: 120, y: 120 }\nconst way = path(map, from, to, { size: 14 })\nfor (const corner of way ?? []) console.log(corner.x, corner.y)" },
+      'With `size`, a large character stays out of gaps that are too narrow. With `diagonal: false` it goes only left, right, up and down. Points are counted from the corner of the map, as in `map.at`.',
+      'A new way for each character in each step would be a waste. A few times per second is enough, or when the goal has moved.',
+    ],
+    demo: Guard, hint: 'Click where the guard should go.', note: 'The light is made of 61 rays, and the white line is the path.', source: [guard],
   },
   {
     id: 'camera', group: 'World', title: 'Camera and particles',
@@ -503,7 +532,9 @@ const entries: Entry[] = [
         ['Label', 'Words in the world.'],
         ['Physics, PhysicsOptions, Body, Bounds, Normal, layers, ALL', 'Circles and boxes that collide, and who meets whom.'],
         ['Mover, MoverOptions', 'A character that runs and jumps.'],
-        ['TileMap, TileMapOptions, TileSign, TileKind, Tiles', 'Levels made of tiles.'],
+        ['TileMap, TileMapOptions, TileSign, TileKind, Slope, Tiles', 'Levels made of tiles.'],
+        ['ray, RayOptions, RayHit', 'What is on a straight line.'],
+        ['path, PathOptions', 'The way around walls.'],
         ['tiled, TiledMap, TiledObject', 'Reads maps of the Tiled editor.'],
         ['Particles, ParticleOptions, Range', 'Dust, sparks and smoke.'],
         ['Line, line, LineOptions, Trail, trails', 'Lines, and what fast things leave behind.'],

@@ -58,6 +58,13 @@ stacks of turning boxes need much more care to rest.
 - A character is not a body that is pushed. `Mover` moves one axis after the other and stops at what it meets, so it
   goes exactly as fast as the game says.
 
+A character on a slope is still an upright box, so its lower corner stands on the ground and its middle is a little above it.
+That is what a box does, and it needs no exceptions where a slope ends at a tile. It walks in steps of at most one unit there.
+Loose bodies push away from the floor of a slope at a right angle. Sides of tiles that touch other ground do not push.
+
+`path` looks for places where the whole `size` fits. Someone two tiles wide walks on the lines between tiles, not in the middle
+of one. The way is then pulled straight with the same check that the test uses: the box, moved along each piece.
+
 ## Particles
 Not entities: nobody asks for one of them, and leaving that out makes them cheap. They are not part of what repeats
 with a seed.

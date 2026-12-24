@@ -6,9 +6,13 @@ import { KIND, NO_CLIP, type Quads } from './gpu/quads'
 import type { Sheet } from './gpu/sheet'
 import type { Bounds } from './physics'
 
+/** Ground that rises: how high it is at the left and right edge, from 0 to 1. `[0, 1]` goes up to the right. */
+export interface Slope { slope: readonly [left: number, right: number] }
 /** What a tile does to bodies. One-way tiles can be jumped through from below. */
-export type TileKind = 'open' | 'solid' | 'one-way'
+export type TileKind = 'open' | 'solid' | 'one-way' | Slope
 const KINDS: TileKind[] = ['open', 'solid', 'one-way']
+/** Codes from here on are slopes. After each comes the same one mirrored. */
+export const SLOPE = 3
 export const EMPTY = -1
 
 export interface TileMapOptions {
@@ -38,6 +42,9 @@ export class TileMap {
   /** 1 is mirrored left to right, 2 upside down. */
   private flips: Uint8Array
   private kinds = new Map<number, number>()
+  private slopes: Slope[] = []
+  /** How much the steepest slope rises, in tiles. */
+  steepest = 0
   private signs: readonly string[] = []
 
   constructor({ columns, rows, tileWidth, tileHeight = tileWidth, tiles, sheet = null, kinds = {} }: TileMapOptions) {
@@ -74,10 +81,25 @@ export class TileMap {
     this.flips[row * this.columns + column] = Number(flipX) + Number(flipY) * 2
   }
   /** Decide what all tiles with this frame do. */
-  setKind(tile: number, kind: TileKind): void { this.kinds.set(tile, KINDS.indexOf(kind)) }
-  kind(column: number, row: number): TileKind { return KINDS[this.code(column, row)] }
-  /** The same as a number, for physics: 0 is open, 1 solid, 2 one-way. */
-  code(column: number, row: number): number { return this.kinds.get(this.get(column, row)) ?? 0 }
+  setKind(tile: number, kind: TileKind): void {
+    if (typeof kind === 'string') { this.kinds.set(tile, KINDS.indexOf(kind)); return }
+    const [left, right] = kind.slope
+    if (!(left >= 0 && left <= 1 && right >= 0 && right <= 1)) throw new Error(`The slope of tile ${tile} needs two numbers from 0 to 1, not ${kind.slope}.`)
+    this.kinds.set(tile, SLOPE + this.slopes.length)
+    this.slopes.push({ slope: [left, right] }, { slope: [right, left] })
+    this.steepest = Math.max(this.steepest, Math.abs(right - left))
+  }
+  kind(column: number, row: number): TileKind { const code = this.code(column, row); return KINDS[code] ?? this.slopes[code - SLOPE] }
+  /** The same as a number, for physics: 0 is open, 1 solid, 2 one-way, and others are slopes. */
+  code(column: number, row: number): number {
+    const code = this.kinds.get(this.get(column, row)) ?? 0
+    if (code < SLOPE) return code
+    const flip = this.flips[row * this.columns + column]
+    // There are no slopes on ceilings.
+    return flip & 2 ? 1 : code + (flip & 1)
+  }
+  /** The heights of a slope, by its code. */
+  slope(code: number): readonly [number, number] { return this.slopes[code - SLOPE].slope }
 
   /** Which tile is at a point, counted from the corner of the map. */
   at(x: number, y: number): { column: number; row: number } { return { column: Math.floor(x / this.tileWidth), row: Math.floor(y / this.tileHeight) } }
@@ -148,7 +170,7 @@ const FLIP_X = 0x80000000, FLIP_Y = 0x40000000, TURN = 0x20000000
 /**
  * Reads a map of the Tiled editor, saved as JSON: `import level from './level.tmj'`.
  * `sheets` gives the picture for each tileset by name, or one for all. Tiles
- * with a property `solid` or `oneWay` collide, and so do all of a layer that has it.
+ * with a property `solid`, `oneWay` or `slope` (such as "0,1") collide, and so do all of a layer that has it.
  */
 export function tiled(map: unknown, sheets: Sheet | Readonly<Record<string, Sheet>>): TiledMap {
   const m = map as Json
@@ -192,7 +214,12 @@ export function tiled(map: unknown, sheets: Sheet | Readonly<Record<string, Shee
       grid.set(i % l.width, Math.floor(i / l.width), (g & 0x1fffffff) - set.firstgid, (g & FLIP_X) !== 0, (g & FLIP_Y) !== 0)
     })
     const all = propertiesOf(l)
-    const kindOf = (p: Record<string, unknown>): TileKind | null => (p.solid ? 'solid' : p.oneWay ? 'one-way' : null)
+    const kindOf = (p: Record<string, unknown>): TileKind | null => {
+      if (p.slope === undefined || p.slope === '') return p.solid ? 'solid' : p.oneWay ? 'one-way' : null
+      const parts = String(p.slope).split(',').map((v) => (v.trim() ? Number(v) : NaN))
+      if (parts.length !== 2 || !parts.every((v) => v >= 0 && v <= 1)) wrong(`the slope "${p.slope}" has to be two numbers from 0 to 1, such as "0,1".`)
+      return { slope: [parts[0], parts[1]] }
+    }
     for (const t of set?.tiles ?? []) { const kind = kindOf(propertiesOf(t)); if (kind) grid.setKind(t.id, kind) }
     const whole = kindOf(all)
     if (whole) for (let i = 0; i < data.length; i++) if (data[i]) grid.setKind(grid.get(i % l.width, Math.floor(i / l.width)), whole)

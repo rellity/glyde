@@ -4,7 +4,7 @@ import type { Atlas } from './gpu/atlas'
 import { KIND, NO_CLIP, type Quads } from './gpu/quads'
 import { eachTile } from './physics'
 import type { Scene } from './scene'
-import { Tiles } from './tiles'
+import { SLOPE, Tiles } from './tiles'
 import { DEFAULT_FONT } from './ui/layout'
 
 const LOOSE = rgb(80, 220, 120), FIXED = rgb(90, 160, 255), SENSOR = rgb(255, 214, 10), ONE_WAY = rgb(255, 130, 220)
@@ -57,7 +57,10 @@ export class DebugView {
       const at = scene.placeOf(world.entity(e), blend)
       if (map) eachTile(map, at.x, at.y, at.scale, view, (kind, _c, _r, t) => {
         if (kind === 1) outline(t.x, t.y, t.ex, t.ey, FIXED)
-        else outline(t.x, t.y - t.ey + line, t.ex, line, ONE_WAY)
+        else if (kind >= SLOPE) {
+          const [left, right] = map.slope(kind), low = t.y + t.ey, tall = t.ey * 2
+          quads.add(KIND.line, t.x - t.ex, low - left * tall, t.x + t.ex, low - right * tall, FIXED, NO_CLIP, line, 0, line, 0, line)
+        } else outline(t.x, t.y - t.ey + line, t.ex, line, ONE_WAY)
       })
     }
     const bodies = world.query([Transform, Body])

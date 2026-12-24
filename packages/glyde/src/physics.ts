@@ -1,6 +1,6 @@
 import { Body, Transform } from './components'
 import type { Component, Entity, Runner, World } from './ecs/world'
-import { Tiles, type TileMap } from './tiles'
+import { SLOPE, Tiles, type TileMap } from './tiles'
 
 export interface Bounds { left: number; top: number; right: number; bottom: number }
 export interface PhysicsOptions {
@@ -54,6 +54,60 @@ function meet(a: Extent, b: Extent, out: Hit): void {
   }
   if (ox < oy) { out.nx = dx < 0 ? -1 : 1; out.ny = 0; out.depth = ox }
   else { out.nx = 0; out.ny = dy < 0 ? -1 : 1; out.depth = oy }
+}
+
+/**
+ * The same for a tile with a slope, whose floor is at `left` and `right` of its height.
+ * The sides and the bottom only push if they are open, or bodies would trip over edges inside the ground.
+ */
+function meetSlope(a: Extent, tile: Extent, left: number, right: number, openLeft: boolean, openRight: boolean, openBottom: boolean, out: Hit): void {
+  const x0 = tile.x - tile.ex, x1 = tile.x + tile.ex, bottom = tile.y + tile.ey
+  const y0 = bottom - left * tile.ey * 2, y1 = bottom - right * tile.ey * 2
+  const long = Math.hypot(x1 - x0, y1 - y0)
+  const tx = (x1 - x0) / long, ty = (y1 - y0) / long
+  // Up and away from the floor.
+  const nx = ty, ny = -tx
+  const over = (a.x - x0) * nx + (a.y - y0) * ny
+  if (a.round) {
+    const along = (a.x - x0) * tx + (a.y - y0) * ty
+    if (over > 0 || a.x < x0 || a.x > x1 || a.y > bottom) {
+      // Outside: the way from the nearest point.
+      const t = Math.max(0, Math.min(long, along))
+      let px = x0 + tx * t, py = y0 + ty * t
+      let far = Math.hypot(a.x - px, a.y - py)
+      const nearer = (x: number, y: number) => { const d = Math.hypot(a.x - x, a.y - y); if (d < far) { far = d; px = x; py = y } }
+      if (openLeft) nearer(x0, Math.max(y0, Math.min(bottom, a.y)))
+      if (openRight) nearer(x1, Math.max(y1, Math.min(bottom, a.y)))
+      if (openBottom) nearer(Math.max(x0, Math.min(x1, a.x)), bottom)
+      if (far > 1e-9) { out.nx = (a.x - px) / far; out.ny = (a.y - py) / far; out.depth = a.ex - far; return }
+    }
+    out.nx = nx; out.ny = ny; out.depth = a.ex - over
+    return
+  }
+  // Boxes: they are apart if any side of one of them is between them, and otherwise leave where it is shortest.
+  const floor = a.ex * Math.abs(nx) + a.ey * Math.abs(ny) - over
+  const top = a.y + a.ey - Math.min(y0, y1), under = bottom - (a.y - a.ey)
+  const toLeft = a.x + a.ex - x0, toRight = x1 - (a.x - a.ex)
+  const least = Math.min(floor, top, under, toLeft, toRight)
+  out.nx = nx; out.ny = ny; out.depth = floor
+  if (least <= -TOUCH) { out.depth = least; return }
+  if (top < out.depth) { out.nx = 0; out.ny = -1; out.depth = top }
+  if (openLeft && toLeft < out.depth) { out.nx = -1; out.ny = 0; out.depth = toLeft }
+  if (openRight && toRight < out.depth) { out.nx = 1; out.ny = 0; out.depth = toRight }
+  if (openBottom && under < out.depth) { out.nx = 0; out.ny = 1; out.depth = under }
+}
+
+/** Is there ground next to the side of a tile, as high as `height`? `way` is the side that it looks at: -1 for its left one. */
+function covers(map: TileMap, column: number, row: number, way: number, height: number): boolean {
+  const code = map.code(column, row)
+  return code === 1 || (code >= SLOPE && map.slope(code)[way < 0 ? 0 : 1] >= height - 1e-6)
+}
+
+/** `meet` for a tile of any kind that is not open. */
+function meetTile(a: Extent, map: TileMap, code: number, column: number, row: number, tile: Extent, out: Hit): void {
+  if (code < SLOPE) { meet(a, tile, out); return }
+  const s = map.slope(code)
+  meetSlope(a, tile, s[0], s[1], s[0] > 0 && !covers(map, column - 1, row, 1, s[0]), s[1] > 0 && !covers(map, column + 1, row, -1, s[1]), !covers(map, column, row + 1, -1, 1) || !covers(map, column, row + 1, 1, 1), out)
 }
 
 /** Reads a body into an extent. */
@@ -240,11 +294,12 @@ function solver(options: PhysicsOptions): (world: World, dt: number, note: Note 
         const area = { left: x[e] - ex[k] - TOUCH, top: y[e] - ey[k] - TOUCH, right: x[e] + ex[k] + TOUCH, bottom: y[e] + ey[k] + TOUCH }
         eachTile(map, place.x[at], place.y[at], place.scale[at], area, (kind, column, row, tile) => {
           read(k, A)
-          meet(A, tile, hit)
+          meetTile(A, map, kind, column, row, tile, hit)
           let { nx, ny, depth } = hit
           if (depth <= -TOUCH) return
-          const solid = (c: number, r: number) => map.code(c, r) === 1
+          const solid = (c: number, r: number) => { const way = column - c; return way ? covers(map, c, r, way, 1) : map.code(c, r) === 1 }
           if (kind === 2) { if (!(ny < -0.5 && lands(e, k, ey[k], tile.y - tile.ey))) return }
+          else if (kind >= SLOPE) { /* It knows its neighbours already. */ }
           else if (Math.abs(nx) > 1e-6 && solid(column + Math.sign(nx), row)) {
             // An edge between two tiles is not an edge. The one next to it holds the body up.
             if (!A.round && depth > 0 && !solid(column, row + (A.y < tile.y ? -1 : 1))) {
@@ -309,9 +364,9 @@ function solver(options: PhysicsOptions): (world: World, dt: number, note: Note 
         const scale = place.scale[at]
         const t = look(Math.min(map.tileWidth, map.tileHeight) * scale / 2, () => {
           let inside = false
-          eachTile(map, place.x[at], place.y[at], scale, { left: A.x - A.ex, top: A.y - A.ey, right: A.x + A.ex, bottom: A.y + A.ey }, (kind, _c, _r, tile) => {
-            if (kind !== 1 || inside) return
-            meet(A, tile, hit)
+          eachTile(map, place.x[at], place.y[at], scale, { left: A.x - A.ex, top: A.y - A.ey, right: A.x + A.ex, bottom: A.y + A.ey }, (kind, column, row, tile) => {
+            if (kind === 2 || inside) return
+            meetTile(A, map, kind, column, row, tile, hit)
             inside = hit.depth > 0
           })
           return inside

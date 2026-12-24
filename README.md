@@ -102,6 +102,14 @@ if (this.input.pressed('jump') && mover.floor) mover.vy = -320
 mover.move(dt)
 ```
 
+A tile can also be a slope, with the height of its floor at both edges: `kinds: { 7: { slope: [0, 1] } }`, or the property
+`slope` with `0,1` in Tiled. Characters walk on them, balls roll.
+
+```ts
+const hit = ray(world, guard, thief, { hits: walls })    // { entity, x, y, normal, distance }, or null if nothing is between them
+const way = path(map, from, to, { size: 14 })            // corners on the way around walls, or null
+```
+
 ## Camera and particles
 
 ```ts
