@@ -69,8 +69,8 @@ export class Renderer implements Drawer {
     })
   }
 
-  private pipeline(shader: Shader | null): GPURenderPipeline {
-    const id = shader?.id ?? 0
+  private pipeline(shader: Shader | null, pieces = false): GPURenderPipeline {
+    const id = pieces ? -1 : shader?.id ?? 0
     let p = this.pipelines.get(id)
     if (p) return p
     const { device } = this
@@ -86,7 +86,7 @@ export class Renderer implements Drawer {
         f(0, 0, 'float32x4'), f(1, 4, 'float32x4'), f(2, 8, 'float32x4'), f(3, 12, 'float32x4'),
         f(4, 16, 'unorm8x4'), f(5, 17, 'unorm8x4'), f(6, 18, 'unorm8x4'), f(7, 19, 'float32x2'),
       ] }] },
-      fragment: { module, entryPoint: 'gl_fragment', targets: [{ format: this.format, blend: { color: blend, alpha: blend } }] },
+      fragment: { module, entryPoint: pieces ? 'gl_piece' : 'gl_fragment', targets: [{ format: this.format, blend: { color: blend, alpha: blend } }] },
       primitive: { topology: 'triangle-strip' },
     })
     this.pipelines.set(id, p)
@@ -171,7 +171,7 @@ export class Renderer implements Drawer {
       pass.setBindGroup(0, layer.bind)
       pass.setVertexBuffer(0, layer.quads)
       for (const batch of quads.batches) {
-        pass.setPipeline(this.pipeline(batch.shader))
+        pass.setPipeline(this.pipeline(batch.shader, batch.pieces))
         pass.setBindGroup(1, picture ?? this.image(batch.sheet))
         pass.draw(4, batch.count, 0, batch.start)
       }

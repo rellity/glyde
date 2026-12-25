@@ -13,7 +13,8 @@ export type Rect = readonly [left: number, top: number, right: number, bottom: n
 export const NO_CLIP: Rect = [-1e9, -1e9, 1e9, 1e9]
 export const NO_UV: Rect = [0, 0, 0, 0]
 
-export interface Batch { shader: Shader | null; sheet: Sheet | null; start: number; count: number }
+/** `pieces` are parts of polygons, which another program draws. */
+export interface Batch { shader: Shader | null; sheet: Sheet | null; pieces: boolean; start: number; count: number }
 
 /** A list of quads to draw, in order. Consecutive quads with the same shader and image share a draw call. */
 export class Quads {
@@ -41,7 +42,7 @@ export class Quads {
     f[at + 12] = clip[0]; f[at + 13] = clip[1]; f[at + 14] = clip[2]; f[at + 15] = clip[3]
     w[at + 16] = fill; w[at + 17] = fillTo; w[at + 18] = border
     f[at + 19] = angle; f[at + 20] = kind
-    this.join(shader, sheet)
+    this.join(shader, sheet, (kind & 7) === KIND.piece)
   }
   /** One that another list has. */
   take(from: Quads, i: number, shader: Shader | null, sheet: Sheet | null): void {
@@ -50,7 +51,7 @@ export class Quads {
     // Not as numbers: some of them are colors, and as numbers they could change.
     for (let k = 0; k < STRIDE; k++) if (k < 16 || k > 18) f[at + k] = g[o + k]
     this.words[at + 16] = from.words[o + 16]; this.words[at + 17] = from.words[o + 17]; this.words[at + 18] = from.words[o + 18]
-    this.join(shader, sheet)
+    this.join(shader, sheet, (g[o + 20] & 7) === KIND.piece)
   }
   /** Change the three colors of a quad. */
   recolor(i: number, change: (color: Color) => Color): void { for (let k = 16; k < 19; k++) this.words[i * STRIDE + k] = change(this.words[i * STRIDE + k]) }
@@ -66,13 +67,13 @@ export class Quads {
     }
     return at
   }
-  private join(shader: Shader | null, sheet: Sheet | null): void {
+  private join(shader: Shader | null, sheet: Sheet | null, pieces: boolean): void {
     const last = this.batches[this.batches.length - 1]
     // Quads without an image can join any batch that has one.
-    if (last && last.shader === shader && (sheet === null || last.sheet === null || last.sheet === sheet)) {
+    if (last && last.shader === shader && last.pieces === pieces && (sheet === null || last.sheet === null || last.sheet === sheet)) {
       last.sheet ??= sheet
       last.count++
-    } else this.batches.push({ shader, sheet, start: this.count, count: 1 })
+    } else this.batches.push({ shader, sheet, pieces, start: this.count, count: 1 })
     this.count++
   }
 }

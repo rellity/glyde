@@ -99,6 +99,7 @@ the old one with numbers from before there was a second. Upright bodies among tu
   nothing stumbles where two pieces meet. Tiles become such pieces too, from their open sides.
 - A round body rolls from piece to piece, and takes along what it remembers. Its contact does not turn with it, or a quick
   wheel would sink in.
+- Parts of polygons have a fragment program of their own (`gl_piece`), and each batch says which one it needs. As one more branch of the common program they made every game a quarter slower on a software GPU.
 - `polygon` cuts a shape into triangles, once. A side between two of them is computed the same for both, whichever way around, so each
   pixel belongs to one. Only outer sides are smooth.
 

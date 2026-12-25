@@ -147,6 +147,24 @@ fn gl_screen(x: f32, y: f32) -> vec4f {
   return vec4f(color.rgb, select(color.a, 0, in.extra.y >= 8));
 }
 
+// Polygons have a program of their own. As a part of the one above they made every game slower,
+// because some GPUs work through all branches for each pixel.
+@fragment fn gl_piece(in: GlOut) -> @location(0) vec4f {
+  let at = in.position.xy;
+  if (at.x < in.clip.x || at.y < in.clip.y || at.x > in.clip.z || at.y > in.clip.w) { discard; }
+  let a = in.frame.xy;
+  let b = in.frame.zw;
+  let c = in.border.xy;
+  let d = in.border.zw;
+  let soft = u32(in.extra.x);
+  let inside = min(
+    min(gl_side(at, a, b, (soft & 1) != 0), gl_side(at, b, c, (soft & 2) != 0)),
+    min(gl_side(at, c, d, (soft & 4) != 0), gl_side(at, d, a, (soft & 8) != 0)));
+  let far = at - (a + b + c + d) / 4;
+  let color = gl_premultiply(mix(in.fill, in.fillTo, clamp(in.shape.z + dot(far, in.shape.xy), 0, 1))) * inside;
+  return vec4f(color.rgb, select(color.a, 0, in.extra.y >= 8));
+}
+
 // Colors for the corners of a tile, which is a diamond at the top of the picture. Back, right,
 // front, left. A wall has no height for it, and goes from the first color to the second.
 fn gl_light(in: GlOut) -> vec3f {
@@ -183,18 +201,6 @@ fn gl_color(in: GlOut, kind: f32) -> vec4f {
     if (kind == 6) { return vec4f(texel.rgb * gl_light(in), texel.a) * in.fill.a * edge; }
     texel *= vec4f(in.fill.rgb, 1);
     return vec4f(mix(texel.rgb, in.fillTo.rgb * texel.a, in.fillTo.a), texel.a) * in.fill.a * edge;
-  }
-  if (kind == 7) {
-    let a = in.frame.xy;
-    let b = in.frame.zw;
-    let c = in.border.xy;
-    let d = in.border.zw;
-    let soft = u32(in.extra.x);
-    let inside = min(
-      min(gl_side(at, a, b, (soft & 1) != 0), gl_side(at, b, c, (soft & 2) != 0)),
-      min(gl_side(at, c, d, (soft & 4) != 0), gl_side(at, d, a, (soft & 8) != 0)));
-    let far = at - (a + b + c + d) / 4;
-    return gl_premultiply(mix(in.fill, in.fillTo, clamp(in.shape.z + dot(far, in.shape.xy), 0, 1))) * inside;
   }
   if (kind == 3) { return textureLoad(gl_atlas, vec2i(in.uv), 0) * in.fill.a; }
   if (kind == 5) {

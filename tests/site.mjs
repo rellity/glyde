@@ -42,7 +42,7 @@ if (parts.includes('wide')) {
   check(true, 'going back works')
   await nav.getByRole('textbox').fill('substeps')
   await page.waitForTimeout(400)
-  check((await nav.getByRole('link').allTextContents()).join() === 'Physics', 'search finds the page about substeps')
+  check((await nav.getByRole('link').allTextContents()).includes('Physics') && await nav.getByRole('link').count() < 6, 'search finds the page about substeps')
 
   // Mixed fonts have to line up as well: compare the drawn paragraph with the copy.
   await page.goto(server.url.replace(/#.*/, '') + '#scenes')

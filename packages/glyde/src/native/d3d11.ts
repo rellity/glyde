@@ -94,13 +94,14 @@ export class Direct3D implements Drawer {
     return fromSlot(out)
   }
 
-  private program(shader: Shader) {
-    let p = this.programs.get(shader.id)
+  private program(shader: Shader, pieces = false) {
+    const id = pieces ? -1 : shader.id
+    let p = this.programs.get(id)
     if (p) return p
     const { device } = this
     const code = shader.code('hlsl')
     const vs = this.compile(code, 'gl_vertex', 'vs_5_0')
-    const ps = this.compile(code, 'gl_fragment', 'ps_5_0')
+    const ps = this.compile(code, pieces ? 'gl_piece' : 'gl_fragment', 'ps_5_0')
     const vsCode = blob(vs), psCode = blob(ps)
     p = {
       vertex: device.make('A vertex shader', 12, [P, u64, P], vsCode, vsCode.length, null),
@@ -116,7 +117,7 @@ export class Direct3D implements Drawer {
     }
     vs.release()
     ps.release()
-    this.programs.set(shader.id, p)
+    this.programs.set(id, p)
     return p
   }
 
@@ -205,7 +206,7 @@ export class Direct3D implements Drawer {
       context.call(16, [u32, u32, P], VOID, 0, 1, uniform)
       context.call(18, [u32, u32, P, P, P], VOID, 0, 1, new BigUint64Array([BigInt(layer.quads.ptr)]), new Uint32Array([STRIDE * 4]), new Uint32Array(1))
       for (const batch of quads.batches) {
-        const { vertex, pixel } = this.program(batch.shader ?? this.plain)
+        const { vertex, pixel } = batch.pieces ? this.program(this.plain, true) : this.program(batch.shader ?? this.plain)
         context.call(11, [P, P, u32], VOID, vertex.ptr, null, 0)
         context.call(9, [P, P, u32], VOID, pixel.ptr, null, 0)
         context.call(8, [u32, u32, P], VOID, 0, 2, new BigUint64Array([BigInt((picture ?? this.image(batch.sheet)).ptr), BigInt(this.atlasTexture!.view.ptr)]))
