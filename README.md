@@ -24,13 +24,18 @@ export default class MyGame implements Window {
 ```
 
 ```sh
-glyde web .                 # play it in a browser; reloads when a file changes
+glyde web .                 # play it in a browser; edits come into the running game
 glyde build web .           # dist/web
 glyde build native .        # dist/<folder>.exe, from any system
 glyde native .              # on Windows: open it in a window straight away
 ```
 
 The folder can be any relative path, also outside of this one: `bunx glyde web ../mygame`. Inside of a game it can be left out.
+While you work, save a file and the running game has the new code: the world, the score and open menus stay. Only after a change to
+what is made once, such as `enter()`, does the scene start again. F1 opens tools next to the game: pause and single steps, all
+entities with their values to change, the time of each system, and the log. `/glyde-tools` has them on a page of its own, also for a game
+on a phone. `glyde native` does the same on Windows. Nothing of this is in a finished game.
+
 There is nothing to configure, and no HTML page to write. For TypeScript to know image and sound files, add
 `"types": ["glyde/files"]`.
 
@@ -438,6 +443,8 @@ CHROME=/path/to/chrome node tests/pen.mjs                  # drawing by hand, pi
 CHROME=/path/to/chrome node tests/browser.mjs 1 2          # the sandbox, at these pixel ratios
 CHROME=/path/to/chrome node tests/battle.mjs menu          # or wide, phone
 CHROME=/path/to/chrome node tests/web.mjs                  # sound and reloading
+CHROME=/path/to/chrome node tests/hot.mjs                  # edits in a running game
+CHROME=/path/to/chrome node tests/tools.mjs                # the tools
 CHROME=/path/to/chrome node tests/lastlight.mjs            # Last Light; or one part: wide, phone
 CHROME=/path/to/chrome node tests/platformer.mjs          # Ember; or one part: wide, phone, crash
 CHROME=/path/to/chrome node tests/nightshift.mjs           # Night Shift; or one part: wide, phone

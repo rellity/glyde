@@ -214,7 +214,7 @@ setPlatform({
     inside: !Bun.isMainThread,
     answer: globalThis as unknown as Threads['answer'],
     // This file has the whole game in it.
-    start: () => new Worker(import.meta.url),
+    start: () => new Worker((globalThis as { glydeCode?: string }).glydeCode ?? import.meta.url),
     most: Math.max(1, Math.min(4, availableParallelism() - 1)),
   },
   host: (config, events) => new WindowsHost(config, events),

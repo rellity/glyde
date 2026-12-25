@@ -2,7 +2,7 @@ import { news, rolling } from './video'
 import { works } from './core/background'
 import { color } from './core/color'
 import { effect, flush, pollLive, scope, signal } from './core/signal'
-import { DebugView } from './debug'
+import { DebugView, type DebugNumbers } from './debug'
 import { Quads } from './gpu/quads'
 import type { Canvas } from './gpu/canvas'
 import { Picture } from './picture'
@@ -117,6 +117,8 @@ export class Game {
   private curtains = new Quads()
   /** Collision outlines and frame times. F2 shows and hides them while you develop. */
   debug: DebugView | null = null
+  /** The panel of `glyde web`, while it is open. */
+  tools: { world(quads: Quads, scene: Scene, blend: number): void; note(gap: number, numbers: DebugNumbers): void } | null = null
   private root: UINode = new Box(null, null)
   private disposeUI = () => {}
   private layoutDirty = true
@@ -357,6 +359,7 @@ export class Game {
 
   private show(scene: Scene): void {
     this.leave()
+    if (this.broken) { const { broken } = this; this.broken = scene instanceof Crash ? broken : null; if (!this.broken) this.end(broken) }
     this.scene = scene
     scene.game = this
     this.cursor = 'default'
@@ -372,6 +375,12 @@ export class Game {
     this.missed = 0
     scene.enter()
     this.host.hold?.(this.held)
+    this.build(scene)
+    if (scene !== this.intro?.scene) this.onScene()
+  }
+
+  /** Makes the interface of the scene. While developing also again, after an edit. */
+  build(scene: Scene): void {
     const ui = scope(() => {
       effect(() => { scene.paused.value; this.wake() })
       return new Box({ direction: 'stack' }, scene.ui())
@@ -385,7 +394,6 @@ export class Game {
     }
     this.layoutDirty = this.paintDirty = true
     this.wake()
-    if (scene !== this.intro?.scene) this.onScene()
   }
 
   /** A mistake in a step or while drawing. The world may be half changed, so the scene cannot go on. */
@@ -394,12 +402,36 @@ export class Game {
     else console.error(error)
     // Not even that screen works. Better to stand still than to try for ever.
     if (this.scene instanceof Crash) return
-    try { this.leave() } catch (e) { console.error(e) }
+    if (process.env.NODE_ENV === 'development' && this.keeps && this.scene?.steps) {
+      // It may go on after the next edit.
+      this.broken = this.scene
+      this.audio.endScene()
+      this.disposeUI()
+      this.root.onChange = null
+    } else try { this.leave() } catch (e) { console.error(e) }
     this.scene = undefined as never
     this.curtain?.closed?.()
     this.curtain = null
     animating.clear()
     this.show(new Crash(error, () => { void this.begin().catch((e) => this.crash(e)) }, process.env.NODE_ENV === 'development'))
+  }
+
+  /** While developing: a scene that made a mistake is kept, and mended with new code. */
+  keeps = false
+  broken: Scene | null = null
+  /** How fast time goes, for the tools: 0 stands still. */
+  rate = 1
+  mend(): void {
+    const scene = this.broken
+    if (!scene) return
+    this.broken = null
+    this.leave()
+    this.scene = scene
+    scene.game = this
+    this.audio.ear = scene.camera
+    this.resize()
+    this.behind = this.last = 0
+    this.build(scene)
   }
 
   stop(): void {
@@ -473,26 +505,29 @@ export class Game {
     const never = scene.pauseWhen === 'never'
     // Usually a long gap is left out, because nobody wants to have missed it.
     const dt = Math.min(real, 0.25)
-    this.behind += (never ? real : dt) * scene.speed
+    this.behind += (never ? real : dt) * scene.speed * this.rate
     const over = this.behind - MAX_BEHIND
     if (never && over > 0) {
       this.behind = MAX_BEHIND
       this.missed += over / scene.speed
     }
-    return dt
+    return dt * this.rate
   }
 
   private leave(): void {
     if (!this.scene) return
-    this.scene.exit()
-    this.scene.stopScripts()
-    endScene(this.scene)
+    this.end(this.scene)
     for (const video of rolling) video.pause()
     this.audio.endScene()
-    this.scene.game = null as never
     this.disposeUI()
     this.root.onChange = null
     animating.clear()
+  }
+  private end(scene: Scene): void {
+    scene.exit()
+    scene.stopScripts()
+    endScene(scene)
+    scene.game = null as never
   }
 
   private frame(now: number): void {
@@ -559,8 +594,9 @@ export class Game {
       this.world.clear()
       scene.paint(this.world, blend, renderer.atlas, dpr)
     }
-    const { debug } = this
-    if (debug) debug.world(this.world, scene, blend)
+    const { debug, tools } = this
+    debug?.world(this.world, scene, blend)
+    tools?.world(this.world, scene, blend)
     const { camera } = scene
     const zoom = camera.zoom * dpr
     const view = { scale: zoom, x: pixelWidth / 2 - camera.viewX * zoom, y: pixelHeight / 2 - camera.viewY * zoom }
@@ -578,10 +614,11 @@ export class Game {
     if (cover) lists.push({ quads: cover, view: flat })
     renderer.draw(lists, color(scene.background), (now - this.started) / 1000, scene.filter, scene.lens?.on ? scene.lens : null, dpr)
     if (!this.frames++) this.host.splash?.leave()
-    debug?.note(dt * 1000, {
-      step: stepping, draw: performance.now() - drawing - stepping,
-      quads: this.world.count + this.ui.count, calls: this.world.batches.length + this.ui.batches.length,
-    })
+    if (debug || tools) {
+      const numbers = { step: stepping, draw: performance.now() - drawing - stepping, quads: this.world.count + this.ui.count, calls: this.world.batches.length + this.ui.batches.length }
+      debug?.note(dt * 1000, numbers)
+      tools?.note(dt * 1000, numbers)
+    }
     this.rest(moving || rolling.size > 0 || animating.size > 0 || this.usesShader || scene.filter !== null || moved || Boolean(cover) || this.frames === 1)
   }
 

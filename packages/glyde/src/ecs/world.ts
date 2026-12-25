@@ -38,17 +38,16 @@ class Table {
   View: new (index: number) => any
   constructor(public type: AnyComponent, capacity: number) {
     this.has = new Uint8Array(capacity)
-    const columns = this.columns
     // One accessor class per component and world, so `entity.get(C).x = 1` stays cheap.
     this.View = class { constructor(public index: number) {} }
-    for (const [name, value] of Object.entries(type.defaults)) {
-      const isBool = typeof value === 'boolean'
-      columns[name] = typeof value === 'number' ? new Float64Array(capacity) : isBool ? new Uint8Array(capacity) : new Array(capacity)
-      const column = columns[name]
-      Object.defineProperty(this.View.prototype, name, isBool
-        ? { get() { return column[this.index] === 1 }, set(v) { column[this.index] = v } }
-        : { get() { return column[this.index] }, set(v) { column[this.index] = v } })
-    }
+    for (const [name, value] of Object.entries(type.defaults)) this.column(name, value)
+  }
+  column(name: string, value: unknown): void {
+    const isBool = typeof value === 'boolean', capacity = this.has.length
+    const column = (this.columns[name] = typeof value === 'number' ? new Float64Array(capacity) : isBool ? new Uint8Array(capacity) : new Array(capacity))
+    Object.defineProperty(this.View.prototype, name, isBool
+      ? { configurable: true, get() { return column[this.index] === 1 }, set(v) { column[this.index] = v } }
+      : { configurable: true, get() { return column[this.index] }, set(v) { column[this.index] = v } })
   }
   write(index: number, values?: Record<string, any>): void {
     const defaults = this.type.defaults

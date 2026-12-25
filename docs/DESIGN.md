@@ -216,12 +216,27 @@ frame. The first version avoided this by moving the canvas with the page, which 
 With `mirror = false` in the `Window` none of this is there, and `ui/controls.ts` does it, the same code as on Windows. One hidden
 input remains: only an element can call the keyboard of a phone or an IME. It edits the text, and the engine draws it.
 
+## New code in a running game
+The usual way, one module after the other with a boundary that accepts, does not fit: a system, a component and a class are held by
+the world, by scenes and by callbacks, which would all keep the old ones. So `tool/hot.ts` makes every name at the top of a
+file changeable, and after an edit all code of the game runs again next to the old. It is small and takes a few milliseconds. Then
+`dev/hot.ts` points the names in the old code to the new things, and gives old prototypes the new one as their parent, so that
+objects find the new methods. The engine is a file of its own that stays, or there would be two of each class.
+
+- What was made the same way stays the same object, with what happened to it. That is found by comparing what it is made of when it
+  is made, before the game changes it. Components, systems, sheets and plain data are changed in place, because others hold them.
+- Whether the scene has to start again is decided from what its fields, constructor and `enter` use *right away*. A function that
+  is only called later does not count, or drawing a wheel differently would put the truck back to the start.
+- When in doubt it keeps the scene: there is a button to start it again, but none to get it back.
+- The tools are a page that talks to the game through the server. So they work for a phone and for Windows, and cannot disturb the
+  interface of the game. They only read private parts of the engine, and are not a reason to make any public.
+
 ## Not here yet
 - Native: screen readers (UI Automation), selecting text, IME windows, color emoji, other systems than Windows
 - Packing many images into one texture
 - Bodies that rest and sleep, hills that move, characters that walk on tilted boxes, and turning ones in tilted worlds
 - Tiles that are turned or animated, and tilesets in files of their own
 - Clipping to rounded corners, animated layout, sliders and other widgets
-- Keeping state on hot reload: an edit reloads the page
+- Hot reload: scripts that run keep their old text, and so does state in variables inside of `ui()`
 - A fallback without WebGPU: a message is shown
 - Exit transitions: `when` and `each` remove things at once

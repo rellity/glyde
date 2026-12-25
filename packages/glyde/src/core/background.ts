@@ -90,6 +90,17 @@ function give(error: unknown): void {
   next()
 }
 
+/** For new code while developing: it counts from the start again, and new threads read it. What still works finishes with the old. */
+export function renew(): void {
+  known.length = 0
+  started = false
+  for (const one of all.splice(0)) {
+    const { job, thread } = one
+    if (!job) { thread.terminate(); continue }
+    one.job = { ...job, done: (value) => { thread.terminate(); job.done(value) }, failed: (error) => { thread.terminate(); job.failed(error) } }
+  }
+}
+
 /** For `launch`: is this a worker? Then it works from now on, and there is no game. */
 export function works(): boolean {
   const threads = platform(true)?.threads

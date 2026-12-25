@@ -2,7 +2,7 @@
 
 A 2D game engine for the web (WebGPU) and Windows (Direct3D 11). Read `README.md` for the API and `docs/DESIGN.md` for the reasons.
 
-- `packages/glyde/src`: the engine. `web/` and `native/` are the two platforms behind `platform.ts`; `tool/` is the `glyde` command, with the shader compiler.
+- `packages/glyde/src`: the engine. `web/` and `native/` are the two platforms behind `platform.ts`; `tool/` is the `glyde` command, with the shader compiler. `dev/` is only in games in development: `hot.ts` swaps code (the other half is `tool/hot.ts`), `link.ts` and `panel.ts` are the two ends of the tools.
   `demo`: sandbox and reader. `battle`: turn-based battle; its art is drawn by `battle/tools/art.mjs`, its sounds by `sounds.ts`.
   `lastlight`: a small game with menus. Its menu and its game are scenes of the same class. After changing its numbers, look at what `tests/lastlight.test.ts` prints.
   `platformer`: Ember, which uses collisions, actions, tiles, the camera and particles. `platformer/tools/make.mjs` draws its art and writes `src/level.json`, a map for Tiled. `tests/platformer.test.ts` plays each part of the level.
@@ -12,7 +12,7 @@ A 2D game engine for the web (WebGPU) and Windows (Direct3D 11). Read `README.md
   `spill`: Spill, a paint game for up to four, which uses `Canvas`, masks, `Mesh`, players and channels. `src/court.ts` has the rules without a screen: what counts is its grid of cells, and the canvas only shows it. In `tests/spill.test.ts` bots play every arena: run it after changing numbers or walls.
   `site`: the documentation, a glyde game that runs other scenes. `.github/workflows/site.yml` checks everything and deploys it.
 - A new export has to be listed on the reference page in `site/src/pages.ts`. Samples there are type-checked by `tests/site.test.ts`.
-- Checks: `bun test tests`, `bun run typecheck`, `node tests/browser.mjs [dpr ...]`. `node tests/battle.mjs [menu|wide|phone ...]`, `node tests/lastlight.mjs [wide|phone]`, `node tests/platformer.mjs [wide|phone|crash]`, `node tests/nightshift.mjs [wide|phone]`, `node tests/firstsnow.mjs [wide|forest|phone]`, `node tests/overland.mjs [wide|phone]`, `node tests/spill.mjs [wide|pad|phone]`, `node tests/web.mjs`, `node tests/shader.mjs`, `node tests/pen.mjs`, `node tests/splash.mjs`, `node tests/looks.mjs`, `node tests/assets.mjs`, `node tests/controls.mjs`, `node tests/sound.mjs`, `node tests/threads.mjs`, `node tests/video.mjs`, `node tests/bare.mjs`, `node tests/site.mjs [wide|phone]`.
+- Checks: `bun test tests`, `bun run typecheck`, `node tests/browser.mjs [dpr ...]`. `node tests/battle.mjs [menu|wide|phone ...]`, `node tests/lastlight.mjs [wide|phone]`, `node tests/platformer.mjs [wide|phone|crash]`, `node tests/nightshift.mjs [wide|phone]`, `node tests/firstsnow.mjs [wide|forest|phone]`, `node tests/overland.mjs [wide|phone]`, `node tests/spill.mjs [wide|pad|phone]`, `node tests/web.mjs`, `node tests/hot.mjs`, `node tests/tools.mjs`, `node tests/shader.mjs`, `node tests/pen.mjs`, `node tests/splash.mjs`, `node tests/looks.mjs`, `node tests/assets.mjs`, `node tests/controls.mjs`, `node tests/sound.mjs`, `node tests/threads.mjs`, `node tests/video.mjs`, `node tests/bare.mjs`, `node tests/site.mjs [wide|phone]`.
   DPRs and parts can run in separate processes.
   Look at the screenshots in `tests/out`. Native builds have no automatic check beyond `tests/engine.test.ts`: run the .exe.
 
@@ -30,6 +30,7 @@ A 2D game engine for the web (WebGPU) and Windows (Direct3D 11). Read `README.md
 - `online.ts` and `tool/relay.ts` speak the same messages: change both. What comes from others is never trusted, and everything in the relay has a limit.
 - `core`, `ecs`, `physics.ts`, `scene.ts` and `ui/layout.ts` must run without a browser.
 - TypeScript is strict. Comments explain why, not what.
+- A new kind of object that games keep at the top of a file, and that others hold, needs a case in `merge` of `dev/hot.ts`. Nothing outside of `dev/` and `tool/` imports from `dev/`.
 
 ## Git
 - Commit only when asked, as the user in git config. Never as Claude, and no session link or co-author line.

@@ -4,10 +4,11 @@
 import { parse } from '@babel/parser'
 import type { BunPlugin } from 'bun'
 import { existsSync, statSync } from 'node:fs'
-import { basename, dirname, join, resolve, sep } from 'node:path'
+import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { GROUND, groundOf, HEX } from '../splash'
 import { firstOf } from './page'
 import { splashPage, scenePage } from './splash'
+import { prepare } from './hot'
 import { ShaderCompiler } from './shader'
 
 export type Target = 'web' | 'native'
@@ -23,6 +24,8 @@ export interface BuildOptions {
 
 const ENGINE = resolve(import.meta.dir, '..')
 const START = 'glyde:start'
+/** Next to the code of the game, while developing. */
+const ENGINE_FILE = './glyde.js'
 
 /**
  * The folder of a game, from a path that may be relative, and may point at
@@ -58,7 +61,10 @@ async function drawing(path: string) {
   try { return readAseprite(await Bun.file(path).bytes()) } catch (error) { throw new Error(`${basename(path)}: ${(error as Error).message}`) }
 }
 
-function glyde({ root, target, dev }: BuildOptions, source?: string): BunPlugin {
+/**
+ * `hot` is for a game whose code can be swapped while it runs: the engine is then a file of its own, which stays.
+ */
+function glyde({ root, target, dev }: BuildOptions, source?: string, hot = false): BunPlugin {
   const shaders = new ShaderCompiler()
   /** Drawn from files of Aseprite. */
   const sheets = new Map<string, Uint8Array>()
@@ -66,6 +72,12 @@ function glyde({ root, target, dev }: BuildOptions, source?: string): BunPlugin 
     name: 'glyde',
     setup(build) {
       build.onResolve({ filter: /^glyde:start$/ }, () => ({ path: START, namespace: 'glyde' }))
+      if (hot) {
+        build.onResolve({ filter: /^glyde(\/(web|native|dev))?$/ }, () => ({ path: ENGINE_FILE, external: true }))
+        build.onLoad({ filter: /\.(json|tmj)$/, namespace: 'file' }, async ({ path }) => ({
+          loader: 'js', contents: `import { hot } from 'glyde/dev'\nexport default hot.data(${JSON.stringify(relative(root, path).replaceAll('\\', '/'))}, ${JSON.stringify(JSON.parse(await Bun.file(path).text()))})\n`,
+        }))
+      }
       // From here on everything resolves as if the start were a file of the game.
       build.onResolve({ filter: /.*/, namespace: 'glyde' }, ({ path }) => ({ path: Bun.resolveSync(path, root) }))
       build.onLoad({ filter: /.*/, namespace: 'glyde' }, () => ({
@@ -87,8 +99,9 @@ function glyde({ root, target, dev }: BuildOptions, source?: string): BunPlugin 
         const { all, clips, frameWidth, frameHeight, png } = await drawing(path)
         const sheet = path.replace(/\.\w+$/, '.png')
         sheets.set(sheet, png)
+        const from = hot ? 'glyde/dev' : join(ENGINE, 'aseprite.ts')
         const code = [basename(path), 'url', frameWidth, frameHeight, all, clips].map((v) => (v === 'url' ? v : JSON.stringify(v))).join(', ')
-        return { loader: 'js', contents: `import { aseprite } from ${JSON.stringify(join(ENGINE, 'aseprite.ts'))}\nimport url from ${JSON.stringify(`${sheet}?sheet`)}\nexport default /* @__PURE__ */ aseprite(${code})\n` }
+        return { loader: 'js', contents: `import { aseprite${hot ? ', hot' : ''} } from ${JSON.stringify(from)}\nimport url from ${JSON.stringify(`${sheet}?sheet`)}\nexport default ${hot ? `hot.data(${JSON.stringify(relative(root, path).replaceAll('\\', '/'))}, aseprite(${code}))` : `/* @__PURE__ */ aseprite(${code})`}\n` }
       })
       build.onResolve({ filter: /\?sheet$/ }, ({ path }) => ({ path: path.slice(0, -6), namespace: 'aseprite' }))
       build.onLoad({ filter: /.*/, namespace: 'aseprite' }, ({ path }) => ({ loader: 'file', contents: sheets.get(path)! }))
@@ -99,7 +112,7 @@ function glyde({ root, target, dev }: BuildOptions, source?: string): BunPlugin 
           const hlsl = await toHlsl(wgsl)
           return JSON.stringify(target === 'web' ? { wgsl } : { hlsl })
         })
-        return { loader: 'ts', contents: contents ?? text }
+        return { loader: 'ts', contents: hot && !path.startsWith(ENGINE + sep) && !path.includes('node_modules') ? prepare(path, contents ?? text, root) : contents ?? text }
       })
     },
   }
@@ -141,23 +154,68 @@ export async function build(options: BuildOptions): Promise<{ files: Map<string,
   for (const o of result.outputs) files.set(basename(o.path), o)
   let notes = ''
   if (target === 'web') {
-    const first = await splashOf(root)
-    let splash = first && first !== 'scene' ? splashPage(first.ground) : null
-    if (first === 'scene') {
-      try {
-        const { ground, html, notes: found } = await firstOf((source) => bundle({ ...options, root, target: 'native' }, source), join(root, 'src/main.ts'))
-        splash = html === null ? splashPage(ground) : scenePage(ground, html)
-        notes = found
-      } catch (error) {
-        // The game still plays the scene, after this one.
-        notes = `The page starts with the usual splash, because the scene cannot run while building: ${error instanceof AggregateError ? error.errors.join(', ') : (error as Error).message}`
-        splash = splashPage(GROUND)
-      }
-    }
-    files.set('index.html', new Blob([page(await field(root, 'title') ?? 'glyde', await field(root, 'description'), splash, dev)], { type: 'text/html' }))
+    const made = await buildPage({ ...options, root })
+    notes = made.notes
+    files.set('index.html', made.html)
   }
   if (out) for (const [name, blob] of files) await Bun.write(join(resolve(out), name), blob)
   return { files, report: report + (notes && `\n  ${notes}`), notes }
+}
+
+/** The engine for `buildGame`, with what swaps code. */
+export async function buildEngine(target: Target): Promise<Blob> {
+  const result = await Bun.build({
+    ...DEVELOPING, entrypoints: [join(ENGINE, `dev/${target}.ts`)], target: target === 'web' ? 'browser' : 'bun',
+    plugins: [glyde({ root: ENGINE, target, dev: true })],
+  } as Bun.BuildConfig)
+  if (!result.success) throw new AggregateError(result.logs, 'The build failed')
+  return result.outputs[0]
+}
+/** The page with the tools: `dev/panel.ts` in an empty page. */
+export async function buildPanel(): Promise<Blob> {
+  const result = await Bun.build({ entrypoints: [join(ENGINE, 'dev/panel.ts')], target: 'browser' })
+  // The text could end the script.
+  const code = (await result.outputs[0].text()).replaceAll('</script', '<\\/script')
+  return new Blob([`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>glyde tools</title><link rel="icon" href="data:,"><body><script type="module">${code}</script></body></html>`], { type: 'text/html' })
+}
+/** Only the code of a game, and its files. It can be run again to bring new code into a running one. */
+export async function buildGame(root: string, target: Target): Promise<Map<string, Blob>> {
+  try { return await bundleGame(root, target) } catch (error) {
+    // Bun sometimes does not see a file yet that was written just now.
+    if (!(error instanceof AggregateError) || !error.errors.some((e) => String(e).includes('Could not resolve'))) throw error
+    await Bun.sleep(150)
+    return bundleGame(root, target)
+  }
+}
+async function bundleGame(root: string, target: Target): Promise<Map<string, Blob>> {
+  const source = `import { begin } from 'glyde/dev'\nimport Main from ${JSON.stringify(join(root, 'src/main.ts'))}\n` +
+    `export const started = begin(Main, import.meta.url).then((game) => (globalThis.game = game))\n`
+  const result = await Bun.build({
+    ...DEVELOPING, entrypoints: [START], target: target === 'web' ? 'browser' : 'bun', plugins: [glyde({ root, target, dev: true }, source, true)],
+    naming: { entry: 'game.[ext]', asset: '[name]-[hash].[ext]' }, ...(target === 'web' ? { publicPath: './' } : {}),
+  } as Bun.BuildConfig)
+  if (!result.success) throw new AggregateError(result.logs, 'The build failed')
+  return new Map(result.outputs.map((o) => [basename(o.path), o]))
+}
+
+/** The page around a game, and what it shows before that. */
+export async function buildPage(options: BuildOptions): Promise<{ html: Blob; notes: string }> {
+  const { root, dev = false } = options
+  let notes = ''
+  const first = await splashOf(root)
+  let splash = first && first !== 'scene' ? splashPage(first.ground) : null
+  if (first === 'scene') {
+    try {
+      const { ground, html, notes: found } = await firstOf((source) => bundle({ ...options, root, target: 'native' }, source), join(root, 'src/main.ts'))
+      splash = html === null ? splashPage(ground) : scenePage(ground, html)
+      notes = found
+    } catch (error) {
+      // The game still plays the scene, after this one.
+      notes = `The page starts with the usual splash, because the scene cannot run while building: ${error instanceof AggregateError ? error.errors.join(', ') : (error as Error).message}`
+      splash = splashPage(GROUND)
+    }
+  }
+  return { html: new Blob([page(await field(root, 'title') ?? 'glyde', await field(root, 'description'), splash, dev)], { type: 'text/html' }), notes }
 }
 
 /** Builds a program of its own around the game. */
@@ -171,6 +229,7 @@ async function bundle(options: BuildOptions, source: string): Promise<Map<string
   if (!result.success) throw new AggregateError(result.logs, 'The build failed')
   return new Map(result.outputs.map((o) => [basename(o.path), o]))
 }
+const DEVELOPING = { minify: false, sourcemap: 'inline', define: { 'process.env.NODE_ENV': '"development"' }, get loader() { return LOADERS } }
 const LOADERS = { '.tmj': 'json', ...Object.fromEntries(['.png', '.jpg', '.jpeg', '.webp', '.wav', '.ogg', '.mp3', '.mp4', '.webm', '.ttf', '.otf'].map((e) => [e, 'file' as const])) } as Record<string, Bun.Loader>
 
 /** A game is a windowed program. Bun makes console programs, which open a black window next to it. */
@@ -250,8 +309,11 @@ async function splashOf(root: string): Promise<First | null> {
 }
 
 export const escape = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
-/** Lets a page in development know when to reload. */
-export const LISTEN = `<script>new EventSource('/glyde-changes').onmessage = () => { sessionStorage.glydeReload = 1; location.reload() }</script>`
+/**
+ * Tells a page in development what happened to the code. The engine takes it from there: see `dev/web.ts`. Before that has
+ * loaded, or if it cannot, the page starts over.
+ */
+export const LISTEN = `<script>new EventSource('/glyde-changes').onmessage = ({ data }) => { const news = JSON.parse(data); if (globalThis.glydeNews) glydeNews(news); else { sessionStorage.glydeReload = 1; location.reload() } }</script>`
 const page = (name: string, description: string | undefined, splash: { style: string; body: string } | null, dev: boolean) => {
   // After an edit nobody wants to see it again.
   const again = splash && dev ? `<script>if (sessionStorage.glydeReload) { delete sessionStorage.glydeReload; document.documentElement.dataset.glydeAgain = ''; document.getElementById('glyde-splash')?.remove() }</script>` : ''

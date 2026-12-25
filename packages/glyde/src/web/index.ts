@@ -359,8 +359,8 @@ setPlatform({
   threads: {
     inside: inWorker,
     answer: globalThis as unknown as Threads['answer'],
-    // This file has the whole game in it.
-    start: () => new Worker(import.meta.url, { type: 'module' }),
+    // This file has the whole game in it, except while developing.
+    start: () => new Worker((globalThis as { glydeCode?: string }).glydeCode ?? import.meta.url, { type: 'module' }),
     most: Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1)),
   },
   clipboard: {

@@ -46,6 +46,7 @@ export class Mirror {
     // Only now is it in the document.
     this.focusNext?.focus({ preventScroll: true })
     this.focusNext = null
+    for (const [el, y] of this.scrollNext.splice(0)) el.scrollTop = y
   }
 
   /** From a gamepad: an arrow or Enter. Returns true if there was something to move or press. */
@@ -65,6 +66,8 @@ export class Mirror {
     first?.focus()
     return first !== undefined
   }
+  /** New elements cannot scroll before they are in the document. */
+  private scrollNext: [HTMLElement, number][] = []
   /** Where arrow keys move the focus. */
   private areas = new WeakSet<Element>()
 
@@ -86,7 +89,7 @@ export class Mirror {
         const inner = el.firstElementChild as HTMLElement
         set(inner, 'height', n.content + 'px')
         this.fill(inner, n.items(), 0, 0)
-        if (el.scrollTop !== n.scrollY) el.scrollTop = n.scrollY
+        if (el.scrollTop !== n.scrollY) { if (el.isConnected) el.scrollTop = n.scrollY; else this.scrollNext.push([el, n.scrollY]) }
       } else this.fill(el, n.items(), n.pos[0], n.pos[1])
     }
     for (const n of nodes) visit(n)

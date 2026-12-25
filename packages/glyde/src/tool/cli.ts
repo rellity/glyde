@@ -1,14 +1,14 @@
 #!/usr/bin/env bun
-import { mkdirSync } from 'node:fs'
 import { basename, join, relative, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { buildAndroid } from './android'
 import { build, findProject } from './build'
+import { playNative } from './native'
 import { relay } from './relay'
 import { serve } from './serve'
 
-const HELP = `glyde web <folder> [--port 5173]     serve the game, and reload when it changes
-glyde native <folder>                open the game in a window (on Windows)
+const HELP = `glyde web <folder> [--port 5173]     play it in a browser. Edits come into the running game
+glyde native <folder>                the same in a window (on Windows)
 glyde build web <folder> [--out dir]
 glyde build native <folder> [--out game.exe]     from any system
 glyde build android <folder> [--out game.apk] [--id com.example.game] [--key my.keystore]
@@ -25,15 +25,10 @@ const shortest = (path: string) => [relative('.', resolve(path)) || '.', resolve
 try {
   if (command === 'web') {
     const server = await serve(rest[0] ?? '.', Number(values.port ?? 5173))
-    console.log(`${server.url}`)
+    console.log(`${server.url}\n${server.url}glyde-tools  looks inside, or press F1 in the game`)
   } else if (command === 'native') {
     if (process.platform !== 'win32') throw new Error('Native games need Windows. `glyde build native` makes the .exe on any system.')
-    const root = findProject(rest[0])
-    const out = join(root, 'dist/dev')
-    const { files } = await build({ root, target: 'native', dev: true })
-    mkdirSync(out, { recursive: true })
-    for (const [name, blob] of files) await Bun.write(join(out, name), blob)
-    process.exit(await Bun.spawn([process.execPath, join(out, 'game.js')], { cwd: out, stdio: ['inherit', 'inherit', 'inherit'] }).exited)
+    process.exit(await playNative(rest[0], Number(values.port ?? 0)))
   } else if (command === 'build' && (rest[0] === 'web' || rest[0] === 'native')) {
     const root = findProject(rest[1])
     let out = values.out ?? join(root, 'dist', rest[0] === 'web' ? 'web' : `${basename(root)}.exe`)
