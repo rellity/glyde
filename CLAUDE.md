@@ -12,7 +12,7 @@ A 2D game engine for the web (WebGPU) and Windows (Direct3D 11). Read `README.md
   `spill`: Spill, a paint game for up to four, which uses `Canvas`, masks, `Mesh`, players and channels. `src/court.ts` has the rules without a screen: what counts is its grid of cells, and the canvas only shows it. In `tests/spill.test.ts` bots play every arena: run it after changing numbers or walls.
   `site`: the documentation, a glyde game that runs other scenes. `.github/workflows/site.yml` checks everything and deploys it.
 - A new export has to be listed on the reference page in `site/src/pages.ts`. Samples there are type-checked by `tests/site.test.ts`.
-- Checks: `bun test tests`, `bun run typecheck`, `node tests/browser.mjs [dpr ...]`. `node tests/battle.mjs [menu|wide|phone ...]`, `node tests/lastlight.mjs [wide|phone]`, `node tests/platformer.mjs [wide|phone|crash]`, `node tests/nightshift.mjs [wide|phone]`, `node tests/firstsnow.mjs [wide|forest|phone]`, `node tests/overland.mjs [wide|phone]`, `node tests/spill.mjs [wide|pad|phone]`, `node tests/web.mjs`, `node tests/shader.mjs`, `node tests/pen.mjs`, `node tests/splash.mjs`, `node tests/looks.mjs`, `node tests/assets.mjs`, `node tests/controls.mjs`, `node tests/sound.mjs`, `node tests/threads.mjs`, `node tests/site.mjs [wide|phone]`.
+- Checks: `bun test tests`, `bun run typecheck`, `node tests/browser.mjs [dpr ...]`. `node tests/battle.mjs [menu|wide|phone ...]`, `node tests/lastlight.mjs [wide|phone]`, `node tests/platformer.mjs [wide|phone|crash]`, `node tests/nightshift.mjs [wide|phone]`, `node tests/firstsnow.mjs [wide|forest|phone]`, `node tests/overland.mjs [wide|phone]`, `node tests/spill.mjs [wide|pad|phone]`, `node tests/web.mjs`, `node tests/shader.mjs`, `node tests/pen.mjs`, `node tests/splash.mjs`, `node tests/looks.mjs`, `node tests/assets.mjs`, `node tests/controls.mjs`, `node tests/sound.mjs`, `node tests/threads.mjs`, `node tests/video.mjs`, `node tests/bare.mjs`, `node tests/site.mjs [wide|phone]`.
   DPRs and parts can run in separate processes.
   Look at the screenshots in `tests/out`. Native builds have no automatic check beyond `tests/engine.test.ts`: run the .exe.
 
@@ -21,6 +21,7 @@ A 2D game engine for the web (WebGPU) and Windows (Direct3D 11). Read `README.md
 - No runtime dependencies. Build and test tools are fine. Native code calls only DLLs that come with Windows.
 - Shared code imports nothing from `web/` or `native/`, and those nothing from each other.
 - Many things: ECS. A sequence: a script. One thing with a lifetime: a class. A screen: functions. Write systems for one entity.
+- `ui/controls.ts` does the interaction without the mirror: on Windows, and in browsers with `mirror = false`. A new kind of element has to work in both.
 - Mirror text stays within 1px of the drawn text. Never hide it with `opacity: 0`.
 - The splash exists twice, as HTML in `tool/splash.ts` and drawn in `native/splash.ts`. Both take times and sizes from `splash.ts`. `tool/html.ts` writes the interface of a scene with `@web`: a new style or element has to be added there too.
 - `physics.ts` has the solver for upright bodies and picks `turning.ts` as soon as something turns, hangs on a joint or stands on `Ground`. Worlds without those have to stay the same, number for number.

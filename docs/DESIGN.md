@@ -213,6 +213,9 @@ Whatever misses them reaches the scene. Inputs also show their own text, because
 Scrolling moves the DOM before the canvas is redrawn. Only highlights and input text can be seen to lead, by about a
 frame. The first version avoided this by moving the canvas with the page, which cannot work with a world behind the UI.
 
+With `mirror = false` in the `Window` none of this is there, and `ui/controls.ts` does it, the same code as on Windows. One hidden
+input remains: only an element can call the keyboard of a phone or an IME. It edits the text, and the engine draws it.
+
 ## Not here yet
 - Native: screen readers (UI Automation), selecting text, IME windows, color emoji, other systems than Windows
 - Packing many images into one texture

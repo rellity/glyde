@@ -1,8 +1,8 @@
-// What browsers do for the web version: clicking, focus, scrolling and typing.
-// It knows only UI nodes, so it can be tested anywhere.
+// What the HTML of the mirror does in browsers: clicking, focus, scrolling and typing. For
+// Windows, and for pages with `mirror = false`. It knows only UI nodes, so it can be tested anywhere.
 
-import { isSolid, nearest, type Focus } from '../ui/focus'
-import { Box, Button, Input, type UINode } from '../ui/node'
+import { isSolid, nearest, type Focus } from './focus'
+import { Box, Button, Input, type UINode } from './node'
 
 interface Found { node: UINode; x: number; y: number }
 
@@ -10,9 +10,11 @@ export class Controls {
   readonly focus: Focus = { node: null, visible: false, caret: 0 }
   private root: UINode | null = null
   private hovered: UINode | null = null
-  private pressed: Button | null = null
+  private pressed = new Map<number, Button>()
   /** A press that started in the world stays there until it is let go. */
-  private inWorld = false
+  private inWorld = new Set<number>()
+  /** Fingers on something that scrolls. */
+  private pulls = new Map<number, { area: UINode; y: number; from: number; moving: boolean }>()
   private greeted = new WeakSet<UINode>()
 
   constructor(private repaint: () => void) {}
@@ -24,7 +26,7 @@ export class Controls {
     const alive = new Set(all)
     if (this.focus.node && (!alive.has(this.focus.node) || !usable(this.focus.node))) this.setFocus(null)
     if (this.hovered && !alive.has(this.hovered)) this.hovered = null
-    if (this.pressed && !alive.has(this.pressed)) this.pressed = null
+    for (const [id, b] of this.pressed) if (!alive.has(b)) this.pressed.delete(id)
     for (const n of all) {
       if (!(n instanceof Button) || !n.takesFocus || this.greeted.has(n)) continue
       this.greeted.add(n)
@@ -55,36 +57,60 @@ export class Controls {
     return hit
   }
 
-  /** Returns true if the UI took it, and the world should not see it. */
-  pointer(kind: 'down' | 'move' | 'up', x: number, y: number, button = 0): boolean {
-    if (this.inWorld) {
-      if (kind === 'up') this.inWorld = false
+  /**
+   * Returns true if the UI took it, and the world should not see it. Every finger has a number of its own, and
+   * can hold another button. Only a mouse `hovers`.
+   */
+  pointer(kind: 'down' | 'move' | 'up', x: number, y: number, button = 0, id = 1, hovers = true): boolean {
+    if (this.inWorld.has(id)) {
+      if (kind === 'up') this.inWorld.delete(id)
       return false
+    }
+    const pull = this.pulls.get(id)
+    if (pull && kind !== 'down') {
+      if (kind === 'up') this.pulls.delete(id)
+      if (pull.moving || Math.abs(y - pull.y) > SLOP) {
+        // It scrolls, so it was never meant for the button.
+        if (!pull.moving) this.letGo(id)
+        pull.moving = true
+        this.scroll(pull.area, pull.from + pull.y - y)
+        return true
+      }
     }
     const hit = this.at(x, y)
     const target = around(hit, (n) => n instanceof Button || n instanceof Input)
-    if (target !== this.hovered) {
+    if (hovers && target !== this.hovered) {
       this.hovered?.setState('hover', false)
       this.hovered = target
       if (target && usable(target)) target.setState('hover', true)
     }
     if (kind === 'down') {
-      this.inWorld = !hit
+      if (!hit) this.inWorld.add(id)
       if (button !== 0) return hit !== null
       this.setFocus(target && usable(target) ? target : null)
       if (target instanceof Button && usable(target)) {
-        this.pressed = target
+        this.pressed.set(id, target)
         target.setState('press', true)
       }
-    } else if (kind === 'up' && button === 0 && this.pressed) {
-      const b = this.pressed
-      this.pressed = null
-      b.setState('press', false)
-      // Letting go somewhere else takes it back.
-      if (b === target && usable(b)) b.onPress()
+      const area = hovers ? null : around(hit, (n) => n.style.scroll === true)
+      if (area) this.pulls.set(id, { area, y, from: area.scrollY, moving: false })
+    } else if (kind === 'up' && button === 0) {
+      const b = this.pressed.get(id)
+      if (b) {
+        this.letGo(id)
+        // Letting go somewhere else takes it back.
+        if (b === target && usable(b)) b.onPress()
+      }
     }
     return hit !== null
   }
+  private letGo(id: number): void {
+    const b = this.pressed.get(id)
+    this.pressed.delete(id)
+    if (b && ![...this.pressed.values()].includes(b)) b.setState('press', false)
+  }
+  /** The system took this finger away, for example for a gesture of its own. */
+  cancel(id: number): void { this.letGo(id); this.inWorld.delete(id); this.pulls.delete(id) }
 
   /** Returns true if there is something of the UI. */
   wheel(x: number, y: number, pixels: number): boolean {
@@ -162,6 +188,11 @@ export class Controls {
     this.repaint()
   }
 
+  /** Something else edits the text of the input, such as the keyboard of a phone. */
+  caretTo(at: number): void { if (this.typing && at !== this.focus.caret) this.setCaret(at) }
+  /** Is there anything that Tab could go to? */
+  get hasStops(): boolean { return this.stops().length > 0 }
+
   setFocus(n: UINode | null, visible = false): void {
     const old = this.focus.node
     this.focus.visible = visible
@@ -210,11 +241,14 @@ export class Controls {
   leave(): void {
     this.hovered?.setState('hover', false)
     this.hovered = null
-    this.pressed?.setState('press', false)
-    this.pressed = null
-    this.inWorld = false
+    for (const id of [...this.pressed.keys()]) this.letGo(id)
+    this.inWorld.clear()
+    this.pulls.clear()
   }
 }
+
+/** How far a finger can move and still press, in CSS pixels. */
+const SLOP = 8
 
 const usable = (n: UINode): boolean => !(n instanceof Button && n.isDisabled)
 function around(n: UINode | null, test: (n: UINode) => boolean): UINode | null {

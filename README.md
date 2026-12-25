@@ -152,6 +152,15 @@ const cave = await makeCave(7)
 await fetch(url, { signal: this.untilExit })                     // ends with the scene. Android apps need `internet = true` in the Window
 ```
 
+## Films
+
+```ts
+const intro = new Video(introMp4)                // in `assets`. A picture like a Sheet, for sprites, `image()` and `g.image`
+intro.play(this.audio, { loop: true })           // also pause(), seek(), time, seconds, done
+```
+
+MP4 with H.264 and AAC plays everywhere. On Windows, Media Foundation decodes it.
+
 ## Playing together, and tilting
 
 ```ts
@@ -398,7 +407,7 @@ files. Anything that cannot work on a GPU is an error that shows the line.
 | Images | anything the browser reads | PNG |
 | Sound | anything the browser reads | WAV, OGG and MP3 |
 | Gamepads | what the browser knows | XInput: Xbox controllers and their like |
-| Screen readers, find in page, selecting text, IME | yes | not yet |
+| Screen readers, find in page, selecting text, IME | yes, unless `mirror = false` | not yet |
 
 An Android app is the web version in a small app of its own: `glyde build android mygame`. Building one needs Java and the Android SDK,
 running one a phone with WebGPU in its WebView. Without `--key` it is signed for tests only.

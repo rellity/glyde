@@ -4,7 +4,7 @@ import { effect, flush, Input, Scene, Sheet, type DroppedFile, type Pointer } fr
 import { launch, type Game } from '../packages/glyde/src/game'
 import { Pads } from '../packages/glyde/src/input'
 import { platform, setPlatform, type HostEvents } from '../packages/glyde/src/platform'
-import { Controls } from '../packages/glyde/src/native/controls'
+import { Controls } from '../packages/glyde/src/ui/controls'
 import { signal } from '../packages/glyde/src/core/signal'
 import { box, input as field } from '../packages/glyde/src/ui/node'
 

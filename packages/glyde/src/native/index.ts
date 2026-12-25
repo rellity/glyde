@@ -15,11 +15,12 @@ import type { UINode } from '../ui/node'
 import type { Quads } from '../gpu/quads'
 import { groundOf } from '../splash'
 import { DrawnSplash } from './splash'
-import { Controls } from './controls'
+import { Controls } from '../ui/controls'
 import { Direct3D } from './d3d11'
 import { i32, library, P, wide } from './ffi'
 import { Pads, type DroppedFile } from '../input'
 import { XInput } from './xinput'
+import { windowsFilm } from './film'
 import { HOME, windowsFiles } from './files'
 import { addFont, gdiMeasurer } from './gdi'
 import { readPng, writePng } from './png'
@@ -237,6 +238,7 @@ setPlatform({
   image: async (path) => readPng(await load(path)),
   font: async (path, name) => addFont(name, await load(path)),
   record: recordSound,
+  film: async (path) => windowsFilm(basename(path), await load(path)),
   async sound(path) {
     const file = await load(path), kind = String.fromCharCode(...file.subarray(0, 4))
     if (kind === 'RIFF') return readWav(file)

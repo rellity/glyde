@@ -19,6 +19,8 @@ export class Sheet {
   height = 0
   /** Premultiplied, or null until loaded. */
   pixels: Uint8ClampedArray<ArrayBuffer> | null = null
+  /** Instead of `pixels`: something of the browser that the graphics card can read by itself. */
+  source: unknown = null
   /** Goes up when a pixel changes, so that the graphics card gets the new ones. */
   version = 0
   private loading: Promise<void> | null = null

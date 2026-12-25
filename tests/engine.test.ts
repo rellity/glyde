@@ -4,7 +4,7 @@ import {
   Audio, button, color, column, flush, input, rect, row, Scene, Shape, signal, simulate, span, stack, synth, text, Transform, tween, World, worldPlace, type UINode,
 } from '../packages/glyde/src'
 import { Quads, STRIDE } from '../packages/glyde/src/gpu/quads'
-import { Controls } from '../packages/glyde/src/native/controls'
+import { Controls } from '../packages/glyde/src/ui/controls'
 import { readPng } from '../packages/glyde/src/native/png'
 import { Mixer } from '../packages/glyde/src/sound/mixer'
 import { readWav } from '../packages/glyde/src/sound/wav'
@@ -307,6 +307,32 @@ describe('native controls', () => {
     expect(c.pointer('move', ...middle(b))).toBe(false)
     expect(c.pointer('up', ...middle(b))).toBe(false)
     expect(c.pointer('move', ...middle(b))).toBe(true)
+  })
+  test('two fingers hold two buttons, one of them in the world', () => {
+    const got: string[] = []
+    const [a, b] = ['a', 'b'].map((n) => button({ width: 50, height: 20 }, () => { got.push(n) }, n))
+    const { c } = setup(column({}, [a, b]))
+    expect(c.pointer('down', 300, 200, 0, 7, false)).toBe(false)
+    expect(c.pointer('down', ...middle(a), 0, 8, false)).toBe(true)
+    c.pointer('down', ...middle(b), 0, 9, false)
+    expect(c.pointer('move', 310, 200, 0, 7, false)).toBe(false)
+    c.pointer('up', ...middle(b), 0, 9, false)
+    c.cancel(8); c.pointer('up', ...middle(a), 0, 8, false)
+    expect(got).toEqual(['b'])
+  })
+  test('a finger scrolls a list, and does not press what it started on', () => {
+    let presses = 0
+    const all = Array.from({ length: 20 }, () => button({ width: 50, height: 20 }, () => { presses++ }, 'A'))
+    const list = column({ width: 100, height: 100, scroll: true }, all)
+    const { c } = setup(stack({}, [list]))
+    c.pointer('down', 20, 80, 0, 5, false); c.pointer('move', 20, 77, 0, 5, false)
+    expect(list.scrollY).toBe(0)
+    c.pointer('move', 20, 30, 0, 5, false)
+    expect(list.scrollY).toBe(50)
+    c.pointer('up', 20, 30, 0, 5, false)
+    expect(presses).toBe(0)
+    c.pointer('down', 20, 80, 0, 6, false); c.pointer('up', 20, 82, 0, 6, false)
+    expect([presses, list.scrollY]).toEqual([1, 50])
   })
   test('Tab and arrows move the focus, and Enter presses', () => {
     const pressed: string[] = []

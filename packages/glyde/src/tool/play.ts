@@ -16,6 +16,7 @@ export async function play(load: () => Promise<{ default: new () => Window }>): 
     host: () => { throw new Error('there is no window yet') },
     image: async (url) => ({ ...imageSize(readFileSync(join(import.meta.dir, basename(url)))), pixels: new Uint8ClampedArray(0) }),
     font: async () => {},
+    film: async () => ({ width: 16, height: 9, seconds: 1, sound: null, show: () => false }),
     sound: async () => ({ channels: [new Float32Array(1)], rate: 44_100 }),
     // The page lays its text out by itself, so this only has to be about right.
     measurer: () => ({ width: (text, font) => text.length * (font.size * 0.55 + font.spacing), baseline: (font) => Math.round(font.line * 0.72) }),

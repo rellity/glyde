@@ -1,3 +1,4 @@
+import { news, rolling } from './video'
 import { works } from './core/background'
 import { color } from './core/color'
 import { effect, flush, pollLive, scope, signal } from './core/signal'
@@ -45,6 +46,12 @@ export interface Window {
   minSize?: { width: number; height: number }
   /** `false` keeps the window at its size, in native builds. */
   resizable?: boolean
+  /**
+   * In browsers, the interface is also there as invisible HTML in the same place, for screen readers, searching in the page and the
+   * tools of the browser. `false` leaves that out, and the game does everything itself, as on Windows. Then nothing of it
+   * can be read aloud, found or selected.
+   */
+  mirror?: boolean
   /** Element to fill, in browsers. Defaults to the whole page. */
   parent?: HTMLElement
   /**
@@ -181,6 +188,7 @@ export class Game {
     this.audio = new Audio(this.host.sound)
     this.input.shaker = (strength, seconds, player) => { if (this.pad || player !== null) this.host.rumble?.(strength, seconds, player) }
     effect(() => this.host.setFullscreen?.(this.fullscreen.value))
+    effect(() => { if (news.value) this.wake() })
   }
   private pointers = new Map<number, { x: number; y: number }>()
   private point(id: number, screenX: number, screenY: number, button: number, dx: number, dy: number): Pointer {
@@ -479,6 +487,7 @@ export class Game {
     this.scene.exit()
     this.scene.stopScripts()
     endScene(this.scene)
+    for (const video of rolling) video.pause()
     this.audio.endScene()
     this.scene.game = null as never
     this.disposeUI()
@@ -522,6 +531,7 @@ export class Game {
     // A step may have switched scenes.
     if (this.scene !== scene) return this.wake()
 
+    if (!this.held) for (const video of rolling) video.advance(dt)
     pollLive()
     if (!this.visible) {
       // The game goes on, but there is nobody to draw it for.
@@ -572,7 +582,7 @@ export class Game {
       step: stepping, draw: performance.now() - drawing - stepping,
       quads: this.world.count + this.ui.count, calls: this.world.batches.length + this.ui.batches.length,
     })
-    this.rest(moving || animating.size > 0 || this.usesShader || scene.filter !== null || moved || Boolean(cover) || this.frames === 1)
+    this.rest(moving || rolling.size > 0 || animating.size > 0 || this.usesShader || scene.filter !== null || moved || Boolean(cover) || this.frames === 1)
   }
 
   /** Moves the curtain and draws it. False if there is none. */

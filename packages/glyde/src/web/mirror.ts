@@ -17,6 +17,8 @@ const CSS = `
 /* The lines keep their height, whatever font a part of them has. */
 .glyde span span { line-height: 0 !important; }
 .glyde .on { pointer-events: auto; }
+/* A long press on a phone would open a menu for what is meant to be a button. */
+.glyde :not(.pick) { -webkit-touch-callout: none; }
 .glyde button, .glyde a { cursor: pointer; border-radius: inherit; text-decoration: none; }
 .glyde button:disabled { cursor: default; }
 .glyde .scroll { overflow: hidden auto; overscroll-behavior: contain; }
@@ -172,6 +174,7 @@ export class Mirror {
       set(el, 'textAlign', n.style.textAlign ?? 'left')
       this.pad(n, el)
       el.classList.toggle('on', n.isSelectable)
+      el.classList.toggle('pick', n.isSelectable)
       const key = n.lines.map((l) => l.text + (l.parts ? JSON.stringify(l.parts.map((p) => [p.text.length, p.font])) : '') + (l.hard ? '\n' : ' ')).join('')
       if (el.dataset.key === key) return
       el.dataset.key = key

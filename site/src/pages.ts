@@ -29,6 +29,7 @@ import { Car } from './demos/car'
 import { Machine } from './demos/machine'
 import { Cave } from './demos/cave'
 import { Meet } from './demos/meet'
+import { Cinema } from './demos/cinema'
 import { Tilt } from './demos/tilt'
 import balls from './demos/balls.ts?source'
 import boxes from './demos/boxes.ts?source'
@@ -60,6 +61,7 @@ import car from './demos/car.ts?source'
 import machine from './demos/machine.ts?source'
 import cave from './demos/cave.ts?source'
 import meet from './demos/meet.ts?source'
+import cinema from './demos/cinema.ts?source'
 import tilt from './demos/tilt.ts?source'
 
 export type Block = string | { links: [title: string, href: string, about: string][] } | { h: string } | { code: string } | { list: [name: string, about: string][]; /** The names are words, not code. */ plain?: boolean }
@@ -587,6 +589,25 @@ const entries: Entry[] = [
     demo: Steps, hint: 'Click somewhere to turn the sound on and send the walker there.', note: 'You are the white dot. Outside of the ring, you hear nothing.', source: [steps],
   },
   {
+    id: 'video', group: 'World', title: 'Films', headline: 'Show a film',
+    lead: 'For the story between two levels, or for a television in the corner of a room.',
+    body: [
+      'A `Video` is a picture like a `Sheet`. Sprites, `image()` and `g.image` show it, and masks, shaders and lights work on it:',
+      { code: "import introMp4 from './intro.mp4'\n\nconst intro = new Video(introMp4)\n\nclass Story extends Scene {\n  assets = [intro]\n  enter() {\n    this.world.spawn(Transform, Sprite.with({ sheet: intro }))\n    this.play(this.show())\n  }\n  *show(): Script {\n    intro.play(this.audio)\n    yield () => intro.done\n    this.game.go(Scene)\n  }\n  keyDown() { this.game.go(Scene) }     // let them skip it\n}" },
+      { list: [
+        ['play(audio, options)', 'From the start, or from where it was paused. `loop`, `volume` and `through` are as for sounds. Without `audio` it is silent.'],
+        ['pause(), seek(seconds)', 'Stand still, and jump.'],
+        ['time, seconds, playing, done', 'Where it is, how long it is, and whether it plays or is over.'],
+      ] },
+      'Its sound goes through your channels, so an `echo` or the volume of your options work on it. The film ends with its scene.',
+      { h: 'Which files' },
+      'Use MP4 files with H.264 and AAC, which play in browsers, on Android and on Windows. 1280 by 720 is a good size, because on Windows the pictures are made by the processor. The whole sound is unpacked while loading, about 20 MB for each minute, so keep it to a few minutes. With `ffmpeg`:',
+      { code: "# ffmpeg -i film.mov -vf scale=1280:-2 -c:v libx264 -crf 23 -pix_fmt yuv420p -c:a aac -movflags +faststart intro.mp4" },
+      'Before the first click browsers allow no sound. The film plays anyway, and the sound joins it later.',
+    ],
+    demo: Cinema, hint: 'Press the button. The film has a sound.', note: 'One film, shown twice.', source: [cinema],
+  },
+  {
     id: 'files', group: 'World', title: 'Files, threads and the web',
     lead: 'Keep whole worlds, work on them without a pause, and ask a server for the best scores.',
     body: [
@@ -796,7 +817,7 @@ const entries: Entry[] = [
       { h: 'Differences' },
       { list: [
         ['Graphics', 'WebGPU on the web. Direct3D 11 on Windows, called directly.'],
-        ['Images and sounds', 'Browsers read what they know. Native games read PNG and WAV, and play `synth`.'],
+        ['Images and sounds', 'Browsers read what they know. Windows games read PNG, WAV, OGG and MP3.'],
         ['Text', 'Emoji have one color in native games.'],
         ['Gamepads', 'Up to four in native games, all that Xbox controllers and their like can do. Browsers know more kinds, and show a gamepad only after one of its buttons was pressed.'],
         ['Accessibility', 'Screen readers, search and selecting text work on the web, but not yet in native games.'],
@@ -815,6 +836,10 @@ const entries: Entry[] = [
       '`game.fullscreen` is a signal. Set it, or read it for a switch in your options. It also changes when the player uses F11 or Esc:',
       { code: "const Full = (game: Game) => when(() => game.canFullscreen, () =>\n  button({}, () => { game.fullscreen.value = !game.fullscreen.value },\n    text(() => (game.fullscreen.value ? 'Window' : 'Full screen'))))" },
       'Browsers allow it only right after a key or a click. If you set it earlier, for example from a saved option, it happens with the next one. iPhones do not allow it at all, and then `canFullscreen` is false.',
+      { h: 'Without HTML' },
+      'In a browser, your interface is also there as invisible HTML, in the same place as what is drawn. That is how screen readers, searching in the page and the keyboard work. If your game does not want any of it, leave it out:',
+      { code: "class Main implements Window {\n  mirror = false\n  main(game: Game) { game.go(Scene) }\n}" },
+      'The game then handles clicks, fingers, focus, scrolling and typing itself, as it does on Windows. Nothing can be selected or found, the menu of the right mouse button stays away, and people who need a screen reader cannot play. Links open, but have no menu. With HTML, dragging over the game does not select anything either, except for texts with `selectable()`.',
       { h: 'Starting it yourself' },
       'To put a game into a page of your own, import `launch` and give the window a `parent`.',
       { code: "import { launch } from 'glyde/web'\nimport { Scene, type Game, type Window } from 'glyde'\n\nclass Small implements Window {\n  parent = document.querySelector<HTMLElement>('#game')!\n  main(game: Game) { game.go(Scene) }\n}\nconst game = await launch(Small)\ngame.stop()" },
@@ -840,7 +865,7 @@ const entries: Entry[] = [
     body: [
       { h: 'Game' },
       { list: [
-        ['Window', 'What your entry class implements: `main(game)`, `title`, `description`, `width`, `height`, `minSize`, `resizable`, `icon`, `orientation`, `microphone`, `internet`, `parent`, `splash()`, `failed()`.'],
+        ['Window', 'What your entry class implements: `main(game)`, `title`, `description`, `width`, `height`, `minSize`, `resizable`, `icon`, `orientation`, `microphone`, `internet`, `mirror`, `parent`, `splash()`, `failed()`.'],
         ['Game', 'The running game: `scene`, `go()`, `picture()`, `cursor`, `lockPointer()`, `pointerLocked`, `feelMotion()`, `clipboard`, `screens`, `toScreen()`, `make()` for a scene inside another, `stop()`, `quit()` and `canQuit` for programs and apps, `wake()`, `audio`, `input`, `debug`.'],
         ['web', 'From `glyde/web`. Put `@web` on the `ui()` of a splash scene, and web builds have it in the page as HTML. `@web(page)` gives browsers the interface that the function `page` returns.'],
         ['Scene, SceneClass, Camera, FollowOptions', 'One screen, its type, and what it looks at.'],
@@ -848,6 +873,7 @@ const entries: Entry[] = [
         ['Pointer, DroppedFile', 'What the mouse, fingers and dropped files bring.'],
         ['Cursor, SystemCursor, Clipboard, Screen', 'How the mouse looks, text for other programs, and the monitors.'],
         ['saved', 'A signal that is still there the next time the game starts.'],
+        ['Video, VideoOptions', 'A film, which is a picture like a `Sheet`.'],
         ['files, FileInfo', 'Files that stay, and what `list` says about each.'],
         ['background', 'Makes a function that runs on another thread.'],
         ['join, JoinOptions, Room, Guest', 'Playing together over the network.'],

@@ -171,7 +171,7 @@ async function bundle(options: BuildOptions, source: string): Promise<Map<string
   if (!result.success) throw new AggregateError(result.logs, 'The build failed')
   return new Map(result.outputs.map((o) => [basename(o.path), o]))
 }
-const LOADERS = { '.tmj': 'json', ...Object.fromEntries(['.png', '.jpg', '.jpeg', '.webp', '.wav', '.ogg', '.mp3', '.ttf', '.otf'].map((e) => [e, 'file' as const])) } as Record<string, Bun.Loader>
+const LOADERS = { '.tmj': 'json', ...Object.fromEntries(['.png', '.jpg', '.jpeg', '.webp', '.wav', '.ogg', '.mp3', '.mp4', '.webm', '.ttf', '.otf'].map((e) => [e, 'file' as const])) } as Record<string, Bun.Loader>
 
 /** A game is a windowed program. Bun makes console programs, which open a black window next to it. */
 async function hideConsole(exe: string): Promise<string> {

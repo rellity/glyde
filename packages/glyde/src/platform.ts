@@ -135,6 +135,21 @@ export interface Host {
   quit?(): void
 }
 
+/** A film that has been opened. */
+export interface Film {
+  readonly width: number
+  readonly height: number
+  readonly seconds: number
+  readonly sound: { channels: Float32Array[]; rate: number } | null
+  /** Where its picture is: in memory, or in something of the browser that the graphics card can read by itself. */
+  readonly pixels?: Uint8ClampedArray<ArrayBuffer>
+  readonly source?: unknown
+  /** Make this moment the picture, and say if it is another one now. `on` is false if it stands still there. */
+  show(seconds: number, on: boolean): boolean
+  /** Called when the picture for `show` only came later. */
+  late?: () => void
+}
+
 export interface Platform {
   host(window: Window, events: HostEvents): Host
   /** Pixels are premultiplied. */
@@ -143,6 +158,7 @@ export interface Platform {
   font(url: string, name: string): Promise<void>
   /** One array per channel. */
   sound(url: string): Promise<{ channels: Float32Array[]; rate: number }>
+  film(url: string): Promise<Film>
   /** From the microphone. Null if that is not possible, or not allowed. */
   record(seconds: number, stop?: AbortSignal): Promise<{ channels: Float32Array[]; rate: number } | null>
   /** A picture as a PNG file. */

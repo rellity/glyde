@@ -4,11 +4,13 @@ import type { Threads } from '../core/background'
 import type { Window } from '../game'
 import { setPlatform, type CursorPixels, type Host, type HostEvents, type Pixels, type SystemCursor } from '../platform'
 import { Pads, type DroppedFile, type PadState } from '../input'
-import type { InkInput } from '../ui/focus'
+import type { Focus, InkInput } from '../ui/focus'
 import type { UINode } from '../ui/node'
 import { app, appPads, listenToApp } from './app'
 import { BrowserSound, decodeSound, recordSound } from './audio'
+import { browserFilm } from './film'
 import { browserFiles } from './files'
+import { Drawn } from './drawn'
 import { Mirror } from './mirror'
 import { feel } from './motion'
 import { Ticker } from './ticker'
@@ -25,7 +27,7 @@ class BrowserHost implements Host {
   readonly renderer = new Renderer(this.canvas)
   readonly sound = new BrowserSound()
   /** The browser draws carets, focus rings and typed text. */
-  readonly inputs: InkInput = ({ el }, css) => {
+  readonly inputs: InkInput | Focus = ({ el }, css) => {
     if (el && el.dataset.ink !== css) el.style.color = el.style.caretColor = el.dataset.ink = css
   }
   width = 0
@@ -34,7 +36,10 @@ class BrowserHost implements Host {
   readonly splash: Splash | null
   readonly again = 'glydeAgain' in document.documentElement.dataset
   private element = document.createElement('div')
-  private mirror: Mirror
+  /** The interface as HTML. Or without it, by hand. */
+  private mirror: Mirror | null = null
+  private drawn: Drawn | null = null
+  private cursor = ''
   private request = 0
   private wanted = false
   private held = false
@@ -46,8 +51,15 @@ class BrowserHost implements Host {
     this.element.style.cssText = config.parent ? 'position:absolute;inset:0' : 'position:fixed;inset:0'
     this.canvas.style.cssText = 'position:absolute;inset:0;touch-action:none'
     this.canvas.setAttribute('aria-hidden', 'true')
-    this.mirror = new Mirror(() => this.dpr, () => events.repaint())
-    this.element.append(this.canvas, this.mirror.root)
+    this.element.append(this.canvas)
+    if (config.mirror === false) {
+      const drawn = (this.drawn = new Drawn(() => events.repaint()))
+      this.inputs = drawn.controls.focus
+      this.element.append(drawn.keyboard)
+    } else {
+      this.mirror = new Mirror(() => this.dpr, () => events.repaint())
+      this.element.append(this.mirror.root)
+    }
   }
   get pixelWidth(): number { return this.canvas.width }
   get pixelHeight(): number { return this.canvas.height }
@@ -85,7 +97,7 @@ class BrowserHost implements Host {
     this.height = height
   }
 
-  sync(root: UINode): void { this.mirror.sync(root) }
+  sync(root: UINode): void { this.mirror?.sync(root); this.drawn?.sync(root) }
   requestFrame(): void {
     this.wanted = true
     // While hidden, the ticker asks.
@@ -125,8 +137,14 @@ class BrowserHost implements Host {
     // Such as skipping the splash.
     if (navigator.userActivation?.hasBeenActive) this.sound.unlock()
 
+    // Dragging over a game, or tapping twice, must not select what happens to be written there.
+    const picks = (at: EventTarget | null) => (at instanceof Element ? at : at instanceof Node ? at.parentElement : null)?.closest('input, .pick')
+    this.element.addEventListener('selectstart', (e) => { if (!picks(e.target)) e.preventDefault() }, { signal })
+
     const typing = (e: KeyboardEvent) => e.target instanceof HTMLInputElement
     window.addEventListener('keydown', (e) => { if (!typing(e) && !e.ctrlKey && !e.metaKey && !e.altKey) events.key(e.code, true) }, { signal })
+    // After the game, so that what a button does cannot change what the same key means to it.
+    this.drawn?.listen(this.element, signal)
     window.addEventListener('keyup', (e) => events.key(e.code, false), { signal })
     // Key-up events are missed while another window has focus.
     window.addEventListener('blur', () => { events.blur(); events.watched(!document.hidden, false) }, { signal })
@@ -143,7 +161,7 @@ class BrowserHost implements Host {
     if (document.hidden) seen()
 
     // Asked again and again, because browsers do not tell when a button is pressed.
-    const pads = new Pads((code, value, player) => events.pad(code, value, player), (key) => this.mirror.navigate(key), (numbers) => events.pads(numbers))
+    const pads = new Pads((code, value, player) => events.pad(code, value, player), (key) => (this.mirror ?? this.drawn!).navigate(key), (numbers) => events.pads(numbers))
     this.pads = pads
     const connected = (): readonly PadState[] => (app ? appPads : browserPads())
     const browserPads = () => (navigator.getGamepads?.().filter((p) => p !== null && p.connected && p.mapping === 'standard') as Gamepad[] ?? [])
@@ -167,6 +185,8 @@ class BrowserHost implements Host {
 
     const send = (e: PointerEvent, kind: 'down' | 'move' | 'up') => {
       const [x, y] = place(e)
+      if (this.drawn && !locked() && this.drawn.pointer(e, kind, x, y)) { this.point(); return }
+      this.point()
       events.pointer(kind, e.pointerId, x, y, e.button, locked() ? { dx: e.movementX, dy: e.movementY } : undefined)
     }
     // Only what misses the UI reaches the canvas.
@@ -179,6 +199,7 @@ class BrowserHost implements Host {
     this.canvas.addEventListener('wheel', (e) => {
       // Some mice count lines, or whole pages.
       const unit = [1, 100 / 3, this.height][e.deltaMode]
+      if (this.drawn?.controls.wheel(...place(e), e.deltaY * unit)) { e.preventDefault(); return }
       if (events.wheel(...place(e), e.deltaX * unit, e.deltaY * unit)) e.preventDefault()
     }, { signal, passive: false })
 
@@ -212,12 +233,18 @@ class BrowserHost implements Host {
   private pads: Pads | null = null
 
   setCursor(cursor: SystemCursor | CursorPixels): void {
-    if (typeof cursor === 'string') { this.element.style.cursor = cursor; return }
+    if (typeof cursor === 'string') { this.cursor = cursor; this.point(); return }
     const canvas = document.createElement('canvas')
     canvas.width = cursor.width
     canvas.height = cursor.height
     canvas.getContext('2d')!.putImageData(straight(cursor), 0, 0)
-    this.element.style.cursor = `url(${canvas.toDataURL()}) ${cursor.x} ${cursor.y}, auto`
+    this.cursor = `url(${canvas.toDataURL()}) ${cursor.x} ${cursor.y}, auto`
+    this.point()
+  }
+  /** With HTML, the browser knows by itself what is a button. */
+  private point(): void {
+    const css = this.drawn?.controls.overButton ? 'pointer' : this.cursor
+    if (this.element.style.cursor !== css) this.element.style.cursor = css
   }
 
   async lock(on: boolean): Promise<boolean> {
@@ -279,7 +306,7 @@ class BrowserHost implements Host {
     this.feeling?.abort()
     this.renderer.dispose()
     this.sound.dispose()
-    this.mirror.dispose()
+    this.mirror?.dispose()
     this.element.remove()
   }
 }
@@ -343,6 +370,7 @@ setPlatform({
   },
   record: recordSound,
   sound: async (url) => decodeSound(await (await read(url)).arrayBuffer()),
+  film: async (url) => browserFilm(url, await (await read(url)).blob()),
   async image(url) {
     const bitmap = await createImageBitmap(await (await read(url)).blob())
     const { width, height } = bitmap

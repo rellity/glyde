@@ -127,20 +127,22 @@ export class Renderer implements Drawer {
   /** Bind group for a sheet, or an empty one for quads without a picture. */
   private image(sheet: Sheet | null): GPUBindGroup {
     if (sheet instanceof Canvas) { const on = this.canvases.get(sheet); if (on) return on.bind }
-    const pixels = sheet?.pixels ?? null
-    const id = pixels ? sheet!.id : 0, version = pixels ? sheet!.version : 0
+    const pixels = sheet?.pixels ?? null, source = (sheet?.source ?? null) as HTMLVideoElement | null, own = pixels || source
+    const id = own ? sheet!.id : 0, version = own ? sheet!.version : 0
     let known = this.images.get(id)
     const { device } = this
-    const size = pixels ? [sheet!.width, sheet!.height] : [1, 1]
+    const size = own ? [sheet!.width, sheet!.height] : [1, 1]
     if (known?.version === version) return known.bind
     if (Math.max(...size) > this.maxSize) throw new Error(`${sheet!.url || 'A picture'} is larger than this GPU allows (${this.maxSize}px)`)
     if (!known) {
-      const texture = device.createTexture({ size, format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST })
+      const texture = device.createTexture({ size, format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | (source ? GPUTextureUsage.RENDER_ATTACHMENT : 0) })
       known = { texture, version, bind: device.createBindGroup({ layout: this.imageLayout, entries: [{ binding: 0, resource: texture.createView() }] }) }
       this.images.set(id, known)
     }
     known.version = version
     if (pixels) device.queue.writeTexture({ texture: known.texture }, pixels, { bytesPerRow: size[0] * 4 }, size)
+    // In between two places of a film there can be no picture. Then the last one stays.
+    else if (source && source.readyState >= 2) device.queue.copyExternalImageToTexture({ source }, { texture: known.texture, premultipliedAlpha: true }, size)
     return known.bind
   }
 
