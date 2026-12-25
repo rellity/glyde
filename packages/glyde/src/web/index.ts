@@ -121,7 +121,7 @@ class BrowserHost implements Host {
   }
 
   listen(): void {
-    const { events } = this
+    const { events, config } = this
     const { signal } = this.off
     const observer = new ResizeObserver(() => events.resized())
     observer.observe(this.element)
@@ -137,11 +137,15 @@ class BrowserHost implements Host {
     // Such as skipping the splash.
     if (navigator.userActivation?.hasBeenActive) this.sound.unlock()
 
+    const typing = (e: KeyboardEvent) => e.target instanceof HTMLInputElement
     // Dragging over a game, or tapping twice, must not select what happens to be written there.
     const picks = (at: EventTarget | null) => (at instanceof Element ? at : at instanceof Node ? at.parentElement : null)?.closest('input, .pick')
     this.element.addEventListener('selectstart', (e) => { if (!picks(e.target)) e.preventDefault() }, { signal })
+    // Ctrl+A too, unless there is a text for it.
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'KeyA' && (e.ctrlKey || e.metaKey) && !config.parent && !typing(e) && !this.element.querySelector('.pick')) e.preventDefault()
+    }, { signal })
 
-    const typing = (e: KeyboardEvent) => e.target instanceof HTMLInputElement
     window.addEventListener('keydown', (e) => { if (!typing(e) && !e.ctrlKey && !e.metaKey && !e.altKey) events.key(e.code, true) }, { signal })
     // After the game, so that what a button does cannot change what the same key means to it.
     this.drawn?.listen(this.element, signal)

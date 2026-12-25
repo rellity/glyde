@@ -25,14 +25,21 @@ const open = async (query, options = {}) => {
 const sweep = async (page) => {
   await page.mouse.move(400, 350); await page.mouse.down(); await page.mouse.move(30, 25, { steps: 8 }); await page.mouse.up()
   await page.mouse.dblclick(80, 30)
-  return page.evaluate(() => getSelection().toString().trim())
+  const got = [await page.evaluate(() => getSelection().toString().trim())]
+  // From a panel with words on it, which is where browsers begin to select.
+  await page.mouse.move(200, 235); await page.mouse.down(); await page.mouse.move(30, 30, { steps: 8 }); await page.mouse.up()
+  got.push(await page.evaluate(() => getSelection().toString().trim()))
+  await page.keyboard.press('Control+a')
+  got.push(await page.evaluate(() => getSelection().toString().trim()))
+  return got.join('')
 }
 
 for (const query of ['?mirror', '']) {
   const page = await open(query), at = query ? 'with HTML' : 'without'
   const words = await page.tell(() => document.querySelector('.glyde')?.textContent.length ?? 0)
   check(query ? words > 100 : words === 0, `${at}: ${words} letters of it in the page`)
-  check(await sweep(page) === '', `${at}: dragging and tapping twice select nothing`)
+  check(await sweep(page) === '', `${at}: dragging, tapping twice and Ctrl+A select nothing`)
+  if (query) check(await page.tell(() => { const found = window.find('nobody'); getSelection().removeAllRanges(); return found }), 'with HTML: words can still be found')
   await page.tell(() => { game.scene.log.length = 0 })
   await page.mouse.move(...await page.middle('Button'))
   if (!query) check(await page.tell(() => getComputedStyle(game.host.element).cursor) === 'pointer', 'without: a hand over a button')

@@ -19,6 +19,8 @@ const CSS = `
 .glyde .on { pointer-events: auto; }
 /* A long press on a phone would open a menu for what is meant to be a button. */
 .glyde :not(.pick) { -webkit-touch-callout: none; }
+/* And a finger that stays on a word would select it. Only there, because some browsers do not search in such texts. */
+@media (pointer: coarse) { .glyde :not(.pick, .pick *, input) { -webkit-user-select: none; user-select: none; } }
 .glyde button, .glyde a { cursor: pointer; border-radius: inherit; text-decoration: none; }
 .glyde button:disabled { cursor: default; }
 .glyde .scroll { overflow: hidden auto; overscroll-behavior: contain; }
