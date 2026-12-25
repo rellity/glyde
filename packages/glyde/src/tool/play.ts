@@ -22,7 +22,8 @@ export async function play(load: () => Promise<{ default: new () => Window }>): 
     png: async () => new Uint8Array(0),
     save: async () => null,
     openLink() {},
-    clipboard: { write: async () => false, read: async () => null },
+    record: async () => null,
+  clipboard: { write: async () => false, read: async () => null },
   memory: { read: () => null, write() {} },
   })
   const { default: Main } = await load()

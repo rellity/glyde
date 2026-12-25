@@ -2,7 +2,7 @@
 export function readWav(bytes: Uint8Array): { channels: Float32Array[]; rate: number } {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   const name = (at: number) => String.fromCharCode(...bytes.subarray(at, at + 4))
-  if (bytes.length < 12 || name(0) !== 'RIFF' || name(8) !== 'WAVE') throw new Error('Not a WAV file. Native builds play WAV files only.')
+  if (bytes.length < 12 || name(0) !== 'RIFF' || name(8) !== 'WAVE') throw new Error('Not a WAV file')
   let format = 0, count = 0, rate = 0, bits = 0
   for (let at = 12; at + 8 <= bytes.length;) {
     const size = view.getUint32(at + 4, true)

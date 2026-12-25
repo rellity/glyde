@@ -21,6 +21,7 @@ import { Story } from './demos/story'
 import { Swarm } from './demos/swarm'
 import { Fireflies } from './demos/lens'
 import { Water } from './demos/water'
+import { Places } from './demos/places'
 import { Players } from './demos/players'
 import { Paint } from './demos/paint'
 import { Tumble } from './demos/tumble'
@@ -47,6 +48,7 @@ import story from './demos/story.ts?source'
 import swarm from './demos/swarm.ts?source'
 import fireflies from './demos/lens.ts?source'
 import water from './demos/water.ts?source'
+import places from './demos/places.ts?source'
 import players from './demos/players.ts?source'
 import paint from './demos/paint.ts?source'
 import tumble from './demos/tumble.ts?source'
@@ -494,9 +496,38 @@ const entries: Entry[] = [
       { code: "import doorWav from './door.wav'\n\nconst door = new Sound(doorWav)\nconst beep = synth(0.2, (t) =>\n  Math.sin(t * 5000) * Math.exp(-t * 20))\n\nclass Level extends Scene {\n  assets = [door, beep]\n  enter() {\n    const { audio } = this\n    const voice = audio.play(door, { loop: true, volume: 0.4 })\n    voice.setVolume(0.2)\n    voice.stop(1)               // fades out for a second\n    audio.play(beep, { pan: -0.5, rate: 1.5 })\n    audio.volume.value = 0.8    // everything\n  }\n}" },
       'For `synth` you write a function that gives the sample at `t` seconds, from -1 to 1. `rate: 2` plays an octave higher and twice as fast. While it plays, `voice.setRate()` changes that, for a motor that follows the speed.',
       'Sounds end with their scene, unless you play them with `keep: true`. Browsers stay silent until the first click or key. In tests, scenes are silent.',
-      'Browsers play every format they know. Native games play WAV files and `synth`.',
+      'WAV, OGG and MP3 files play everywhere. MP3 adds a little silence that a loop would let you hear in some programs, so take OGG for music. Browsers also play the other formats they know.',
+      { h: 'While it plays' },
+      { code: "class Radio extends Scene {\n  voice = this.audio.play(synth(Infinity, () => 0))\n  touch() {\n    this.voice.pause()\n    this.voice.seek(12.5)         // seconds from its start\n    this.voice.resume()\n    return this.voice.time\n  }\n}" },
+      '`audio.pause()` and `audio.resume()` do that with everything that plays, for a pause menu.',
+      { h: 'Without an end' },
+      'With `Infinity`, a formula is asked for every sample while it plays. So it can use what changes in your game. When the pitch changes, count the phase yourself, or it crackles. `dt` is the time from one sample to the next:',
+      { code: "class Drive extends Scene {\n  speed = 0\n  phase = 0\n  motor = synth(Infinity, (t, dt) => {\n    this.phase = (this.phase + dt * (60 + this.speed)) % 1\n    return (this.phase * 2 - 1) * 0.2\n  })\n  enter() { this.audio.play(this.motor) }\n}" },
     ],
     demo: Piano, hint: 'Click the keys, or press 1 to 6.', note: 'One sound, played at six speeds.', source: [piano],
+  },
+  {
+    id: 'effects', group: 'World', title: 'Channels and effects',
+    lead: 'Put sounds together, change them all at once, and let them come out of a cave.',
+    body: [
+      'A `Channel` is for sounds that belong together. It has one volume, and effects that are done one after the other:',
+      { code: "const cave = new Channel({ volume: 0.8, effects: [echo({ seconds: 0.3 }), room({ seconds: 2 })] })\nconst drop = synth(0.2, (t) => Math.sin(t * 4000) * Math.exp(-t * 20))\n\nclass Mine extends Scene {\n  assets = [drop]\n  enter() {\n    this.audio.play(drop, { through: cave })\n    cave.volume.value = 0.4        // a signal, so a slider can change it\n    this.audio.pause(cave)         // and later resume(cave)\n  }\n}" },
+      { list: [
+        ['muffle(hz)', 'Takes away what is higher: 900 is behind a door, 400 under water.'],
+        ['thin(hz)', 'Takes away what is lower: 800 is a telephone.'],
+        ['echo({ seconds, again, mix })', 'The same again. `again` is how much of it comes once more, `mix` how loud it is.'],
+        ['room({ seconds, mix })', 'Walls. 0.5 seconds is a cellar, 4 a cathedral.'],
+        ['crush(bits)', 'An old computer, or a bad radio. 4 is rough.'],
+      ] },
+      'Every setting can be a signal, to change it while it plays. Music takes `through` as well. One channel can go through another, so `new Channel({ through: all })` has its own volume and that of `all`.',
+      { h: 'The whole game' },
+      'In the end everything goes through `audio.main`. This makes the game sound far away while its menu is open:',
+      { code: "const door = signal(20000)        // so high that nothing is missing\n\nclass Level extends Scene {\n  enter() { this.audio.main.effects = [muffle(door)] }\n  openMenu() { door.value = 500 }\n  closeMenu() { door.value = 20000 }\n}" },
+      { h: 'The microphone' },
+      { code: "async function shout(audio: Audio) {\n  const taken = await record(3)       // seconds\n  if (taken) audio.play(taken, { rate: 1.5 })\n}" },
+      'Browsers ask the player first. If they say no, or if there is no microphone, you get `null`. To stop earlier, pass the `signal` of an `AbortController`. For an Android app, put `microphone = true` into your `Window`.',
+    ],
+    demo: Places, hint: 'Listen to the drops, move to another place, and hold the pointer down.', note: 'The tone is made while it plays, so it follows the pointer.', source: [places],
   },
   {
     id: 'hearing', group: 'World', title: 'Music and where sounds come from',
@@ -718,7 +749,7 @@ const entries: Entry[] = [
     body: [
       { h: 'Game' },
       { list: [
-        ['Window', 'What your entry class implements: `main(game)`, `title`, `description`, `width`, `height`, `minSize`, `resizable`, `icon`, `orientation`, `parent`, `splash()`, `failed()`.'],
+        ['Window', 'What your entry class implements: `main(game)`, `title`, `description`, `width`, `height`, `minSize`, `resizable`, `icon`, `orientation`, `microphone`, `parent`, `splash()`, `failed()`.'],
         ['Game', 'The running game: `scene`, `go()`, `picture()`, `cursor`, `lockPointer()`, `pointerLocked`, `clipboard`, `screens`, `toScreen()`, `make()` for a scene inside another, `stop()`, `quit()` and `canQuit` for programs and apps, `wake()`, `audio`, `input`, `debug`.'],
         ['web', 'From `glyde/web`. Put `@web` on the `ui()` of a splash scene, and web builds have it in the page as HTML. `@web(page)` gives browsers the interface that the function `page` returns.'],
         ['Scene, SceneClass, Camera, FollowOptions', 'One screen, its type, and what it looks at.'],
@@ -762,6 +793,8 @@ const entries: Entry[] = [
         ['fade, wipe, iris, transition, Transition, TransitionOptions, Stage', 'What covers the picture between two scenes.'],
         ['Script, Wait, Task, tween, ease, Ease', 'Things that happen in order.'],
         ['Audio, Sound, synth, PlayOptions, MusicOptions, Voice', 'Sound.'],
+        ['Channel, ChannelOptions, Effect, echo, room, muffle, thin, crush', 'Sounds that belong together, and what to do with them.'],
+        ['record', 'The microphone.'],
       ] },
       { h: 'Interface' },
       { list: [

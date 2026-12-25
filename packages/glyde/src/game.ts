@@ -36,6 +36,8 @@ export interface Window {
   icon?: string
   /** How a phone has to be held, for apps. Without it, both ways are fine. */
   orientation?: 'landscape' | 'portrait'
+  /** Ask for the microphone when the game wants to `record`, for Android apps. The others ask anyway. */
+  microphone?: boolean
   /** How small the player can make the window, in native builds. */
   minSize?: { width: number; height: number }
   /** `false` keeps the window at its size, in native builds. */

@@ -1,10 +1,12 @@
 package glyde;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.net.Uri;
@@ -25,7 +27,9 @@ import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.MimeTypeMap;
+import android.webkit.PermissionRequest;
 import android.webkit.RenderProcessGoneDetail;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
@@ -36,6 +40,7 @@ import android.widget.TextView;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Map;
 import java.util.TreeMap;
@@ -105,9 +110,34 @@ public class Game extends Activity {
         WebView.setWebContentsDebuggingEnabled((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0);
         web.addJavascriptInterface(new Page(), "glydeApp");
         web.setWebViewClient(new Files());
+        web.setWebChromeClient(new Asks());
         frame.addView(web, new FrameLayout.LayoutParams(-1, -1));
         web.requestFocus();
         web.loadUrl(HOME + "index.html");
+    }
+
+    private PermissionRequest asked = null;
+
+    /** The page wants the microphone. Only an app that says so in its manifest can ask the player. */
+    private class Asks extends WebChromeClient {
+        @Override
+        public void onPermissionRequest(PermissionRequest request) {
+            boolean sound = Arrays.equals(request.getResources(), new String[] { PermissionRequest.RESOURCE_AUDIO_CAPTURE });
+            if (!sound) request.deny();
+            else if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) request.grant(request.getResources());
+            else {
+                asked = request;
+                requestPermissions(new String[] { Manifest.permission.RECORD_AUDIO }, 1);
+            }
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] names, int[] answers) {
+        if (asked == null) return;
+        if (answers.length > 0 && answers[0] == PackageManager.PERMISSION_GRANTED) asked.grant(asked.getResources());
+        else asked.deny();
+        asked = null;
     }
 
     private void sorry() {

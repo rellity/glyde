@@ -6,7 +6,9 @@ import { basename, dirname, join } from 'node:path'
 import type { Window } from '../game'
 import { shader } from '../gpu/shader'
 import { setPlatform, type CursorPixels, type Host, type HostEvents, type Screen, type SystemCursor } from '../platform'
+import { readVorbis } from '../sound/vorbis'
 import { readWav } from '../sound/wav'
+import { lookAtMp3, readMp3 } from './mp3'
 import type { UINode } from '../ui/node'
 import type { Quads } from '../gpu/quads'
 import { groundOf } from '../splash'
@@ -18,7 +20,7 @@ import { Pads, type DroppedFile } from '../input'
 import { XInput } from './xinput'
 import { addFont, gdiMeasurer } from './gdi'
 import { readPng, writePng } from './png'
-import { WaveOut } from './wave'
+import { recordSound, WaveOut } from './wave'
 import { clipboard, NativeWindow, readClipboard } from './window'
 
 const plain = shader((p) => p.color)
@@ -223,5 +225,12 @@ setPlatform({
   openLink: (url) => { if (/^https?:\/\//.test(url)) shell().ShellExecuteW(null, wide('open'), wide(url), null, null, 1) },
   image: async (path) => readPng(await load(path)),
   font: async (path, name) => addFont(name, await load(path)),
-  sound: async (path) => readWav(await load(path)),
+  record: recordSound,
+  async sound(path) {
+    const file = await load(path), kind = String.fromCharCode(...file.subarray(0, 4))
+    if (kind === 'RIFF') return readWav(file)
+    if (kind === 'OggS') return readVorbis(file)
+    if (lookAtMp3(file)) return readMp3(file)
+    throw new Error(`${path} is not a sound that Windows builds can play. Use WAV, OGG or MP3 files.`)
+  },
 })

@@ -6,7 +6,7 @@ import { Pads, type DroppedFile, type PadState } from '../input'
 import type { InkInput } from '../ui/focus'
 import type { UINode } from '../ui/node'
 import { app, appPads, listenToApp } from './app'
-import { BrowserSound, decodeSound } from './audio'
+import { BrowserSound, decodeSound, recordSound } from './audio'
 import { Mirror } from './mirror'
 import { Ticker } from './ticker'
 import type { Splash } from '../splash'
@@ -317,6 +317,7 @@ setPlatform({
     const face = new FontFace(name, `url(${JSON.stringify(new URL(url, document.baseURI).href)})`)
     document.fonts.add(await face.load())
   },
+  record: recordSound,
   sound: async (url) => decodeSound(await (await read(url)).arrayBuffer()),
   async image(url) {
     const bitmap = await createImageBitmap(await (await read(url)).blob())

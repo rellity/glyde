@@ -78,7 +78,7 @@ describe('what a scene hears', () => {
     setPlatform({ ...(before as object), host: (_: unknown, e: HostEvents) => {
       events = e
       return {
-        width: 100, height: 100, dpr: 1, pixelWidth: 100, pixelHeight: 100, sound: { setVolume() {} }, inputs: () => {}, splash: null,
+        width: 100, height: 100, dpr: 1, pixelWidth: 100, pixelHeight: 100, sound: { open() {} }, inputs: () => {}, splash: null,
         renderer: { ok: true, maxSize: 4096, atlas: {}, draw() {} },
         open: async () => {}, resize() {}, listen() {}, close() {}, sync() {}, requestFrame() {}, setCursor: (c: unknown) => { calls.push(c) },
         lock: async (on: boolean) => { events.locked(on); return on },

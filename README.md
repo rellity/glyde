@@ -278,7 +278,7 @@ const hit = synth(0.2, (t) => Math.sin(t * 900) * Math.exp(-t * 20))   // or mad
 
 assets = [music, hit]                                                  // in the scene
 this.audio.play(music, { loop: true, volume: 0.4 })
-this.audio.play(hit, { pan: -0.5, rate: 1.2 })                         // returns a Voice with setVolume(), setRate() and stop(fade)
+this.audio.play(hit, { pan: -0.5, rate: 1.2 })                         // returns a Voice: setVolume(), setRate(), pause(), resume(), seek(), time, stop(fade)
 this.audio.volume.value = 0.5                                          // everything
 ```
 
@@ -287,6 +287,10 @@ Sounds end with their scene unless they have `keep: true`. Browsers stay silent 
 ```ts
 this.audio.play(steps, { at: guard, reach: 300 })        // quieter and to the side, as the camera hears it. Follows the guard
 this.audio.music(chase, { fade: 1.5 })                   // fades over from the last one, and goes on in the next scene
+const cave = new Channel({ volume: 0.8, effects: [echo({ seconds: 0.3 }), muffle(900)] })     // also room, thin, crush
+this.audio.play(steps, { through: cave })                // `audio.main` is what everything goes through
+synth(Infinity, (t, dt) => …)                            // made while it plays, so it can follow the game
+const shout = await record(3)                            // the microphone, or null
 this.input.rumble(0.6, 0.2)                              // strength and seconds, if a gamepad is in use
 this.game!.fullscreen.value = true                       // a signal. `game.canFullscreen` is false on iPhones
 ```
@@ -364,7 +368,7 @@ files. Anything that cannot work on a GPU is an error that shows the line.
 | Graphics | WebGPU | Direct3D 11 |
 | Text | Canvas | GDI; emoji have one color |
 | Images | anything the browser reads | PNG |
-| Sound | anything the browser reads | WAV and `synth` |
+| Sound | anything the browser reads | WAV, OGG and MP3 |
 | Gamepads | what the browser knows | XInput: Xbox controllers and their like |
 | Screen readers, find in page, selecting text, IME | yes | not yet |
 

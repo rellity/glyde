@@ -137,6 +137,8 @@ export interface Platform {
   font(url: string, name: string): Promise<void>
   /** One array per channel. */
   sound(url: string): Promise<{ channels: Float32Array[]; rate: number }>
+  /** From the microphone. Null if that is not possible, or not allowed. */
+  record(seconds: number, stop?: AbortSignal): Promise<{ channels: Float32Array[]; rate: number } | null>
   /** A picture as a PNG file. */
   png(picture: Pixels): Promise<Uint8Array<ArrayBuffer>>
   /** Gives the player a file: among the downloads in a browser, and among their pictures on Windows. Returns where, if it is known. */

@@ -32,7 +32,7 @@ beforeEach(() => {
   setPlatform({ ...(before as object), host: (_: unknown, e: HostEvents) => {
     events = e
     return {
-      width: 100, height: 100, dpr: 1, pixelWidth: 100, pixelHeight: 100, sound: { setVolume() {} }, inputs: () => {}, splash: null,
+      width: 100, height: 100, dpr: 1, pixelWidth: 100, pixelHeight: 100, sound: { open() {} }, inputs: () => {}, splash: null,
       renderer: { ok: true, maxSize: 4096, atlas: {}, draw() { drawn++ } },
       open: async () => {}, resize() {}, listen() {}, close() {}, sync() {}, requestFrame() { wanted = true }, hold(h: boolean) { held.push(h) }, ...extra,
     }
@@ -395,7 +395,7 @@ describe('controls', () => {
   test('the camera hears', async () => {
     const played: { volume: number; pan: number }[] = []
     const voice = { done: false, setVolume: (v: number) => { played.push({ volume: v, pan: 9 }) }, setPan() {}, setRate() {}, stop() {} }
-    extra = { sound: { setVolume() {}, play: (_: unknown, o: { volume: number; pan: number }) => { played.push(o); return voice } } }
+    extra = { sound: { open() {}, play: (_: unknown, o: { volume: number; pan: number }) => { played.push(o); return voice } } }
     const { scene } = await start(Level)
     const s = synth(0.1, () => 0)
     await s.load()

@@ -53,6 +53,13 @@ Every component reserves its columns for the whole `capacity` (65,536 by default
 The platforms only know volume and side. `Audio` works both out from places, once per drawn frame, so there is one formula
 and not one for each platform. Changes are spread over a few milliseconds, or they would crackle.
 
+An effect is computed by `sound/effects.ts` on Windows, and done by the nodes of Web Audio in browsers. The formulas are those of the
+standard, so both give the same to a hundredth of a percent, and `tests/sound.mjs` compares them. A room has no node, but a browser can
+repeat what the room makes out of one click, so it gets exactly that. Chrome needs one block of 128 samples more for each repeated echo.
+
+MP3 is decoded by the codec that comes with Windows, through `msacm32`. There is none for OGG on every Windows, so `sound/vorbis.ts` reads it: three
+minutes in a second, with a break every 12 ms so that the window stays alive.
+
 A gamepad only shakes if it was used last. Many people have one on the desk while they use the keyboard. Windows lets the motors
 run until somebody stops them, so `native/xinput.ts` does that also when the window loses the focus or closes.
 
