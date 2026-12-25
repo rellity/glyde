@@ -66,8 +66,8 @@ Fixed steps, 120 per second by default, and drawing blends the last two. At most
 in slow motion instead of falling behind. Nothing is drawn while nothing changes.
 
 ## Collisions
-Boxes do not turn. That keeps the solver small and suits crates, platforms and tiles. Turning needs contact points, and
-stacks of turning boxes need much more care to rest.
+Boxes do not turn unless a body `turns`. That keeps the solver in `physics.ts` small, and suits crates, platforms and tiles.
+What turns is in another one, see below.
 
 - The grid fits the usual body. Bodies more than four times as large are compared with all others, so that one huge one
   does not put thousands of small ones into the same cell (3,000 bodies and a huge one: 211 ms per step before, 3 ms now).
@@ -83,6 +83,27 @@ Loose bodies push away from the floor of a slope at a right angle. Sides of tile
 
 `path` looks for places where the whole `size` fits. Someone two tiles wide walks on the lines between tiles, not in the middle
 of one. The way is then pulled straight with the same check that the test uses: the box, moved along each piece.
+
+## Bodies that turn
+`Physics` looks at the world in each step. If a body `turns` or has `points`, or if there is a joint or a `Ground`, `turning.ts` does
+the work for all bodies, and otherwise `physics.ts` as before. Both hold the same tests in `tests/world.test.ts`, and a test compares
+the old one with numbers from before there was a second. Upright bodies among turning ones cannot be turned, that is all.
+
+- Contacts are forces at up to two points of each pair. They are found in a few rounds in each of four substeps, and remembered for the
+  next step, which starts with them. So a pile stands still, although one round is far from exact.
+- Contacts and joints give in a little, like very stiff springs. A second round in each substep, without that, takes out the speed
+  which it added.
+- Contacts are found before things touch, so far ahead as they can move in a step but never further than their own size. What is
+  faster looks along its way, like above.
+- The ground knows what comes before and after each piece. A side of a box is only hit by a corner of the ground that sticks out, so
+  nothing stumbles where two pieces meet. Tiles become such pieces too, from their open sides.
+- A round body rolls from piece to piece, and takes along what it remembers. Its contact does not turn with it, or a quick
+  wheel would sink in.
+- `polygon` cuts a shape into triangles, once. A side between two of them is computed the same for both, whichever way around, so each
+  pixel belongs to one. Only outer sides are smooth.
+
+Mass is what the game says, not size times weight: a game knows better what should be heavy. Things that carry much more than
+they weigh need more substeps.
 
 ## A tilted world
 The game counts flat, and only `Isometric` knows that the picture is tilted. So physics, movers, rays, paths and scripts are the
@@ -170,7 +191,7 @@ frame. The first version avoided this by moving the canvas with the page, which 
 ## Not here yet
 - Native: screen readers (UI Automation), selecting text, clipboard, IME windows, color emoji, other systems than Windows
 - Packing many images into one texture
-- Bodies that turn, slopes and joints
+- Bodies that rest and sleep, hills that move, characters that walk on tilted boxes, and turning ones in tilted worlds
 - Tiles that are turned or animated, and tilesets in files of their own
 - Clipping to rounded corners, animated layout, sliders and other widgets
 - Keeping state on hot reload: an edit reloads the page

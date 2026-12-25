@@ -111,6 +111,25 @@ const hit = ray(world, guard, thief, { hits: walls })    // { entity, x, y, norm
 const way = path(map, from, to, { size: 14 })            // corners on the way around walls, or null
 ```
 
+### Things that turn, hills and joints
+
+```ts
+const points = [0, 0, 200, 20, 400, -40, 800, 0]           // x, y, x, y and so on
+world.spawn(Transform, Ground.with({ points }), polygon(points, '#3a6b45', { deep: 300 }))
+
+const truck = world.spawn(Transform.with({ x: 100, y: -40 }), Body.with({ width: 80, height: 20, mass: 4, turns: true }))
+world.spawn(
+  Transform.with({ x: 72, y: -26 }),
+  Body.with({ radius: 12, turns: true, friction: 1 }),
+  Wheel.with({ to: truck, bounce: 4, speed: 20, force: 1500 }),
+)
+```
+
+- With `turns` a body can be tilted, and `spin` is how fast. It is a circle, a box, or any shape with up to 8 `points` and no dents.
+- `Hinge`, `Wheel`, `Rope`, `Spring` and `Weld` are components of the body that hangs. `to` is the other one, or nothing for the world. Each can break, see `breaks` and `physics.broke()`.
+- `push(entity, { x, y }, at)` hits something at a point. `shock` of a `Body` says how hard it was hit in the last step.
+- Without any of these, a world has the simpler and older solver, with the same results as ever.
+
 ## Camera and particles
 
 ```ts

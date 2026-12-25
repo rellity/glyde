@@ -1,5 +1,5 @@
 // Things whose look has to be right to the pixel, for tests/looks.mjs. Nothing moves.
-import { Backdrop, box, circle, fade, iris, lens, line, rect, Scene, Sheet, Trail, Transform, transition, wipe, shader, type Game, type Window } from 'glyde'
+import { Backdrop, box, circle, fade, iris, lens, line, polygon, rect, Scene, Sheet, Trail, Transform, transition, wipe, shader, type Game, type Window } from 'glyde'
 import tilePng from './tile.png'
 
 const tile = new Sheet(tilePng)
@@ -32,13 +32,23 @@ class Edge extends Scene {
   enter() { this.world.spawn(Transform.with({ x: 500 }), rect(1000, 1000, '#ffffff')); this.world.spawn(Transform.with({ x: -200, y: 100 }), rect(40, 40, '#ff8000')) }
   ui() { return box({ place: 'center', width: 20, height: 20, fill: '#ff0000' }) }
 }
+/** Polygons: halfway clear, so that a seam that is drawn twice or not at all would show. */
+class Cut extends Scene {
+  background = '#000' as const
+  enter() {
+    const star = Array.from({ length: 10 }, (_, i) => { const a = i / 5 * Math.PI, r = i % 2 ? 40 : 100; return [Math.sin(a) * r, -Math.cos(a) * r] }).flat()
+    this.world.spawn(Transform.with({ x: -220, rotation: 0.3 }), polygon(star, '#ffffff80'))
+    this.world.spawn(Transform.with({ x: 0 }), polygon([-80, -60, 80, -60, 80, 60, 40, 60, 40, -20, -40, -20, -40, 60, -80, 60].reverse(), '#ff000080', { to: '#0000ff80' }))
+    this.world.spawn(Transform.with({ x: 120, y: -40 }), polygon(Array.from({ length: 41 }, (_, i) => [i * 5, Math.sin(i / 4) * 20]).flat(), '#00ff0080', { deep: 100 }))
+  }
+}
 class Second extends Scene { background = '#208040' as const }
 
 const blinds = shader(({ x, color, value }) => (x * 8 % 1 < value ? color : '#00000000'))
 Object.assign(globalThis, { ways: {
   fade: fade({ seconds: 2 }), wipe: wipe(0, { seconds: 2, color: '#ff0000' }), iris: iris({ seconds: 2, at: { x: -200, y: 0 } }),
   own: transition(blinds, 2, '#0000ff'),
-}, Second, Looks, Edge })
+}, Second, Looks, Edge, Cut })
 
 export default class Main implements Window {
   title = 'Looks'

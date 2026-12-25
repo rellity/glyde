@@ -21,6 +21,8 @@ import { Story } from './demos/story'
 import { Swarm } from './demos/swarm'
 import { Fireflies } from './demos/lens'
 import { Water } from './demos/water'
+import { Tumble } from './demos/tumble'
+import { Car } from './demos/car'
 import balls from './demos/balls.ts?source'
 import boxes from './demos/boxes.ts?source'
 import buttons from './demos/buttons.ts?source'
@@ -43,6 +45,8 @@ import story from './demos/story.ts?source'
 import swarm from './demos/swarm.ts?source'
 import fireflies from './demos/lens.ts?source'
 import water from './demos/water.ts?source'
+import tumble from './demos/tumble.ts?source'
+import car from './demos/car.ts?source'
 
 export type Block = string | { links: [title: string, href: string, about: string][] } | { h: string } | { code: string } | { list: [name: string, about: string][]; /** The names are words, not code. */ plain?: boolean }
 interface Entry {
@@ -242,14 +246,14 @@ const entries: Entry[] = [
       { code: "class Pit extends Scene {\n  systems = [new Physics({\n    gravity: { x: 0, y: 900 },\n    bounds: () => this.camera.bounds,   // walls\n    substeps: 4,                        // more: stiffer piles\n  })]\n  enter() {\n    const ball = Body.with({ radius: 20, bounce: 0.6 })\n    const crate = Body.with({ width: 40, height: 40, friction: 0.5 })\n    this.world.spawn(Transform, ball, circle(20, '#fff'))\n    this.world.spawn(Transform.with({ x: 60 }), crate, rect(40, 40, '#fff'))\n  }\n}" },
       { list: [
         ['radius', 'Of a circle. It is not taken from the shape you see.'],
-        ['width, height', 'Of a box, if both are given. Boxes always stay upright.'],
+        ['width, height', 'Of a box, if both are given. It stays upright, unless it `turns`.'],
         ['mass', 'Zero is never pushed. Use it for the ground.'],
         ['bounce, friction', 'From 0 to 1. Without friction things slide for ever.'],
         ['vx, vy', 'Velocity, in units per second.'],
         ['gravity', 'How much of it applies. `gravity: 0` floats.'],
         ['oneWay', 'Can be stood on, and passed from below.'],
       ] },
-      'Even very fast bodies do not pass through thin ones. There are no joints, and boxes do not turn.',
+      'Even very fast bodies do not pass through thin ones.',
     ],
     demo: Balls, hint: 'Click to drop more.', note: 'The two large circles have no mass, so they stay.', source: [balls],
   },
@@ -265,6 +269,51 @@ const entries: Entry[] = [
       { code: "const { hero, enemy, ground } = layers('hero', 'enemy', 'ground')\n\n// Enemies walk through each other, but not through the rest.\nconst body = Body.with({ radius: 8, layer: enemy, hits: ALL & ~enemy })\nworld.spawn(Transform, body)\nworld.spawn(Transform, Body.with({ layer: hero, hits: enemy | ground }))" },
     ],
     demo: Crates, hint: 'Click to drop something.', note: 'The plate at the bottom is a sensor, and glows while something is on it.', source: [crates],
+  },
+  {
+    id: 'turning', group: 'World', title: 'Things that turn',
+    lead: 'Crates that tumble, stones of any shape, and hits that make them spin.',
+    body: [
+      'With `turns: true` a body can be tilted, and falls over. Most games also want some `friction`, or everything slides away:',
+      { code: "const crate = world.spawn(\n  Transform.with({ rotation: 0.4 }),\n  Body.with({ width: 30, height: 30, turns: true, friction: 0.6 }),\n  rect(30, 30, '#ffd60a'),\n)\ncrate.get(Body).spin = 4                   // radians per second" },
+      'Give it `points` for another shape. It can have 3 to 8 corners and no dents. `polygon` draws such a shape, and also ones with dents:',
+      { code: "const points = [-20, 10, 0, -14, 20, 10]   // x, y, x, y and so on\nworld.spawn(Transform, Body.with({ points, turns: true }), polygon(points, '#7d90ff'))" },
+      { list: [
+        ['turns', 'Can be turned. With `mass: 0` it stays at its `rotation`: a ramp.'],
+        ['spin', 'How fast it turns. Clockwise is positive.'],
+        ['centerX, centerY', 'Move its middle by weight. If that is low, it stands up again.'],
+        ['shock', 'How much the hardest hit of the last step changed its speed. Lying still gives about 8.'],
+      ] },
+      { h: 'Hits' },
+      '`push` hits a body. Beside its middle, that also turns it. The heavier it is, the less happens:',
+      { code: "const Egg = new Component({ whole: true })\nconst crack = new System([Body, Egg], (body, egg) => {\n  if (body.shock > 250) egg.whole = false\n})\n\nfunction kick(thing: Entity, at: { x: number; y: number }) {\n  push(thing, { x: 0, y: -400 }, at)\n}" },
+      'Games in which nothing turns and nothing hangs together have a simpler solver, which does not get slower or different by this.',
+    ],
+    demo: Tumble, hint: 'Drag things around.', note: 'Dragging is a `Spring` between the thing and the pointer.', source: [tumble],
+  },
+  {
+    id: 'joints', group: 'World', title: 'Hills and joints',
+    lead: 'Roll over hills, and connect bodies: wheels, ropes, doors and bridges.',
+    body: [
+      { h: 'Hills' },
+      '`Ground` is a line to stand and roll on, as long as you like. From left to right, it is solid below. The same points can be drawn with `polygon`, where `deep` fills what is under them:',
+      { code: "const points: number[] = []\nfor (let x = 0; x <= 4000; x += 20) points.push(x, Math.sin(x / 150) * 40)\n\nworld.spawn(Transform, Ground.with({ points }), polygon(points, '#3a6b45', { deep: 400 }))\nworld.spawn(Transform.with({ x: 5000 }), Ground.with({ points, friction: 0.05 }))   // ice" },
+      { h: 'Joints' },
+      'A joint is a component of the body that hangs. `to` is what it hangs on, and without it that is the world. `x` and `y` are where, seen from its own body:',
+      { code: "const door = world.spawn(Transform.with({ x: 30 }), Body.with({ width: 60, height: 8, turns: true }))\ndoor.add(Hinge.with({ x: -30, min: -1, max: 1 }))\n\nconst car = world.spawn(Transform, Body.with({ width: 80, height: 20, mass: 4, turns: true }))\nconst wheel = world.spawn(\n  Transform.with({ x: -28, y: 14 }),\n  Body.with({ radius: 12, turns: true, friction: 1 }),\n  Wheel.with({ to: car, bounce: 4, speed: 20, force: 1500 }),\n)\nwheel.get(Wheel).speed = 0                 // brake" },
+      { list: [
+        ['Hinge', 'A pin around which both turn. `min` and `max` limit it, and `speed` with a `torque` makes it a motor.'],
+        ['Wheel', 'Goes up and down on a spring, and turns. `force` is how hard it pushes on the ground.'],
+        ['Rope', 'Holds only when it is tight, at its `length`.'],
+        ['Spring', 'Pulls and pushes towards its `length`. `bounce` is how often per second it swings, `damping` how soon it stops.'],
+        ['Weld', 'Holds two bodies together as one.'],
+      ] },
+      'What is joined does not collide with each other, unless you say `collide: true`. A body that needs two of the same kind, such as the last plank of a bridge, gets the second one from an entity that has only the joint: `world.spawn(Hinge.with({ from: plank, x: 8 }))`.',
+      'Every joint can break. `load` is what it holds now:',
+      { code: "const physics = new Physics().broke(Rope, (entity) => console.log('Snap!', entity.index))\nworld.spawn(Transform.with({ y: 80 }), Body, Rope.with({ length: 80, breaks: 5000 }))" },
+      'If things are much heavier than what carries them, give `Physics` more `substeps`.',
+    ],
+    demo: Car, hint: 'Left and right arrow keys, or hold a finger where you want to go.', note: 'Each plank of the bridge hangs on the one before.', source: [car],
   },
   {
     id: 'tiles', group: 'World', title: 'Tiles and characters',
@@ -627,7 +676,10 @@ const entries: Entry[] = [
         ['Shape, rect, circle', 'Rounded rectangles.'],
         ['Sprite, Animated, animate, Sheet, SheetOptions, clip, Clip', 'Images and clips.'],
         ['Label', 'Words in the world.'],
-        ['Physics, PhysicsOptions, Body, Bounds, Normal, layers, ALL', 'Circles and boxes that collide, and who meets whom.'],
+        ['Physics, PhysicsOptions, Body, Bounds, Normal, layers, ALL', 'Things that collide, and who meets whom.'],
+        ['push', 'Hits a body, which also turns it.'],
+        ['Ground', 'Hills: a line to roll and stand on.'],
+        ['Hinge, Wheel, Rope, Spring, Weld, Joint', 'Connect bodies, and the type of all of these.'],
         ['Mover, MoverOptions', 'A character that runs and jumps.'],
         ['TileMap, TileMapOptions, TileSign, TileKind, Slope, Tiles', 'Levels made of tiles.'],
         ['Font', 'A font from a file.'],
@@ -642,6 +694,7 @@ const entries: Entry[] = [
         ['LandThing, LandSave, LandPoint', 'What lives in a land, what is saved of it, and a place on one of its floors.'],
         ['Light, Seen, Sight', 'Lamps, things that are only drawn where somebody can see them, and whose eyes.'],
         ['Line, line, LineOptions, Trail, trails', 'Lines, and what fast things leave behind.'],
+        ['Polygon, polygon, PolygonOptions', 'Filled shapes with any number of corners, and the ground of hills.'],
         ['Backdrop', 'Pictures far away.'],
         ['fade, wipe, iris, transition, Transition, TransitionOptions, Stage', 'What covers the picture between two scenes.'],
         ['Script, Wait, Task, tween, ease, Ease', 'Things that happen in order.'],

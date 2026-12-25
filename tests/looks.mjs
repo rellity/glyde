@@ -115,6 +115,22 @@ const dark = await edge('vignette', { vignette: 1 })
 check(dark.corner[0] < 40 && dark.middle[0] === 255, `a vignette makes only the corners dark (${dark.corner[0]})`)
 const grey = await edge('grey', { saturation: 0 })
 check(Math.max(...grey.orange) - Math.min(...grey.orange) <= 2, `without saturation there are no colors (${grey.orange})`)
+await page.evaluate(() => { game.go(Cut) })
+await page.waitForTimeout(300)
+await picture('cut')
+const cut = await page.evaluate(() => {
+  // Every pixel well inside of the star, between its middle and its points.
+  const star = []
+  for (let y = -30; y < 30; y++) for (let x = -30; x < 30; x++) if (Math.hypot(x, y) < 34) star.push(at(x - 220, y)[0])
+  const hill = []
+  for (let x = 125; x < 315; x++) for (let y = -10; y < 30; y++) hill.push(at(x, y)[1])
+  return { star: [Math.min(...star), Math.max(...star)], hill: [Math.min(...hill), Math.max(...hill)], dent: at(0, 20), top: at(20, -76), foot: at(20, 76), edge: at(200, -90) }
+})
+check(cut.star[0] >= 127 && cut.star[1] <= 129, `a polygon has no seams (${cut.star})`)
+check(cut.hill[0] >= 127 && cut.hill[1] <= 129, `nor has the ground of a hill (${cut.hill})`)
+check(same(cut.dent, [0, 0, 0]) && same(cut.edge, [0, 0, 0]), 'dents stay open')
+check(cut.top[0] > 115 && cut.top[2] < 12 && cut.foot[2] > 115 && cut.foot[0] < 12, `and it goes from one color to the other (${cut.top}, ${cut.foot})`)
+
 await browser.close()
 server.close()
 process.exit(failed ? 1 : 0)
