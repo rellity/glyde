@@ -131,19 +131,9 @@ describe('speed', () => {
     for (const e of [a, b]) { expect(at(e).x).toBeLessThan(300); expect(e.get(Body).vx).toBeLessThan(-10_000) }
   })
   test('one huge body does not slow down thousands of small ones', () => {
-    const time = (huge: boolean) => {
-      const w = make({ seed: 2 })
-      const p = new Physics({ gravity: none })
-      if (huge) w.spawn(Transform.with({ y: 5000 }), Body.with({ radius: 4000, mass: 0 }))
-      for (let i = 0; i < 3000; i++) w.spawn(Transform.with({ x: w.random() * 1200, y: w.random() * 800 }), Body.with({ radius: 4 }))
-      run(w, p, 0.1)
-      const start = performance.now()
-      run(w, p, 0.1)
-      return performance.now() - start
-    }
-    // The fastest of a few: one pause for collecting garbage is longer than all of it.
-    let plain = Infinity, huge = Infinity
-    for (let i = 0; i < 5; i++) { plain = Math.min(plain, time(false)); huge = Math.min(huge, time(true)) }
+    // In a process of its own: after hundreds of other tests, the compiler of JavaScript knows too many kinds of worlds to be fast.
+    const { stdout } = Bun.spawnSync([process.execPath, 'tests/speed.ts', turning ? 'turning' : 'upright'], { cwd: `${import.meta.dir}/..` })
+    const [plain, huge] = JSON.parse(String(stdout))
     console.log(`  3000 bodies: ${(plain / 12).toFixed(1)} ms per step, with a huge one ${(huge / 12).toFixed(1)} ms`)
     expect(huge).toBeLessThan(plain * 2 + 10)
   })

@@ -232,7 +232,7 @@ export class Drive extends Scene {
     // From the end, because a query closes up when something leaves it.
     for (let i = count - 1; i >= 0; i--) {
       const e = this.world.entity(entities[i]), brick = e.get(Brick), { vx, vy } = e.get(Body)
-      if (brick.left === Infinity) { if (this.time > 0.5 && Math.hypot(vx, vy) > 60) brick.left = 0.5 + Math.random() * 0.8; continue }
+      if (brick.left === Infinity) { if (this.time > 0.5 && Math.hypot(vx, vy) > 60) brick.left = 0.5 + this.world.random() * 0.8; continue }
       if ((brick.left -= dt) > 0) continue
       const { x, y } = e.get(Transform)
       this.rubble.burst(x, y, 7)
