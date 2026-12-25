@@ -5,15 +5,19 @@ import { Quads } from './gpu/quads'
 import type { Canvas } from './gpu/canvas'
 import { Picture } from './picture'
 import { Shader } from './gpu/shader'
-import { actionsOf, Input } from './input'
-import { platform, type Host } from './platform'
-import type { Scene } from './scene'
+import { actionsOf, born, Input, type Pointer } from './input'
+import { platform, type Clipboard, type Host, type Screen, type SystemCursor } from './platform'
+import { Scene } from './scene'
+import type { Sheet } from './gpu/sheet'
 import { Crash } from './crash'
 import { Audio } from './sound/sound'
 import type { Point, Stage, Transition } from './transition'
 import { layout } from './ui/layout'
 import { animating, Box, type UINode } from './ui/node'
 import { paintUI } from './ui/paint'
+
+/** One of the system, or a frame of a sheet. x and y are the pixel in it that points. */
+export type Cursor = SystemCursor | { sheet: Sheet; frame?: number; x?: number; y?: number }
 
 export type SceneClass = new () => Scene
 
@@ -28,10 +32,14 @@ export interface Window {
   /** Size of the window in native builds. */
   width?: number
   height?: number
-  /** A square picture for the app or the program: `import icon from './icon.png'`. */
+  /** A square picture for the app, the window or the tab: `import icon from './icon.png'`. */
   icon?: string
   /** How a phone has to be held, for apps. Without it, both ways are fine. */
   orientation?: 'landscape' | 'portrait'
+  /** How small the player can make the window, in native builds. */
+  minSize?: { width: number; height: number }
+  /** `false` keeps the window at its size, in native builds. */
+  resizable?: boolean
   /** Element to fill, in browsers. Defaults to the whole page. */
   parent?: HTMLElement
   /**
@@ -125,32 +133,91 @@ export class Game {
         this.wake()
       },
       blur: () => this.input.clear(),
-      pad: (code, value) => {
-        const fresh = value >= 0.5 && !this.input.down(code) && !this.closing
+      pads: (numbers) => { this.input.connected(numbers); this.wake() },
+      pad: (code, value, player = 0) => {
+        const fresh = value >= 0.5 && !this.input.player(player).down(code) && !this.closing
         if (value >= 0.5) this.pad = true
-        if (value > 0 && !this.closing) this.input.press(code, value)
-        else this.input.release(code)
-        if (fresh) { this.scene.keyDown(code); this.skip() }
+        this.input.pad(code, this.closing ? 0 : value, player)
+        if (fresh) { this.scene.keyDown(code, player); this.skip() }
         this.wake()
       },
       watched: (visible, focused) => { this.visible = visible; this.focused = focused; this.watch() },
-      pointer: (kind, id, screenX, screenY, button) => {
+      pointer: (kind, id, screenX, screenY, button, locked) => {
         const { scene } = this
-        const p = { id, ...scene.camera.toWorld(screenX, screenY), screenX, screenY, button }
+        const last = this.pointers.get(id)
+        const p = this.point(id, screenX, screenY, button, locked?.dx ?? (last ? screenX - last.x : 0), locked?.dy ?? (last ? screenY - last.y : 0))
+        // Every finger gets a new number, so forget it. The mouse has always the same.
+        if (kind === 'up' && id > 1) this.pointers.delete(id)
+        else if (last) { last.x = screenX; last.y = screenY }
+        else this.pointers.set(id, { x: screenX, y: screenY })
         if (this.closing && kind !== 'up') return
         if (kind === 'down') { this.pad = false; scene.pointerDown(p); this.skip() }
         else if (kind === 'move') scene.pointerMove(p)
         else scene.pointerUp(p)
         this.wake()
       },
+      wheel: (x, y, dx, dy) => {
+        const { scene } = this
+        if (scene.wheel === Scene.prototype.wheel) return false
+        if (!this.closing) { scene.wheel(this.point(1, x, y, -1, 0, 0), dy || dx); this.wake() }
+        return true
+      },
+      typed: (text) => { if (!this.closing) { this.scene.typed(text); this.wake() } },
+      takesFiles: () => this.scene.dropped !== Scene.prototype.dropped,
+      dropped: (files, x, y) => { this.scene.dropped(files, this.point(1, x, y, -1, 0, 0)); this.wake() },
+      locked: (on) => { this.pointerLocked.value = on },
       resized: () => { this.resize(); this.wake() },
       fullscreen: (on) => { this.fullscreen.value = on },
       repaint: () => { this.paintDirty = true; this.wake() },
     })
     this.audio = new Audio(this.host.sound)
-    this.input.shaker = (strength, seconds) => { if (this.pad) this.host.rumble?.(strength, seconds) }
+    this.input.shaker = (strength, seconds, player) => { if (this.pad || player !== null) this.host.rumble?.(strength, seconds, player) }
     effect(() => this.host.setFullscreen?.(this.fullscreen.value))
   }
+  private pointers = new Map<number, { x: number; y: number }>()
+  private point(id: number, screenX: number, screenY: number, button: number, dx: number, dy: number): Pointer {
+    const { camera } = this.scene, to = camera.toWorld(screenX, screenY)
+    if (!dx && !dy) return { id, ...to, screenX, screenY, button, dx: 0, dy: 0 }
+    const from = camera.toWorld(screenX - dx, screenY - dy)
+    return { id, ...to, screenX, screenY, button, dx: to.x - from.x, dy: to.y - from.y }
+  }
+
+  private shape: Cursor = 'default'
+  /**
+   * How the mouse looks over the world: `'none'`, `'crosshair'` and so on, or a picture of yours, up to 128 pixels wide.
+   * Buttons keep their own. Every scene starts with the usual one, so set it in `enter`.
+   */
+  get cursor(): Cursor { return this.shape }
+  set cursor(to: Cursor) {
+    if (to === this.shape) return
+    if (typeof to !== 'string') {
+      const { sheet, frame = 0, x = 0, y = 0 } = to, [left, top, right, bottom] = sheet.rect(frame), width = right - left, height = bottom - top
+      if (!sheet.pixels) throw new Error('The picture for the cursor is not loaded. Put it into the `assets` of the scene')
+      if (width > 128 || height > 128) throw new Error(`A cursor can be 128 pixels wide and high. This one has ${width} × ${height}`)
+      const pixels = new Uint8ClampedArray(width * height * 4)
+      for (let r = 0; r < height; r++) pixels.set(sheet.pixels.subarray(((top + r) * sheet.width + left) * 4, ((top + r) * sheet.width + left + width) * 4), r * width * 4)
+      this.host.setCursor?.({ width, height, pixels, x, y })
+    } else this.host.setCursor?.(to)
+    this.shape = to
+  }
+
+  /** Does the mouse belong to the game now? Players can take it back, in browsers with Escape. Then this turns false. */
+  readonly pointerLocked = signal(false)
+  /**
+   * Hide the mouse and keep it from leaving, for endless movement: `pointerMove` then gets it as `dx` and `dy`.
+   * Browsers want a click just before. Gives false where it is not possible, such as on phones.
+   */
+  async lockPointer(): Promise<boolean> { return (await this.host.lock?.(true)) ?? false }
+  unlockPointer(): void { void this.host.lock?.(false) }
+
+  /** Text for other programs, and from them. */
+  get clipboard(): Clipboard { return platform().clipboard }
+
+  /** The monitors. Browsers know only the one they are on. */
+  get screens(): Screen[] { return this.host.screens?.() ?? [{ x: 0, y: 0, width: this.host.width * this.host.dpr, height: this.host.height * this.host.dpr, current: true }] }
+  /** Move the window to another monitor. Browsers do not. */
+  toScreen(index: number): void { this.host.toScreen?.(index) }
+
   /** Was a gamepad the last thing that the player used? */
   private pad = false
   get renderer() { return this.host.renderer }
@@ -179,8 +246,14 @@ export class Game {
   /** A splash of the game's own: the scene, and what to call when it was seen. */
   private intro: { scene: Scene; seen: Promise<void>; end(): void } | null = null
 
+  /** A scene of this game that is not shown, for one scene that runs another. */
+  make(next: SceneClass): Scene {
+    born.input = this.input
+    try { return new next() } finally { born.input = null }
+  }
+
   private async introduce(next: SceneClass): Promise<void> {
-    const scene = new next()
+    const scene = this.make(next)
     let end!: () => void
     const seen = new Promise<void>((resolve) => { end = resolve })
     this.intro = { scene, seen, end }
@@ -233,7 +306,7 @@ export class Game {
   }
 
   private async open(next: SceneClass, how: Transition | null): Promise<void> {
-    const scene = new next()
+    const scene = this.make(next)
     const turn = ++this.turn
     const first = !this.scene || this.scene === this.intro?.scene
     const closed = how && !first && this.close(how)
@@ -263,6 +336,7 @@ export class Game {
     this.leave()
     this.scene = scene
     scene.game = this
+    this.cursor = 'default'
     scene.input = this.input
     scene.audio = this.audio
     this.audio.ear = scene.camera
@@ -390,7 +464,7 @@ export class Game {
     this.scene.exit()
     this.scene.stopScripts()
     this.audio.endScene()
-    this.scene.game = null
+    this.scene.game = null as never
     this.disposeUI()
     this.root.onChange = null
     animating.clear()

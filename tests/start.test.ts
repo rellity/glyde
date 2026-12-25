@@ -381,15 +381,15 @@ describe('controls', () => {
     expect([asked.at(-1), game.fullscreen.value]).toEqual([false, false])
   })
   test('only the gamepad that is used shakes', async () => {
-    const shaken: number[][] = []
-    extra = { rumble: (...a: number[]) => { shaken.push(a) } }
+    const shaken: unknown[][] = []
+    extra = { rumble: (...a: unknown[]) => { shaken.push(a) } }
     const { scene } = await start(Level)
     scene.input.rumble(1, 0.2)
     events.pad('PadA', 1)
     scene.input.rumble(3, 0.2)
     events.key('Space', true)
     scene.input.rumble(1)
-    expect(shaken).toEqual([[1, 0.2]])
+    expect(shaken).toEqual([[1, 0.2, null]])
     new Level().input.rumble(1)
   })
   test('the camera hears', async () => {

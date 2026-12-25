@@ -35,7 +35,7 @@ export class Docs extends Scene {
   }
 
   async run(Demo: SceneClass) {
-    const next = new Demo()
+    const next = this.game.make(Demo)
     const page = this.page.peek()
     await Promise.all(next.assets.map((a) => a.load()))
     if (this.page.peek() !== page) return // left in the meantime
@@ -44,6 +44,8 @@ export class Docs extends Scene {
     old?.stopScripts()
     this.audio.endScene()
     // It shares what there is only one of.
+    this.game.cursor = 'default'
+    next.game = this.game
     next.camera = this.camera
     next.input = this.input
     next.audio = this.audio
@@ -82,6 +84,8 @@ export class Docs extends Scene {
   pointerDown(p: Pointer) { this.demo.peek()?.pointerDown(p) }
   pointerMove(p: Pointer) { this.demo.peek()?.pointerMove(p) }
   pointerUp(p: Pointer) { this.demo.peek()?.pointerUp(p) }
+  wheel(p: Pointer, dy: number) { this.demo.peek()?.wheel(p, dy) }
+  frame(dt: number) { this.demo.peek()?.frame(dt) }
 
   ui() {
     const { camera } = this

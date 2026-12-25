@@ -371,7 +371,7 @@ describe('input', () => {
     const got: [string, number][] = [], menu: string[] = []
     let open = false
     const pads = new Pads((c, v) => got.push([c, v]), (k) => { if (open) menu.push(k); return open })
-    const pad = (axes: number[], ...held: number[]) => ({ axes, buttons: Array.from({ length: 17 }, (_, i) => Number(held.includes(i))) })
+    const pad = (axes: number[], ...held: number[]) => ({ id: 7, axes, buttons: Array.from({ length: 17 }, (_, i) => Number(held.includes(i))) })
     pads.update([pad([0.1, -0.1])], 0)
     expect(got).toEqual([])
     pads.update([pad([-1, 0])], 0)

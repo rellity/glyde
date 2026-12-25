@@ -33,6 +33,12 @@ only UI nodes, so it is tested without a window.
 
 A callback from Windows must return before the program can exit, so closing sets a flag that the main loop reads.
 
+## The Android app
+The app is one Java file around a WebView, so it has everything of the web version, and there is no third renderer. It answers a made-up
+https address from its own files, because WebGPU only exists on secure pages. No Gradle and no libraries: `tool/android.ts` calls
+aapt2, d8 and apksigner itself, and a build takes five seconds. When the WebView loses its process, the game starts again, but not
+for ever. On an emulator without a graphics card, WebView dies even with an empty page, so only a real phone can say if a game runs.
+
 ## ECS for the world, not for the UI
 UI is a small tree of unlike things with a lot of structure, which is what an ECS is worst at.
 Queries are kept up to date as entities change. Removing inside a system waits until the system ends.
@@ -49,6 +55,11 @@ and not one for each platform. Changes are spread over a few milliseconds, or th
 
 A gamepad only shakes if it was used last. Many people have one on the desk while they use the keyboard. Windows lets the motors
 run until somebody stops them, so `native/xinput.ts` does that also when the window loses the focus or closes.
+
+Each gamepad keeps values of its own, and the common `Input` has the most of all of them. So a game for one player does not have to
+know that there can be several. When the window loses the focus, nothing is held, but nobody has left either.
+
+A scene is made before it is shown, so `born` lends it the input of the game. Otherwise `input.with(…)` in a field would listen to nothing.
 
 ## Files
 
@@ -167,6 +178,12 @@ A lens halves the picture until the blur is only a few pixels wide, blurs that a
 So the size of the blur hardly matters for the time. `tests/looks.mjs` compares it with an exact Gaussian edge.
 Bloom takes its bright parts before the blur, because in a blurred picture small lights are no longer bright.
 
+A blend mode, a mask or a mesh gets a GPU program of its own and starts a new batch. They could have been a few more branches in the
+common shader, but every pixel of every game would have paid for those. A mask is drawn first, into a picture as large as the screen.
+
+`Canvas` keeps a list of what was drawn since the last frame, and the renderer draws only that into its texture. So a million dots
+cost nothing once they are there. Text on it waits until the atlas has the letters, and `settled` then puts them in their place.
+
 ## Scripts
 A battle is a sequence, and sequences are awkward as systems: each one becomes a state machine with timers. A script is
 a generator that the scene advances once per step. Promises would do the same, but they run in real time: they would not
@@ -190,7 +207,7 @@ Scrolling moves the DOM before the canvas is redrawn. Only highlights and input 
 frame. The first version avoided this by moving the canvas with the page, which cannot work with a world behind the UI.
 
 ## Not here yet
-- Native: screen readers (UI Automation), selecting text, clipboard, IME windows, color emoji, other systems than Windows
+- Native: screen readers (UI Automation), selecting text, IME windows, color emoji, other systems than Windows
 - Packing many images into one texture
 - Bodies that rest and sleep, hills that move, characters that walk on tilted boxes, and turning ones in tilted worlds
 - Tiles that are turned or animated, and tilesets in files of their own

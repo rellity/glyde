@@ -99,7 +99,7 @@ if (parts.includes('phone')) {
   await old.addInitScript(() => Object.defineProperty(navigator, 'gpu', { value: undefined }))
   await old.goto(server.url)
   await old.waitForTimeout(1000)
-  check(await old.getByText('no WebGPU').isVisible() && await old.locator('h1').count() > 12, 'without WebGPU all pages are plain text')
+  check(await old.getByText('This browser has no WebGPU').isVisible() && await old.locator('h1').count() > 12, 'without WebGPU all pages are plain text')
   await old.screenshot({ path: 'tests/out/site-plain.png' })
   errors.length = before
   await bare.close()

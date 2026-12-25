@@ -86,9 +86,11 @@ export class Controls {
     return hit !== null
   }
 
-  wheel(x: number, y: number, pixels: number): void {
-    const area = around(this.at(x, y), (n) => n.style.scroll === true)
+  /** Returns true if there is something of the UI. */
+  wheel(x: number, y: number, pixels: number): boolean {
+    const hit = this.at(x, y), area = around(hit, (n) => n.style.scroll === true)
     if (area) this.scroll(area, area.scrollY + pixels)
+    return hit !== null
   }
 
   private scroll(area: UINode, to: number): void {
@@ -142,13 +144,17 @@ export class Controls {
     return first !== undefined
   }
 
-  /** A typed character. */
-  type(text: string): void {
+  /** Typed characters, or pasted ones. Returns false if no input has the focus. */
+  type(text: string): boolean {
     const { node, caret } = this.focus
-    if (!(node instanceof Input) || text < ' ' || text === '\x7f') return
+    if (!(node instanceof Input)) return false
+    // One line, without what only controls something.
+    text = text.replace(/[\x00-\x1f\x7f]+/g, '')
+    if (!text) return true
     const { value } = node.value
     node.value.value = value.slice(0, caret) + text + value.slice(caret)
     this.setCaret(caret + text.length)
+    return true
   }
 
   private setCaret(at: number): void {

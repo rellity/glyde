@@ -14,11 +14,11 @@ export class XInput {
 
   /** When the motors have to stop. They would go on for ever. */
   private until = 0
-  rumble(strength: number, until: number): void {
+  rumble(strength: number, until: number, only: number | null = null): void {
     const speed = Math.round(strength * 65535)
-    this.until = speed ? until : 0
+    this.until = speed ? Math.max(this.until, until) : 0
     const motors = new Uint16Array([speed, speed])
-    this.there.forEach((there, i) => { if (there) this.api?.XInputSetState(i, motors) })
+    this.there.forEach((there, i) => { if (there && (only === null || only === i)) this.api?.XInputSetState(i, motors) })
   }
   /** Call it all the time, also while the game does not get any input. */
   rest(now: number): void { if (this.until && now >= this.until) this.rumble(0, 0) }
@@ -39,7 +39,7 @@ export class XInput {
       buttons[7] = view.getUint8(7) / 255
       const axis = (at: number) => Math.max(-1, view.getInt16(at, true) / 32767)
       // Up is positive here, and down in browsers.
-      return [{ buttons, axes: [axis(8), -axis(10), axis(12), -axis(14)] }]
+      return [{ id: i, buttons, axes: [axis(8), -axis(10), axis(12), -axis(14)] }]
     })
   }
 }

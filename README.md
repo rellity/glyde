@@ -87,6 +87,16 @@ class Level extends Scene {
 
 A gamepad also moves through every menu that has `.arrows()`. `button(…).held(fn)` is for buttons on a touch screen.
 
+```ts
+for (const player of this.input.players) player.axis('left', 'right')      // each gamepad for itself. Also player.rumble(0.5)
+const second = this.input.with({ left: ['ArrowLeft'], right: ['ArrowRight'] })   // two at one keyboard
+
+wheel(p, dy) {}   typed(text) {}   dropped(files, p) {}                     // methods of a scene, like pointerDown
+this.game.cursor = 'crosshair'                                              // or 'none', or { sheet, frame, x, y }
+await this.game.lockPointer()                                               // movement without an end, as p.dx and p.dy
+await this.game.clipboard.write('AB12')
+```
+
 ## Collisions, tiles and characters
 
 ```ts
@@ -139,6 +149,21 @@ this.camera.shake(6, 0.3)
 
 const dust = new Particles({ life: [0.2, 0.5], size: 6, sizeTo: 0 })   // goes into `systems`
 dust.burst(x, y, 20)
+```
+
+## Drawing by hand
+
+```ts
+draw(g: Pen) {                                   // a method of a scene, over the world. For one entity: Drawn.with({ draw, z })
+  g.circle(x, y, 20, '#ff5a3c')                  // also rect, line, polygon, image, mesh, text
+  g.at({ x: 40, rotation: 0.5 }, () => g.rect(0, 0, 10, 10, '#fff'))
+  g.mask((m) => m.circle(x, y, 90, '#fff'), () => g.image(map, 0, 0))     // { outside: true } for the rest
+  g.blend('multiply', () => g.rect(0, 0, 400, 300, '#6070a0'))            // also 'add', 'screen', 'erase'
+}
+const floor = new Canvas(1024, 1024)             // a sheet to draw into. What is there stays
+floor.draw((g) => g.circle(x, y, 12, '#3c8cff'))
+Object.assign(flag.get(Mesh), grid(12, 6, (u, v) => [u * 90, v * 50 + Math.sin(u * 6 - time)]))   // a bent picture
+await (await game.picture()).save('My best round')
 ```
 
 ## Light, trails and transitions
@@ -343,6 +368,9 @@ files. Anything that cannot work on a GPU is an error that shows the line.
 | Gamepads | what the browser knows | XInput: Xbox controllers and their like |
 | Screen readers, find in page, selecting text, IME | yes | not yet |
 
+An Android app is the web version in a small app of its own: `glyde build android mygame`. Building one needs Java and the Android SDK,
+running one a phone with WebGPU in its WebView. Without `--key` it is signed for tests only.
+
 Games import only `glyde`. The build adds one platform, and fails if any code of the other ends up in the result.
 In native games F11 and Alt+Enter switch to the full screen. `Window.width` and `Window.height` set the size of the window.
 The .exe is about 110 MB, nearly all of it Bun's runtime. It is not signed, so Windows may warn about it.
@@ -364,6 +392,7 @@ bun run build:web          # battle/dist/web
 bun run art                # draw the placeholder sprites again
 bun test tests
 bun run typecheck
+CHROME=/path/to/chrome node tests/pen.mjs                  # drawing by hand, pixel by pixel
 CHROME=/path/to/chrome node tests/browser.mjs 1 2          # the sandbox, at these pixel ratios
 CHROME=/path/to/chrome node tests/battle.mjs menu          # or wide, phone
 CHROME=/path/to/chrome node tests/web.mjs                  # sound and reloading

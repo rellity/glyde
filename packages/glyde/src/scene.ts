@@ -9,7 +9,7 @@ import { GLOW, KIND, NO_CLIP, type Quads } from './gpu/quads'
 import type { Lens } from './gpu/lens'
 import type { Shader } from './gpu/shader'
 import type { Sheet } from './gpu/sheet'
-import { actionsOf, Input, type Actions, type Pointer } from './input'
+import { actionsOf, born, Input, type Actions, type DroppedFile, type Pointer } from './input'
 import { Camera } from './camera'
 import { Backdrop, drawBackdrop } from './backdrop'
 import { drawLine, drawTrail, Line, Trail } from './line'
@@ -41,7 +41,7 @@ export class Scene {
   /** Ground, walls and houses, for scenes with a `view`. */
   land: Land | null = null
   /** Kept when the scene is not running in a browser, so scenes can be tested. */
-  input = new Input()
+  input: Input = born.input ?? new Input()
   /** Names for keys and gamepad buttons, to use with `input`. A signal works too, so that players can change them. */
   actions: Actions | Readable<Actions> = {}
   /** Silent until the scene is on screen. Sounds end with the scene. */
@@ -67,7 +67,8 @@ export class Scene {
   /** Steps taken so far. */
   steps = 0
   /** Set while the scene is on screen. */
-  game: Game | null = null
+  // It is there from `enter` on. Only a scene in a test has none.
+  game: Game = null as unknown as Game
 
   enter(): void {}
   exit(): void {}
@@ -86,8 +87,14 @@ export class Scene {
   pointerDown(p: Pointer): void { void p }
   pointerMove(p: Pointer): void { void p }
   pointerUp(p: Pointer): void { void p }
+  /** The mouse wheel, or two fingers on a touchpad. Down is positive, and a notch is about 100. Without this method, a page scrolls. */
+  wheel(p: Pointer, dy: number): void { void p; void dy }
+  /** Letters as they are typed, with capitals and accents, that no `input` of the interface took. */
+  typed(text: string): void { void text }
+  /** Files that were dropped on the game, and where. */
+  dropped(files: DroppedFile[], p: Pointer): void { void files; void p }
   /** A key went down. Works while paused too, unlike `input`, which is for steps. */
-  keyDown(code: string): void { void code }
+  keyDown(code: string, player?: number): void { void code; void player }
 
   private screen: Entity | null = null
   /** Stays in the middle of the screen, wherever the camera goes. Give it children for things that cover the world. */

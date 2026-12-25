@@ -13,9 +13,26 @@ import type { Focus, InkInput } from './ui/focus'
 import type { UINode } from './ui/node'
 import type { Measurer } from './ui/text'
 import type { Window } from './game'
+import type { DroppedFile } from './input'
 
 /** Premultiplied, row by row from the top. */
 export interface Pixels { width: number; height: number; pixels: Uint8ClampedArray<ArrayBuffer> }
+
+/** Cursors that every system has, with the names of CSS. */
+export type SystemCursor = 'default' | 'pointer' | 'none' | 'crosshair' | 'text' | 'move' | 'grab' | 'grabbing' | 'wait' | 'not-allowed' | 'ew-resize' | 'ns-resize'
+/** x and y are the pixel that points. */
+export interface CursorPixels extends Pixels { x: number; y: number }
+
+/** Text to exchange with other programs. */
+export interface Clipboard {
+  /** Says if it worked. Browsers want a click or a key just before. */
+  write(text: string): Promise<boolean>
+  /** Null if there is no text, or if the player or the browser does not allow it. */
+  read(): Promise<string | null>
+}
+
+/** A monitor, with its place among the others. In device pixels. */
+export interface Screen { x: number; y: number; width: number; height: number; current: boolean }
 
 export interface View { scale: number; x: number; y: number }
 
@@ -41,11 +58,22 @@ export interface HostEvents {
   /** Keys that are held will not send their release. */
   blur(): void
   /** A button or stick of a gamepad changed, from 0 to 1. */
-  pad(code: string, value: number): void
+  pad(code: string, value: number, player?: number): void
+  /** The numbers of the gamepads that are there. */
+  pads(numbers: readonly number[]): void
   /** Can the player see the game, and does it get their keys? Hidden is another tab, or a minimized window. */
   watched(visible: boolean, focused: boolean): void
   /** Only what missed the UI. The position is in CSS pixels. */
-  pointer(kind: 'down' | 'move' | 'up', id: number, x: number, y: number, button: number): void
+  pointer(kind: 'down' | 'move' | 'up', id: number, x: number, y: number, button: number, locked?: { dx: number; dy: number }): void
+  /** In CSS pixels, down and right positive. Returns false if the scene does not care, and a page may scroll. */
+  wheel(x: number, y: number, dx: number, dy: number): boolean
+  /** Letters that no input of the UI took. */
+  typed(text: string): void
+  /** Does the scene want files? */
+  takesFiles(): boolean
+  dropped(files: DroppedFile[], x: number, y: number): void
+  /** The mouse belongs to the game now, or no longer. */
+  locked(on: boolean): void
   resized(): void
   /** It fills the screen now, or no longer. Players have their own ways to do that. */
   fullscreen(on: boolean): void
@@ -85,8 +113,14 @@ export interface Host {
   close(): void
   /** Tell the browser about a mistake in the game, as if nobody had caught it. */
   report?(error: unknown): void
-  /** Shake the gamepads: strength from 0 to 1. */
-  rumble?(strength: number, seconds: number): void
+  /** Shake one gamepad, or all: strength from 0 to 1. */
+  rumble?(strength: number, seconds: number, player: number | null): void
+  setCursor?(cursor: SystemCursor | CursorPixels): void
+  /** Hide the mouse and keep it here. Says if that worked. */
+  lock?(on: boolean): Promise<boolean>
+  /** The monitors, and which one the window is on. */
+  screens?(): Screen[]
+  toScreen?(index: number): void
   /** Can it fill the screen? */
   readonly canFullscreen?: boolean
   /** If a browser does not allow it right now, it happens with the next key or click. */
@@ -109,6 +143,7 @@ export interface Platform {
   save(name: string, bytes: Uint8Array<ArrayBuffer>, type: string): Promise<string | null>
   measurer(): Measurer
   openLink(url: string): void
+  readonly clipboard: Clipboard
   /** Text that outlives the game, for `saved`. */
   readonly memory: { read(name: string): string | null; write(name: string, text: string): void }
 }

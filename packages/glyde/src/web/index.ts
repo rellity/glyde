@@ -1,8 +1,8 @@
 // Runs a game in a browser: WebGPU, Web Audio, and real DOM elements for the UI.
 
 import type { Window } from '../game'
-import { setPlatform, type Host, type HostEvents } from '../platform'
-import { Pads, type PadState } from '../input'
+import { setPlatform, type CursorPixels, type Host, type HostEvents, type Pixels, type SystemCursor } from '../platform'
+import { Pads, type DroppedFile, type PadState } from '../input'
 import type { InkInput } from '../ui/focus'
 import type { UINode } from '../ui/node'
 import { app, appPads, listenToApp } from './app'
@@ -51,6 +51,12 @@ class BrowserHost implements Host {
 
   async open(title: string | undefined): Promise<void> {
     if (title !== undefined) document.title = title
+    if (this.config.icon && !this.config.parent && !document.querySelector('link[rel~=icon]')) {
+      const link = document.createElement('link')
+      link.rel = 'icon'
+      link.href = this.config.icon
+      document.head.append(link)
+    }
     ;(this.config.parent ?? document.body).append(this.element)
     try {
       await Promise.all([this.renderer.ready, document.fonts.ready])
@@ -134,14 +140,15 @@ class BrowserHost implements Host {
     if (document.hidden) seen()
 
     // Asked again and again, because browsers do not tell when a button is pressed.
-    const pads = new Pads((code, value) => events.pad(code, value), (key) => this.mirror.navigate(key))
+    const pads = new Pads((code, value, player) => events.pad(code, value, player), (key) => this.mirror.navigate(key), (numbers) => events.pads(numbers))
+    this.pads = pads
     const connected = (): readonly PadState[] => (app ? appPads : browserPads())
     const browserPads = () => (navigator.getGamepads?.().filter((p) => p !== null && p.connected && p.mapping === 'standard') as Gamepad[] ?? [])
-      .map((p) => ({ buttons: p.buttons.map((b) => b.value), axes: p.axes }))
+      .map((p) => ({ id: p.index, buttons: p.buttons.map((b) => b.value), axes: p.axes }))
     let watching = 0
     const look = (now: number) => {
       const all = connected()
-      pads.update(document.hasFocus() ? all : [], now)
+      pads.update(all, now, document.hasFocus())
       watching = all.length && !signal.aborted ? requestAnimationFrame(look) : 0
     }
     const watch = () => { if (!watching) watching = requestAnimationFrame(look) }
@@ -149,27 +156,88 @@ class BrowserHost implements Host {
     if (app) listenToApp(watch)
     if (connected().length) watch()
 
-    const send = (e: PointerEvent, kind: 'down' | 'move' | 'up') => {
+    const place = (e: MouseEvent) => {
       const box = this.canvas.getBoundingClientRect()
-      events.pointer(kind, e.pointerId, e.clientX - box.left, e.clientY - box.top, e.button)
+      return [e.clientX - box.left, e.clientY - box.top] as const
+    }
+    const locked = () => document.pointerLockElement === this.canvas
+
+    const send = (e: PointerEvent, kind: 'down' | 'move' | 'up') => {
+      const [x, y] = place(e)
+      events.pointer(kind, e.pointerId, x, y, e.button, locked() ? { dx: e.movementX, dy: e.movementY } : undefined)
     }
     // Only what misses the UI reaches the canvas.
     this.canvas.addEventListener('pointerdown', (e) => {
-      this.canvas.setPointerCapture(e.pointerId)
+      if (!locked()) this.canvas.setPointerCapture(e.pointerId)
       send(e, 'down')
     }, { signal })
     this.canvas.addEventListener('pointermove', (e) => send(e, 'move'), { signal })
     for (const type of ['pointerup', 'pointercancel'] as const) this.canvas.addEventListener(type, (e) => send(e, 'up'), { signal })
+    this.canvas.addEventListener('wheel', (e) => {
+      // Some mice count lines, or whole pages.
+      const unit = [1, 100 / 3, this.height][e.deltaMode]
+      if (events.wheel(...place(e), e.deltaX * unit, e.deltaY * unit)) e.preventDefault()
+    }, { signal, passive: false })
+
+    window.addEventListener('keydown', (e) => {
+      // With AltGr, Windows says that Control is held as well.
+      const shortcut = (e.ctrlKey || e.metaKey || e.altKey) && !e.getModifierState('AltGraph')
+      // Names of keys, such as Enter, are longer than one letter.
+      if (!typing(e) && !shortcut && [...e.key].length === 1) events.typed(e.key)
+    }, { signal })
+
+    const drag = (e: DragEvent) => {
+      // Without this, the browser would leave the game and open the file.
+      e.preventDefault()
+      if (e.dataTransfer) e.dataTransfer.dropEffect = events.takesFiles() ? 'copy' : 'none'
+    }
+    this.element.addEventListener('dragenter', drag, { signal })
+    this.element.addEventListener('dragover', drag, { signal })
+    this.element.addEventListener('drop', (e) => {
+      e.preventDefault()
+      const files = [...e.dataTransfer?.files ?? []].map((f): DroppedFile => ({
+        name: f.name, size: f.size, url: URL.createObjectURL(f), text: () => f.text(), bytes: async () => new Uint8Array(await f.arrayBuffer()),
+      }))
+      if (files.length && events.takesFiles()) events.dropped(files, ...place(e))
+    }, { signal })
+    document.addEventListener('pointerlockchange', () => events.locked(locked()), { signal })
   }
 
   /** Only an app can end itself. */
   readonly quit = app && (() => app!.quit())
 
-  rumble(strength: number, seconds: number): void {
-    for (const { id } of appPads) app?.rumble(id, strength, Math.min(5000, seconds * 1000))
+  private pads: Pads | null = null
+
+  setCursor(cursor: SystemCursor | CursorPixels): void {
+    if (typeof cursor === 'string') { this.element.style.cursor = cursor; return }
+    const canvas = document.createElement('canvas')
+    canvas.width = cursor.width
+    canvas.height = cursor.height
+    canvas.getContext('2d')!.putImageData(straight(cursor), 0, 0)
+    this.element.style.cursor = `url(${canvas.toDataURL()}) ${cursor.x} ${cursor.y}, auto`
+  }
+
+  async lock(on: boolean): Promise<boolean> {
+    if (!on) { if (document.pointerLockElement === this.canvas) document.exitPointerLock(); return false }
+    // Old browsers return nothing here, and phones do not have it at all.
+    try { await this.canvas.requestPointerLock?.() } catch { return false }
+    if (document.pointerLockElement !== this.canvas) await new Promise<void>((resolve) => {
+      const done = new AbortController()
+      for (const type of ['pointerlockchange', 'pointerlockerror']) document.addEventListener(type, () => { done.abort(); resolve() }, { signal: done.signal })
+      setTimeout(() => { done.abort(); resolve() }, 500)
+    })
+    const done = document.pointerLockElement === this.canvas
+    this.events.locked(done)
+    return done
+  }
+
+  rumble(strength: number, seconds: number, player: number | null): void {
+    const only = player === null ? null : this.pads?.idOf(player)
+    if (only === undefined) return
+    for (const { id } of appPads) if (only === null || only === id) app?.rumble(id, strength, Math.min(5000, seconds * 1000))
     for (const pad of navigator.getGamepads?.() ?? []) {
       // Some gamepads cannot, and some browsers do not know how.
-      pad?.vibrationActuator?.playEffect?.('dual-rumble', { duration: Math.min(5000, seconds * 1000), strongMagnitude: strength, weakMagnitude: strength }).catch(() => {})
+      if (only === null || pad?.index === only) pad?.vibrationActuator?.playEffect?.('dual-rumble', { duration: Math.min(5000, seconds * 1000), strongMagnitude: strength, weakMagnitude: strength }).catch(() => {})
     }
   }
 
@@ -203,6 +271,16 @@ class BrowserHost implements Host {
   }
 }
 
+/** Colors as files have them, not multiplied by their alpha. */
+function straight({ width, height, pixels }: Pixels): ImageData {
+  const image = new ImageData(width, height)
+  for (let i = 0; i < pixels.length; i += 4) {
+    const a = pixels[i + 3], k = a ? 255 / a : 0
+    image.data[i] = pixels[i] * k; image.data[i + 1] = pixels[i + 1] * k; image.data[i + 2] = pixels[i + 2] * k; image.data[i + 3] = a
+  }
+  return image
+}
+
 async function read(url: string): Promise<Response> {
   const response = await fetch(url)
   if (!response.ok) throw new Error(`Could not load ${url}: ${response.status}`)
@@ -213,13 +291,8 @@ setPlatform({
   host: (config, events) => new BrowserHost(config, events),
   measurer: browserMeasurer,
   async png({ width, height, pixels }) {
-    const image = new ImageData(width, height)
-    for (let i = 0; i < pixels.length; i += 4) {
-      const a = pixels[i + 3], k = a ? 255 / a : 0
-      image.data[i] = pixels[i] * k; image.data[i + 1] = pixels[i + 1] * k; image.data[i + 2] = pixels[i + 2] * k; image.data[i + 3] = a
-    }
     const canvas = new OffscreenCanvas(width, height)
-    canvas.getContext('2d')!.putImageData(image, 0, 0)
+    canvas.getContext('2d')!.putImageData(straight({ width, height, pixels }), 0, 0)
     return new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer())
   },
   async save(name, bytes, type) {
@@ -234,6 +307,10 @@ setPlatform({
   memory: {
     read: (name) => localStorage.getItem(`glyde:${name}`),
     write: (name, text) => localStorage.setItem(`glyde:${name}`, text),
+  },
+  clipboard: {
+    write: async (text) => { try { await navigator.clipboard.writeText(text); return true } catch { return false } },
+    read: async () => { try { return (await navigator.clipboard.readText()) || null } catch { return null } },
   },
   openLink: (url) => { location.href = url },
   async font(url, name) {

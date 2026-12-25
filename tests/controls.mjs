@@ -60,13 +60,80 @@ check(Math.abs(music.alone[1] - music.after[1]) < 0.03 && music.over[0] > music.
 
 const shaken = await page.evaluate(() => {
   const calls = []
-  navigator.getGamepads = () => [null, { vibrationActuator: { playEffect: async (...a) => { calls.push(a) } } }, { }]
+  navigator.getGamepads = () => [null, { index: 1, vibrationActuator: { playEffect: async (...a) => { calls.push(a) } } }, { }]
   game.input.rumble(0.5, 0.2)
   game.pad = true
   game.input.rumble(0.5, 0.2)
   return calls
 })
 check(JSON.stringify(shaken) === '[["dual-rumble",{"duration":200,"strongMagnitude":0.5,"weakMagnitude":0.5}]]', 'a gamepad shakes, if it is used')
+
+// Scenes that say what they hear.
+await page.evaluate(() => {
+  const s = game.scene
+  window.got = []
+  s.wheel = (p, dy) => got.push(`wheel ${dy}`)
+  s.typed = (t) => got.push(`typed ${t}`)
+  s.dropped = async (files, p) => { got.push(`${files[0].name} ${files[0].size} ${await files[0].text()} ${Math.round(p.screenX)}`) }
+})
+const got = () => page.evaluate(() => got.splice(0).join('; '))
+await page.mouse.move(700, 450)
+await page.mouse.wheel(0, 120)
+await page.keyboard.type('h')
+// A layout that has this key.
+await page.evaluate(() => dispatchEvent(new KeyboardEvent('keydown', { key: 'É', code: 'Digit2' })))
+await page.keyboard.type(' ')
+await page.keyboard.press('Control+b')
+await page.keyboard.press('Enter')
+await page.waitForTimeout(200)
+const heard = await got()
+check(heard === 'wheel 120; typed h; typed É; typed  ', `the wheel and letters (${heard})`)
+const dropped = await page.evaluate(() => {
+  const data = new DataTransfer()
+  data.items.add(new File(['hello'], 'note.txt', { type: 'text/plain' }))
+  const to = document.querySelector('canvas'), fire = (type) => { const e = new DragEvent(type, { dataTransfer: data, clientX: 600, clientY: 440, bubbles: true, cancelable: true }); to.dispatchEvent(e); return e.defaultPrevented }
+  return [fire('dragover'), fire('drop')].join()
+})
+await page.waitForTimeout(100)
+const note = await got()
+check(dropped === 'true,true' && note === 'note.txt 5 hello 600', `a dropped file (${note})`)
+
+const cursor = () => page.evaluate(() => getComputedStyle(document.querySelector('canvas')).cursor.slice(0, 26))
+const cursors = [await cursor()]
+await page.evaluate(() => { game.cursor = 'none' })
+cursors.push(await cursor())
+await page.evaluate(() => { const sheet = game.scene.constructor && { rect: () => [0, 0, 2, 2], width: 2, pixels: new Uint8ClampedArray(16).fill(255) }; game.cursor = { sheet, x: 1 } })
+cursors.push(await cursor())
+check(cursors.join('|') === 'auto|none|url("data:image/png;base64', `the cursor (${cursors.join(' | ')})`)
+await page.evaluate(() => { game.cursor = 'default' })
+
+await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+const board = await page.evaluate(async () => [await game.clipboard.write('AB12 ü'), await game.clipboard.read()].join())
+check(board === 'true,AB12 ü', `the clipboard (${board})`)
+
+await page.evaluate(() => { game.scene.pointerMove = (p) => got.push([p.screenX, p.dx, p.dy].map(Math.round).join('/')) })
+await page.mouse.click(700, 450)
+await got()
+const lock = await page.evaluate(async () => [await game.lockPointer(), game.pointerLocked.value].join())
+await page.mouse.move(710, 445)
+await page.waitForTimeout(150)
+const pulled = await got()
+await page.evaluate(() => game.unlockPointer())
+await page.waitForTimeout(150)
+const free = await page.evaluate(() => game.pointerLocked.value)
+check(lock === 'true,true' && pulled === '700/10/-5' && !free, `the mouse can be locked (${lock}, ${pulled})`)
+
+const four = await page.evaluate(async () => {
+  const pads = [0, 1].map((index) => ({ index, id: 'p' + index, connected: true, mapping: 'standard', axes: [index ? -1 : 1, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ value: 0 })) }))
+  navigator.getGamepads = () => pads
+  dispatchEvent(new Event('gamepadconnected'))
+  await new Promise((r) => setTimeout(r, 200))
+  const all = game.input.players.map((p) => p.number + ':' + p.axis('StickLeft', 'StickRight')).join()
+  pads.shift()
+  await new Promise((r) => setTimeout(r, 200))
+  return all + ' ' + game.input.players.map((p) => p.number).join()
+})
+check(four === '0:1,1:-1 1', `two gamepads are two players (${four})`)
 
 const full = () => page.evaluate(() => [game.fullscreen.value, Boolean(document.fullscreenElement)].join())
 // To the browser, a script from here is like a click. The page is told that it was not.

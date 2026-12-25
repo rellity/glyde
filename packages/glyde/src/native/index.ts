@@ -1,11 +1,11 @@
 // Runs a game in a window of its own on Windows: Direct3D 11, GDI for text and
 // winmm for sound, all called directly. Nothing from the web version is used.
 
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import type { Window } from '../game'
 import { shader } from '../gpu/shader'
-import { setPlatform, type Host, type HostEvents } from '../platform'
+import { setPlatform, type CursorPixels, type Host, type HostEvents, type Screen, type SystemCursor } from '../platform'
 import { readWav } from '../sound/wav'
 import type { UINode } from '../ui/node'
 import type { Quads } from '../gpu/quads'
@@ -14,12 +14,12 @@ import { DrawnSplash } from './splash'
 import { Controls } from './controls'
 import { Direct3D } from './d3d11'
 import { i32, library, P, wide } from './ffi'
-import { Pads } from '../input'
+import { Pads, type DroppedFile } from '../input'
 import { XInput } from './xinput'
 import { addFont, gdiMeasurer } from './gdi'
 import { readPng, writePng } from './png'
 import { WaveOut } from './wave'
-import { NativeWindow } from './window'
+import { clipboard, NativeWindow, readClipboard } from './window'
 
 const plain = shader((p) => p.color)
 
@@ -53,24 +53,39 @@ class WindowsHost implements Host {
   constructor(config: Window, private events: HostEvents) {
     const controls = (this.controls = new Controls(() => events.repaint()))
     this.inputs = controls.focus
-    this.pads = new Pads((code, value) => events.pad(code, value), (key) => controls.navigate(key))
+    this.pads = new Pads((code, value, player) => events.pad(code, value, player), (key) => controls.navigate(key), (numbers) => events.pads(numbers))
     const ground = groundOf(config.splash ? config.splash() : true)
     this.splash = ground && new DrawnSplash(ground)
     const ready = () => this.listening
     this.window = new NativeWindow(config.title ?? 'glyde', config.width ?? 1280, config.height ?? 720, {
-      key: (code, down, shift) => {
+      key: (code, down, shift, control) => {
         if (!ready()) { if (down) this.splash?.skip(); return }
         // The game first, as in browsers: what a button does must not change what the same key means to the game.
         // Letting go always counts, or a key could stay down.
         if (!down || !controls.typing) events.key(code, down)
-        if (down) controls.key(code, shift)
+        if (down && control && controls.typing) { if (code === 'KeyV') controls.type(readClipboard() ?? '') }
+        else if (down) controls.key(code, shift)
       },
-      character: (text) => { if (ready()) controls.type(text) },
-      pointer: (kind, x, y, button) => {
+      character: (text) => { if (ready() && !controls.type(text) && text >= ' ' && text !== '\x7f') events.typed(text) },
+      pointer: (kind, x, y, button, locked) => {
         if (!ready() && kind === 'down') this.splash?.skip()
-        if (ready() && !controls.pointer(kind, x / this.dpr, y / this.dpr, button)) events.pointer(kind, 1, x / this.dpr, y / this.dpr, button)
+        if (!ready()) return
+        const moved = locked && { dx: locked.dx / this.dpr, dy: locked.dy / this.dpr }
+        if (moved || !controls.pointer(kind, x / this.dpr, y / this.dpr, button)) events.pointer(kind, 1, x / this.dpr, y / this.dpr, button, moved)
       },
-      wheel: (x, y, notches) => { if (ready()) controls.wheel(x / this.dpr, y / this.dpr, -notches * LINES) },
+      wheel: (x, y, notches, sideways) => {
+        if (!ready()) return
+        if (sideways) events.wheel(x / this.dpr, y / this.dpr, notches * 100, 0)
+        else if (!controls.wheel(x / this.dpr, y / this.dpr, -notches * LINES)) events.wheel(x / this.dpr, y / this.dpr, 0, -notches * 100)
+      },
+      dropped: (paths, x, y) => {
+        const files = paths.filter((p) => statSync(p, { throwIfNoEntry: false })?.isFile()).map((path): DroppedFile => {
+          const file = Bun.file(path)
+          return { name: basename(path), size: file.size, url: path, text: () => file.text(), bytes: async () => new Uint8Array(await file.arrayBuffer()) }
+        })
+        if (ready() && files.length && events.takesFiles()) events.dropped(files, x / this.dpr, y / this.dpr)
+      },
+      locked: (on) => events.locked(on),
       leave: () => controls.leave(),
       blur: () => { controls.leave(); events.blur() },
       resized: () => { if (ready()) events.resized() },
@@ -79,7 +94,8 @@ class WindowsHost implements Host {
       hand: () => controls.overButton,
       // Not here: this runs inside a call from Windows, which has to return first.
       closed: () => { this.quitting = true },
-    })
+    }, { minSize: config.minSize, resizable: config.resizable })
+    if (config.icon) void load(config.icon).then((file) => this.window.setIcon(readPng(file))).catch((e) => console.error('The icon of the window has to be a PNG file.', e))
     this.renderer = new Direct3D(this.window.handle, plain)
   }
 
@@ -102,7 +118,7 @@ class WindowsHost implements Host {
       this.window.pump()
       if (this.quitting) { this.close(); process.exit(0) }
       const now = performance.now()
-      if (this.listening) this.pads.update(this.window.focused ? this.gamepads.read(now) : [], now)
+      if (this.listening) this.pads.update(this.gamepads.read(now), now, this.window.focused)
       this.gamepads.rest(this.window.focused ? now : Infinity)
       this.turn()
       // Drawing waits for the screen by itself. With nothing to draw, or nobody to see it, rest a little.
@@ -152,7 +168,14 @@ class WindowsHost implements Host {
 
   quit(): void { this.quitting = true; this.wanted = true }
 
-  rumble(strength: number, seconds: number): void { this.gamepads.rumble(strength, performance.now() + seconds * 1000) }
+  rumble(strength: number, seconds: number, player: number | null): void {
+    const only = player === null ? null : this.pads.idOf(player)
+    if (only !== undefined) this.gamepads.rumble(strength, performance.now() + seconds * 1000, only)
+  }
+  setCursor(cursor: SystemCursor | CursorPixels): void { this.window.setCursor(cursor) }
+  async lock(on: boolean): Promise<boolean> { return this.window.lock(on) }
+  screens(): Screen[] { return this.window.screens.map(({ inner: _, ...screen }) => screen) }
+  toScreen(index: number): void { this.window.toScreen(index) }
   readonly canFullscreen = true
   setFullscreen(on: boolean): void { this.window.setFullscreen(on) }
 
@@ -169,6 +192,7 @@ const load = async (path: string): Promise<Uint8Array> => new Uint8Array(await B
 const fileOf = (name: string) => join(process.env.APPDATA ?? '.', 'glyde', `${name}.json`)
 
 setPlatform({
+  clipboard,
   memory: {
     read: (name) => (existsSync(fileOf(name)) ? readFileSync(fileOf(name), 'utf8') : null),
     write(name, text) {

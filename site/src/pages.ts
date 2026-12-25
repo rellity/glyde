@@ -21,6 +21,7 @@ import { Story } from './demos/story'
 import { Swarm } from './demos/swarm'
 import { Fireflies } from './demos/lens'
 import { Water } from './demos/water'
+import { Players } from './demos/players'
 import { Paint } from './demos/paint'
 import { Tumble } from './demos/tumble'
 import { Car } from './demos/car'
@@ -46,6 +47,7 @@ import story from './demos/story.ts?source'
 import swarm from './demos/swarm.ts?source'
 import fireflies from './demos/lens.ts?source'
 import water from './demos/water.ts?source'
+import players from './demos/players.ts?source'
 import paint from './demos/paint.ts?source'
 import tumble from './demos/tumble.ts?source'
 import car from './demos/car.ts?source'
@@ -144,7 +146,7 @@ const entries: Entry[] = [
     demo: Move, hint: 'Click somewhere, or use the arrow keys.', note: 'The target ring and the player are both entities. `step` decides where to go.', source: [move],
   },
   {
-    id: 'input', group: 'World', title: 'Keys and gamepads',
+    id: 'input', group: 'World', title: 'Keys, gamepads and the mouse',
     lead: 'Give names to what the player can do, and ask for those. Keyboard, gamepad and touch then work the same way.',
     body: [
       { code: "class Level extends Scene {\n  actions = {\n    left: ['ArrowLeft', 'KeyA', 'StickLeft'],\n    right: ['ArrowRight', 'KeyD', 'StickRight'],\n    jump: ['Space', 'PadA'],\n  }\n  step() {\n    const speed = this.input.axis('left', 'right') * 120\n    if (this.input.pressed('jump')) console.log('Up!', speed)\n  }\n}" },
@@ -158,6 +160,18 @@ const entries: Entry[] = [
       { h: 'Names of keys' },
       'Keys are named by their place, so `KeyW` is the same key on every keyboard. Those of a gamepad are `PadA`, `PadB`, `PadX`, `PadY`, `PadL1`, `PadR1`, `PadL2`, `PadR2`, `PadUp`, `PadDown`, `PadLeft`, `PadRight`, `PadStart`, `PadSelect`, `PadL3` and `PadR3`. The sticks are `StickLeft`, `StickRight`, `StickUp` and `StickDown`, and `Stick2Left` and so on. You can use all of these without actions too.',
       'On a gamepad, the stick, the arrows and A also move through menus: any box with `.arrows()`. The game does not see those presses.',
+      { h: 'Several players' },
+      'So far everyone plays together: any gamepad moves the hero. For a game with several players, ask each gamepad for itself. They use the same actions:',
+      { code: "class Arena extends Scene {\n  actions = { left: ['KeyA', 'StickLeft'], right: ['KeyD', 'StickRight'], join: ['Enter', 'PadStart'] }\n  step() {\n    for (const player of this.input.players) {     // who is connected\n      if (player.pressed('join')) player.rumble(0.5)\n      const speed = player.axis('left', 'right')\n    }\n    this.input.keyboard.axis('left', 'right')      // only the keyboard\n  }\n}" },
+      'A gamepad keeps its number while it is connected: `input.player(0)` is the first. Browsers tell about one only after a button was pressed on it. `keyDown(code, player)` gets the number too.',
+      'Two can share a keyboard. `with` listens to the same keys with other actions:',
+      { code: "class Duel extends Scene {\n  actions = { left: ['KeyA'], right: ['KeyD'] }\n  second = this.input.with({ left: ['ArrowLeft'], right: ['ArrowRight'] })\n  step() { return this.second.axis('left', 'right') }\n}" },
+      { h: 'Mouse, letters and files' },
+      { code: "class Map extends Scene {\n  wheel(p: Pointer, dy: number) { this.camera.zoom *= Math.exp(-dy / 500) }\n  pointerMove(p: Pointer) { this.camera.x -= p.dx }     // how far it came\n  typed(text: string) { console.log(text) }              // letters with capitals and accents\n  async dropped(files: DroppedFile[], p: Pointer) {      // files from the desktop\n    const sheet = new Sheet(files[0].url)\n    await sheet.load()\n    this.world.spawn(Transform.with(p), Sprite.with({ sheet }))\n  }\n}" },
+      'The interface comes first in all of these. For names and other longer text, use `input()`, which also works on phones. On Windows, dropped pictures have to be PNG files.',
+      { code: "class Shooter extends Scene {\n  turn = 0\n  enter() { this.game.cursor = 'crosshair' }       // or 'none', 'grab', { sheet, frame, x, y }\n  async pointerDown() { await this.game.lockPointer() }\n  pointerMove(p: Pointer) { if (this.game.pointerLocked.value) this.turn += p.dx / 300 }\n}" },
+      '`lockPointer` hides the mouse and gives its movement without an end. The player can take it back with Escape in browsers, or by switching to another window, so open your pause menu when `game.pointerLocked` turns false. Phones cannot do it, and then the call gives `false`.',
+      { code: "async function share(game: Game, code: string) {\n  const done = await game.clipboard.write(code)\n  const other = await game.clipboard.read()       // null if it is not allowed\n}" },
       { h: 'Letting players choose' },
       'Actions can be a signal. With `saved`, the choice is still there the next time:',
       { code: "const keys = saved('my-game/keys', { jump: ['Space', 'PadA'] })\n\nclass Level extends Scene {\n  actions = keys\n  keyDown(code: string) {\n    // For example while a menu asks for a new key.\n    keys.value = { ...keys.value, jump: [code] }\n  }\n}" },
@@ -169,7 +183,7 @@ const entries: Entry[] = [
       'A button with `.held()` tells when a finger goes down on it and when it lets go. Pass that on, and it counts like a key:',
       { code: "const Jump = (scene: Scene) =>\n  button({ width: 64, height: 64 }, () => {}, 'Jump').held((on) => {\n    if (on) scene.input.press('jump')\n    else scene.input.release('jump')\n  })" },
     ],
-    demo: Move, hint: 'Use the arrow keys, W A S D or a gamepad.', note: 'The same demo as for scenes. Here, look at `actions`.', source: [move],
+    demo: Players, hint: 'W A S D, the arrow keys, and gamepads. The wheel changes the size.', note: 'Connect a gamepad and press a button on it to get a ball.', source: [players],
   },
   {
     id: 'entities', group: 'World', title: 'Entities and systems',
@@ -673,6 +687,8 @@ const entries: Entry[] = [
       { code: '# a name for the system, which must stay the same for updates, and a key of your own\nGLYDE_KEY_PASSWORD=secret bunx glyde build android mygame --id com.example.mygame --key my.keystore' },
       'Without `--key` it is signed with a key for tests, which is fine for your own phone. The version comes from the `package.json` of the game. In your `Window`, `icon` is the picture for the app, and `orientation` says how to hold the phone:',
       { code: "import iconPng from './icon.png'\n\nclass Main implements Window {\n  title = 'My Game'\n  icon = iconPng\n  orientation = 'landscape' as const\n  main(game: Game) { game.go(Scene) }\n}" },
+      { h: 'The window' },
+      'On Windows, `width`, `height`, `minSize` and `resizable` are for the window. `icon` is a PNG file for its corner and the task bar. In a browser it is the icon of the tab. `game.screens` lists the monitors, and `game.toScreen(1)` moves the window to the second one.',
       { h: 'The full screen' },
       '`game.fullscreen` is a signal. Set it, or read it for a switch in your options. It also changes when the player uses F11 or Esc:',
       { code: "const Full = (game: Game) => when(() => game.canFullscreen, () =>\n  button({}, () => { game.fullscreen.value = !game.fullscreen.value },\n    text(() => (game.fullscreen.value ? 'Window' : 'Full screen'))))" },
@@ -702,11 +718,13 @@ const entries: Entry[] = [
     body: [
       { h: 'Game' },
       { list: [
-        ['Window', 'What your entry class implements: `main(game)`, `title`, `description`, `width`, `height`, `icon`, `orientation`, `parent`, `splash()`, `failed()`.'],
-        ['Game', 'The running game: `scene`, `go()`, `picture()`, `stop()`, `quit()` and `canQuit` for programs and apps, `wake()`, `audio`, `input`, `debug`.'],
+        ['Window', 'What your entry class implements: `main(game)`, `title`, `description`, `width`, `height`, `minSize`, `resizable`, `icon`, `orientation`, `parent`, `splash()`, `failed()`.'],
+        ['Game', 'The running game: `scene`, `go()`, `picture()`, `cursor`, `lockPointer()`, `pointerLocked`, `clipboard`, `screens`, `toScreen()`, `make()` for a scene inside another, `stop()`, `quit()` and `canQuit` for programs and apps, `wake()`, `audio`, `input`, `debug`.'],
         ['web', 'From `glyde/web`. Put `@web` on the `ui()` of a splash scene, and web builds have it in the page as HTML. `@web(page)` gives browsers the interface that the function `page` returns.'],
         ['Scene, SceneClass, Camera, FollowOptions', 'One screen, its type, and what it looks at.'],
-        ['Input, Actions, Pointer', 'Keys and gamepads, names for them, and what pointer events carry.'],
+        ['Input, Actions, Player, Keys', 'Keys and gamepads, names for them, one gamepad for itself, and the same keys with other names.'],
+        ['Pointer, DroppedFile', 'What the mouse, fingers and dropped files bring.'],
+        ['Cursor, SystemCursor, Clipboard, Screen', 'How the mouse looks, text for other programs, and the monitors.'],
         ['saved', 'A signal that is still there the next time the game starts.'],
         ['simulate', 'Runs a scene without a screen.'],
       ] },
