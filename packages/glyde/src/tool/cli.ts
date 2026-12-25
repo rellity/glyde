@@ -2,6 +2,7 @@
 import { mkdirSync } from 'node:fs'
 import { basename, join, relative, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
+import { buildAndroid } from './android'
 import { build, findProject } from './build'
 import { serve } from './serve'
 
@@ -9,11 +10,15 @@ const HELP = `glyde web <folder> [--port 5173]     serve the game, and reload wh
 glyde native <folder>                open the game in a window (on Windows)
 glyde build web <folder> [--out dir]
 glyde build native <folder> [--out game.exe]     from any system
+glyde build android <folder> [--out game.apk] [--id com.example.game] [--key my.keystore]
 
 The folder can be relative, and anywhere on the computer. Without one, it is the game you are in.`
 
-const { values, positionals } = parseArgs({ allowPositionals: true, options: { port: { type: 'string' }, out: { type: 'string' }, dev: { type: 'boolean' } } })
+const { values, positionals } = parseArgs({ allowPositionals: true, options: { port: { type: 'string' }, out: { type: 'string' }, dev: { type: 'boolean' }, id: { type: 'string' }, key: { type: 'string' } } })
 const [command, ...rest] = positionals
+
+/** Whichever is easier to read. */
+const shortest = (path: string) => [relative('.', resolve(path)) || '.', resolve(path)].sort((a, b) => a.length - b.length)[0]
 
 try {
   if (command === 'web') {
@@ -33,9 +38,12 @@ try {
     // The compiler adds this by itself, and then the file would not be where it is looked for.
     if (rest[0] === 'native' && !/\.exe$/i.test(out)) out += '.exe'
     const { report } = await build({ root, target: rest[0], out, dev: values.dev })
-    // Whichever is easier to read.
-    const [short] = [relative('.', resolve(out)) || '.', resolve(out)].sort((a, b) => a.length - b.length)
-    console.log(`${short}\n  ${report}`)
+    console.log(`${shortest(out)}\n  ${report}`)
+  } else if (command === 'build' && rest[0] === 'android') {
+    const root = findProject(rest[1])
+    const out = values.out ?? join(root, 'dist', `${basename(root)}.apk`)
+    const { report } = await buildAndroid({ root, out, dev: values.dev, id: values.id, key: values.key })
+    console.log(`${shortest(out)}\n  ${report}`)
   } else {
     console.log(HELP)
     process.exit(command ? 1 : 0)

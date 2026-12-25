@@ -22,6 +22,8 @@ export class Atlas {
   size = 2048
   dirtyTop = 0
   dirtyBottom = 0
+  /** Text on a canvas found no room. The game then starts it over. */
+  full = false
   private cache = new Map<string, Glyphs>()
   private shelf = { x: 0, y: 0, height: 0 }
 
@@ -57,6 +59,7 @@ export class Atlas {
   /** Forget everything, optionally with more room. */
   reset(size = this.size): void {
     this.cache.clear()
+    this.full = false
     this.shelf = { x: 0, y: 0, height: 0 }
     this.dirtyTop = this.dirtyBottom = 0
     this.size = size

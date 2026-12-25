@@ -21,6 +21,7 @@ import { Story } from './demos/story'
 import { Swarm } from './demos/swarm'
 import { Fireflies } from './demos/lens'
 import { Water } from './demos/water'
+import { Paint } from './demos/paint'
 import { Tumble } from './demos/tumble'
 import { Car } from './demos/car'
 import balls from './demos/balls.ts?source'
@@ -45,6 +46,7 @@ import story from './demos/story.ts?source'
 import swarm from './demos/swarm.ts?source'
 import fireflies from './demos/lens.ts?source'
 import water from './demos/water.ts?source'
+import paint from './demos/paint.ts?source'
 import tumble from './demos/tumble.ts?source'
 import car from './demos/car.ts?source'
 
@@ -440,6 +442,38 @@ const entries: Entry[] = [
     demo: Comets, hint: 'Watch what happens where they meet.', note: 'Two backdrops, a line, and three comets with trails that glow.', source: [comets],
   },
   {
+    id: 'pen', group: 'World', title: 'Drawing by hand', headline: 'Draw by hand',
+    lead: 'Circles, lines and text without entities, masks, and pictures that you draw into.',
+    body: [
+      'Some things are easier to draw again in every frame than to keep as entities: a health bar, an aiming line, a small map. Give your scene a method `draw`. It gets a `Pen`, and draws over everything in the world:',
+      { code: "class Hunt extends Scene {\n  hero = this.world.spawn(Transform)\n  health = 0.7\n  draw(g: Pen) {\n    const { x, y } = g.place(this.hero)    // where it is in this frame\n    g.rect(x, y - 30, 40, 5, '#00000080', { radius: 2 })\n    g.rect(x - 20 + this.health * 20, y - 30, this.health * 40, 5, '#5ad17a', { radius: 2 })\n    g.line([x, y, x + 80, y], '#ffffff80', { width: 2 })\n    g.text('Run!', x, y - 44, { size: 14 })\n  }\n}" },
+      'x and y are always the middle. There is also `circle`, `polygon`, `image` for a frame of a sheet, and `mesh`. To draw between other things, give an entity a `Drawn`. 0, 0 is then its `Transform`, and it turns along:',
+      { code: "world.spawn(Transform, Drawn.with({ z: 1, draw: (g) => g.circle(0, 0, 8, '#ffd60a') }))" },
+      { h: 'Places, masks and blending' },
+      'These three take a function, and count for everything that it draws:',
+      { code: "class Cave extends Scene {\n  draw(g: Pen) {\n    g.at({ x: 100, rotation: 0.5, scale: 2 }, () => g.rect(0, 0, 10, 10, '#fff'))\n\n    // dark everywhere, except around the lamp\n    g.mask((m) => m.circle(0, 0, 80, '#fff'), () => g.rect(0, 0, 900, 900, '#000000d0'), { outside: true })\n\n    // blue evening light\n    g.blend('multiply', () => g.rect(0, 0, 900, 900, '#8090d0'))\n  }\n}" },
+      'What is half clear in a mask shows half of what is drawn. One mask can be in another. Each needs a picture as large as the screen, so use a few, and not one for every enemy.',
+      { list: [
+        ["'add'", 'Light. The same as `glow`.'],
+        ["'multiply'", 'Shade, or ink on paper. White changes nothing.'],
+        ["'screen'", 'Softer light, that never gets brighter than white.'],
+        ["'erase'", 'Takes away what is on a `Canvas`.'],
+      ] },
+      { h: 'A picture to draw into' },
+      'What you draw on a `Canvas` stays there. So it can collect footprints, paint or scorch marks, thousands of them, and still costs as much as one picture. It is a `Sheet`: show it with a `Sprite`, with `image()` in the interface, or as particles.',
+      { code: "const ground = new Canvas(1024, 512)    // 0, 0 is its corner, and a unit is a pixel\nground.clear('#e8f0ff')\nworld.spawn(Transform, Sprite.with({ sheet: ground, z: -10 }))\n\nconst step = (x: number, y: number) =>\n  ground.draw((g) => g.circle(x + 512, y + 256, 3, '#b8c8e8'))" },
+      'After a new graphics driver, for example, a browser loses what is on it. Pass `restore: (g) => …` to draw what matters again. `free()` gives its memory back.',
+      { h: 'Bent pictures' },
+      'A `Mesh` puts a picture on triangles. `grid` makes an even net of them, and your function says where each point is:',
+      { code: "import flagPng from './flag.png'\n\nclass Fort extends Scene {\n  assets = [new Sheet(flagPng)]\n  flag = this.world.spawn(Transform, Mesh.with({ sheet: this.assets[0] }))\n  time = 0\n  frame(dt: number) {\n    this.time += dt\n    Object.assign(this.flag.get(Mesh), grid(12, 6, (u, v) =>\n      [u * 90, v * 50 + Math.sin(u * 6 - this.time * 4) * u * 6]))\n  }\n}" },
+      'With `colors`, one for each point, it also makes soft gradients, with or without a picture.',
+      { h: 'Pixels and screenshots' },
+      { code: "const map = Sheet.empty(64, 64)          // or a Sheet from a file\nmap.setPixel(3, 5, '#5ad17a')\nmap.getPixel(3, 5) === color('#5ad17a')\n\nasync function photo(game: Game) {\n  const picture = await game.picture()   // or of a canvas: game.picture(canvas)\n  await picture.save('My best round')    // a PNG file for the player\n  return picture.sheet()                 // or show it in the game\n}" },
+      'Reading a canvas takes until the graphics card is done, a few frames. Rules of your game should not wait for that: keep what they need in numbers, or in a small `Sheet.empty`.',
+    ],
+    demo: Paint, hint: 'Move the pointer to paint. A click changes the color.', note: 'The floor and the flag show the same canvas. The dark around the ball is a mask.', source: [paint],
+  },
+  {
     id: 'sound', group: 'World', title: 'Sound',
     lead: 'Play files, or make sounds from a formula.',
     body: [
@@ -618,10 +652,10 @@ const entries: Entry[] = [
     demo: Fireflies, hint: 'Click to blur all of it, or to keep the middle sharp.', note: 'Blur, glow and dark corners in one line.', source: [fireflies],
   },
   {
-    id: 'platforms', group: 'Ship it', title: 'Web and native',
+    id: 'platforms', group: 'Ship it', title: 'Web, Windows and Android',
     lead: 'A game imports only `glyde`. The build adds `glyde/web` or `glyde/native`, and never both.',
     body: [
-      { code: '# a folder of files for any web server\nbunx glyde build web mygame\n\n# a Windows program, from any system\nbunx glyde build native mygame\n\n# on Windows: open it in a window right away\nbunx glyde native mygame' },
+      { code: '# a folder of files for any web server\nbunx glyde build web mygame\n\n# a Windows program, from any system\nbunx glyde build native mygame\n\n# an app for Android phones, from any system\nbunx glyde build android mygame\n\n# on Windows: open it in a window right away\nbunx glyde native mygame' },
       'After bundling, the tool checks which files went in. If anything of the other platform is there, the build fails.',
       { h: 'Differences' },
       { list: [
@@ -633,6 +667,12 @@ const entries: Entry[] = [
       ], plain: true },
       { h: 'The Windows program' },
       'It is one file of about 110 MB, because it contains the Bun runtime. It is not signed, so Windows may warn about it. F11 and Alt+Enter fill the screen. `width` and `height` in your `Window` set the size of the window.',
+      { h: 'The Android app' },
+      'It is the web version in an app of about 0.1 MB plus your pictures and sounds. It fills the screen, works without a network, and keeps saved values. The back button is the Escape key for your game. When nobody looks at it, it stands still and is silent. Gamepads work, and `game.quit()` too.',
+      'To build it, you need Java (17 or later) and the Android SDK, which comes with Android Studio. A phone needs Android 12 or later in practice, because older ones have no WebGPU. The page is then shown by the "Android System WebView", which updates itself.',
+      { code: '# a name for the system, which must stay the same for updates, and a key of your own\nGLYDE_KEY_PASSWORD=secret bunx glyde build android mygame --id com.example.mygame --key my.keystore' },
+      'Without `--key` it is signed with a key for tests, which is fine for your own phone. The version comes from the `package.json` of the game. In your `Window`, `icon` is the picture for the app, and `orientation` says how to hold the phone:',
+      { code: "import iconPng from './icon.png'\n\nclass Main implements Window {\n  title = 'My Game'\n  icon = iconPng\n  orientation = 'landscape' as const\n  main(game: Game) { game.go(Scene) }\n}" },
       { h: 'The full screen' },
       '`game.fullscreen` is a signal. Set it, or read it for a switch in your options. It also changes when the player uses F11 or Esc:',
       { code: "const Full = (game: Game) => when(() => game.canFullscreen, () =>\n  button({}, () => { game.fullscreen.value = !game.fullscreen.value },\n    text(() => (game.fullscreen.value ? 'Window' : 'Full screen'))))" },
@@ -662,8 +702,8 @@ const entries: Entry[] = [
     body: [
       { h: 'Game' },
       { list: [
-        ['Window', 'What your entry class implements: `main(game)`, `title`, `description`, `width`, `height`, `parent`, `splash()`, `failed()`.'],
-        ['Game', 'The running game: `scene`, `go()`, `stop()`, `quit()` and `canQuit` for native games, `wake()`, `audio`, `input`, `debug`.'],
+        ['Window', 'What your entry class implements: `main(game)`, `title`, `description`, `width`, `height`, `icon`, `orientation`, `parent`, `splash()`, `failed()`.'],
+        ['Game', 'The running game: `scene`, `go()`, `picture()`, `stop()`, `quit()` and `canQuit` for programs and apps, `wake()`, `audio`, `input`, `debug`.'],
         ['web', 'From `glyde/web`. Put `@web` on the `ui()` of a splash scene, and web builds have it in the page as HTML. `@web(page)` gives browsers the interface that the function `page` returns.'],
         ['Scene, SceneClass, Camera, FollowOptions', 'One screen, its type, and what it looks at.'],
         ['Input, Actions, Pointer', 'Keys and gamepads, names for them, and what pointer events carry.'],
@@ -697,6 +737,9 @@ const entries: Entry[] = [
         ['Light, Seen, Sight', 'Lamps, things that are only drawn where somebody can see them, and whose eyes.'],
         ['Line, line, LineOptions, Trail, trails', 'Lines, and what fast things leave behind.'],
         ['Polygon, polygon, PolygonOptions', 'Filled shapes with any number of corners, and the ground of hills.'],
+        ['Pen, Drawn, PenFill, PenImage, PenText, PenPlace, BlendMode', 'Drawing by hand, for a scene or for one entity, and the options for it.'],
+        ['Canvas, CanvasOptions, Picture', 'A picture to draw into, and a copy of one or of the screen.'],
+        ['Mesh, MeshShape, grid', 'Pictures bent into any shape, and even nets for them.'],
         ['Backdrop', 'Pictures far away.'],
         ['fade, wipe, iris, transition, Transition, TransitionOptions, Stage', 'What covers the picture between two scenes.'],
         ['Script, Wait, Task, tween, ease, Ease', 'Things that happen in order.'],

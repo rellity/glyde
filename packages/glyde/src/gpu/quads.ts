@@ -1,5 +1,6 @@
 import type { Color } from '../core/color'
 import type { View } from '../platform'
+import type { Atlas } from './atlas'
 import type { Shader } from './shader'
 import type { Sheet } from './sheet'
 
@@ -13,8 +14,18 @@ export type Rect = readonly [left: number, top: number, right: number, bottom: n
 export const NO_CLIP: Rect = [-1e9, -1e9, 1e9, 1e9]
 export const NO_UV: Rect = [0, 0, 0, 0]
 
-/** `pieces` are parts of polygons, which another program draws. */
-export interface Batch { shader: Shader | null; sheet: Sheet | null; pieces: boolean; start: number; count: number }
+/** Which program draws them. Polygons and bent pictures have their own, because in a common one they would make everything else slower. */
+export const PROGRAM = { quads: 0, pieces: 1, mesh: 2 } as const
+/** How something meets what is below it. Light, which adds to it, is a part of each quad: see GLOW. */
+export const BLENDS = ['normal', 'multiply', 'screen', 'erase'] as const
+export type Mixing = (typeof BLENDS)[number]
+
+export interface Batch { shader: Shader | null; sheet: Sheet | null; program: number; blend: Mixing; /** Which of the masks, or -1. */ mask: number; start: number; count: number }
+
+/** Shapes that say where other quads can be seen. `inside` is the mask that they are themselves seen through, or -1. */
+export interface Mask { quads: Quads; inside: number }
+/** Text for a list that has no atlas yet, with the number of the quad that comes after it. */
+export interface Word { before: number; blend: Mixing; mask: number; write(quads: Quads, atlas: Atlas): boolean }
 
 /** A list of quads to draw, in order. Consecutive quads with the same shader and image share a draw call. */
 export class Quads {
@@ -22,10 +33,20 @@ export class Quads {
   batches: Batch[] = []
   floats = new Float32Array(STRIDE * 256)
   private words = new Uint32Array(this.floats.buffer)
+  /** For the quads that follow. */
+  blend: Mixing = 'normal'
+  mask = -1
+  masks: Mask[] = []
+  /** Text that is still missing. */
+  missing: Word[] = []
 
   clear(): void {
     this.count = 0
     this.batches.length = 0
+    this.blend = 'normal'
+    this.mask = -1
+    if (this.masks.length) this.masks = []
+    if (this.missing.length) this.missing = []
   }
 
   add(
@@ -42,16 +63,37 @@ export class Quads {
     f[at + 12] = clip[0]; f[at + 13] = clip[1]; f[at + 14] = clip[2]; f[at + 15] = clip[3]
     w[at + 16] = fill; w[at + 17] = fillTo; w[at + 18] = border
     f[at + 19] = angle; f[at + 20] = kind
-    this.join(shader, sheet, (kind & 7) === KIND.piece)
+    this.join(shader, sheet, (kind & 7) === KIND.piece ? PROGRAM.pieces : PROGRAM.quads)
+  }
+  /**
+   * A triangle of a picture: corners, places in the picture, and a color for each corner. `sides` has a bit for each side that is an edge and not
+   * a seam: a to b, b to c, c to a.
+   */
+  bend(
+    ax: number, ay: number, bx: number, by: number, cx: number, cy: number, au: number, av: number, bu: number, bv: number, cu: number, cv: number,
+    a: Color, b: Color, c: Color, sides: number, glow: boolean, sheet: Sheet | null, frame: Rect,
+  ): void {
+    if ((bx - ax) * (cy - ay) - (by - ay) * (cx - ax) < 0) {
+      this.bend(ax, ay, cx, cy, bx, by, au, av, cu, cv, bu, bv, a, c, b, (sides & 1) * 4 + (sides & 2) + (sides & 4) / 4, glow, sheet, frame)
+      return
+    }
+    const at = this.room(), f = this.floats, w = this.words
+    f[at] = ax; f[at + 1] = ay; f[at + 2] = bx; f[at + 3] = by
+    f[at + 4] = cx; f[at + 5] = cy; f[at + 6] = cu; f[at + 7] = cv
+    f[at + 8] = au; f[at + 9] = av; f[at + 10] = bu; f[at + 11] = bv
+    f[at + 12] = frame[0]; f[at + 13] = frame[1]; f[at + 14] = frame[2]; f[at + 15] = frame[3]
+    w[at + 16] = a; w[at + 17] = b; w[at + 18] = c
+    f[at + 19] = sides + (sheet ? 16 + (sheet.smooth ? 8 : 0) : 0); f[at + 20] = glow ? GLOW : 0
+    this.join(null, sheet, PROGRAM.mesh)
   }
   /** One that another list has. */
-  take(from: Quads, i: number, shader: Shader | null, sheet: Sheet | null): void {
+  take(from: Quads, i: number, shader: Shader | null, sheet: Sheet | null, program: number = (from.floats[i * STRIDE + 20] & 7) === KIND.piece ? PROGRAM.pieces : PROGRAM.quads): void {
     const at = this.room(), o = i * STRIDE
     const f = this.floats, g = from.floats
     // Not as numbers: some of them are colors, and as numbers they could change.
     for (let k = 0; k < STRIDE; k++) if (k < 16 || k > 18) f[at + k] = g[o + k]
     this.words[at + 16] = from.words[o + 16]; this.words[at + 17] = from.words[o + 17]; this.words[at + 18] = from.words[o + 18]
-    this.join(shader, sheet, (g[o + 20] & 7) === KIND.piece)
+    this.join(shader, sheet, program)
   }
   /** Change the three colors of a quad. */
   recolor(i: number, change: (color: Color) => Color): void { for (let k = 16; k < 19; k++) this.words[i * STRIDE + k] = change(this.words[i * STRIDE + k]) }
@@ -67,21 +109,50 @@ export class Quads {
     }
     return at
   }
-  private join(shader: Shader | null, sheet: Sheet | null, pieces: boolean): void {
-    const last = this.batches[this.batches.length - 1]
+  private join(shader: Shader | null, sheet: Sheet | null, program: number): void {
+    const { blend, mask } = this, last = this.batches[this.batches.length - 1]
     // Quads without an image can join any batch that has one.
-    if (last && last.shader === shader && last.pieces === pieces && (sheet === null || last.sheet === null || last.sheet === sheet)) {
+    if (last && last.shader === shader && last.program === program && last.blend === blend && last.mask === mask && (sheet === null || last.sheet === null || last.sheet === sheet)) {
       last.sheet ??= sheet
       last.count++
-    } else this.batches.push({ shader, sheet, pieces, start: this.count, count: 1 })
+    } else this.batches.push({ shader, sheet, program, blend, mask, start: this.count, count: 1 })
     this.count++
   }
 }
 
+/** The same list with the text that was missing, or null if there is no room for it in the atlas. */
+export function settled(quads: Quads, atlas: Atlas): Quads | null {
+  const masks: Mask[] = []
+  for (const m of quads.masks) {
+    const own = settled(m.quads, atlas)
+    if (!own) return null
+    masks.push({ ...m, quads: own })
+  }
+  if (!quads.missing.length) { quads.masks = masks; return quads }
+  const out = new Quads(), words = [...quads.missing]
+  out.masks = masks
+  const write = (before: number): boolean => {
+    while (words.length && words[0].before <= before) {
+      const w = words.shift()!
+      out.blend = w.blend; out.mask = w.mask
+      if (!w.write(out, atlas)) return false
+    }
+    return true
+  }
+  for (const b of quads.batches) {
+    for (let i = b.start; i < b.start + b.count; i++) {
+      if (!write(i)) return null
+      out.blend = b.blend; out.mask = b.mask
+      out.take(quads, i, b.shader, b.sheet, b.program)
+    }
+  }
+  return write(Infinity) ? out : null
+}
+
 const covering = new Quads()
-/** One quad over the whole picture, for a filter. */
-export function cover(width: number, height: number, shader: Shader): { quads: Quads; view: View } {
+/** One quad over the whole picture, for a filter, or with a sheet. */
+export function cover(width: number, height: number, shader: Shader | null, sheet: Sheet | null = null): { quads: Quads; view: View } {
   covering.clear()
-  covering.add(KIND.shape, width / 2, height / 2, width / 2, height / 2, 0xffffffff, NO_CLIP, 0, 0, 0, 0, 0, 0xffffffff, 0, NO_UV, shader)
+  covering.add(KIND.shape, width / 2, height / 2, width / 2, height / 2, 0xffffffff, NO_CLIP, 0, 0, 0, 0, 0, 0xffffffff, 0, NO_UV, shader, sheet)
   return { quads: covering, view: { scale: 1, x: 0, y: 0 } }
 }

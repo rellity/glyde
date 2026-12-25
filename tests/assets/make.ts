@@ -1,6 +1,6 @@
 // Draws the files for tests/assets.mjs: bun tests/assets/make.ts
 import { writeAseprite } from '../aseprite'
-import { writePng } from '../../packages/glyde/src/tool/aseprite'
+import { writePng } from '../../packages/glyde/src/native/png'
 
 const paint = (w: number, h: number, at: (x: number, y: number) => number[]) => Array.from({ length: w * h }, (_, i) => at(i % w, Math.floor(i / w))).flat()
 const face = (x: number, y: number) => (Math.hypot(x - 7.5, y - 7.5) > 7.5 ? [0, 0, 0, 0] : [255, 170, 40, 255])

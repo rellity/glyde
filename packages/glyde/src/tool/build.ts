@@ -46,6 +46,7 @@ export async function toHlsl(paint: string): Promise<string> {
     return code
       .replace(/(gl_atlas : register\()[^)]*/, '$1t1')
       .replace(/(gl_image : register\()[^)]*/, '$1t0')
+      .replace(/(gl_mask : register\()[^)]*/, '$1t2')
   } catch (error) {
     throw new Error(`The GPU would not accept this shader: ${(error as { formatted?: string }).formatted ?? error}`)
   }
@@ -185,8 +186,20 @@ async function hideConsole(exe: string): Promise<string> {
 }
 
 /** Text that the Window class sets. Search engines and tabs like to know it before the game runs. */
-async function field(root: string, name: string): Promise<string | undefined> {
+export async function field(root: string, name: string): Promise<string | undefined> {
   return (await Bun.file(join(root, 'src/main.ts')).text()).match(new RegExp(`\\b${name}\\s*=\\s*(['"\`])(.*?)\\1`))?.[2]
+}
+
+/** The picture that `icon` of the Window is imported from. */
+export async function iconOf(root: string): Promise<string | null> {
+  const path = join(root, 'src/main.ts')
+  const { main, body } = await read(path)
+  const icon = member(main, 'icon')
+  if (icon?.type !== 'ClassProperty' || icon.value?.type !== 'Identifier') return null
+  const { name } = icon.value
+  const from = body.flatMap((n) => (n.type === 'ImportDeclaration' && n.specifiers.some((s) => s.local.name === name) ? [n.source.value] : []))[0]
+  if (!from || !/\.png$/i.test(from)) throw new Error('`icon` in src/main.ts has to be a picture: import icon from \'./icon.png\'')
+  return Bun.resolveSync(from, dirname(path))
 }
 
 /** What a page shows before the game: the splash of the engine on a color, or a scene. */

@@ -3,16 +3,23 @@
 
 import { channels, type Color } from '../core/color'
 import { Atlas } from '../gpu/atlas'
-import { cover, STRIDE, type Quads } from '../gpu/quads'
+import { Canvas } from '../gpu/canvas'
+import { BLENDS, cover, PROGRAM, settled, STRIDE, type Mixing, type Quads } from '../gpu/quads'
 import type { Lens } from '../gpu/lens'
 import { Shader } from '../gpu/shader'
 import type { Sheet } from '../gpu/sheet'
-import type { Drawer, View } from '../platform'
+import type { Drawer, Pixels, View } from '../platform'
 import { ascii, check, Com, fromSlot, library, P, ptr, Struct, toArrayBuffer, u32, u64, i32, VOID, WindowsError, type Pointer } from './ffi'
 import { GdiInk } from './gdi'
 
 const RGBA8 = 28
-const ONE = 2, REST = 6 /* one minus source alpha */, ADD = 1
+const ZERO = 1, ONE = 2, SCREEN = 4 /* one minus source color */, REST = 6 /* one minus source alpha */, BELOW = 9 /* what is there */, ADD = 1
+/** What each way of blending takes of the new color, and what it leaves of the old one, and then the same for alpha. */
+const FACTORS: Record<Mixing, [number, number, number, number]> = {
+  normal: [ONE, REST, ONE, REST], multiply: [BELOW, REST, ZERO, ONE], screen: [ONE, SCREEN, ONE, REST], erase: [ZERO, REST, ZERO, REST],
+}
+/** The entry of each program, by its number. */
+const ENTRIES = [['gl_vertex', 'gl_fragment'], ['gl_vertex', 'gl_piece'], ['gl_bend', 'gl_mesh']] as const
 const DYNAMIC = 0, VERTEX_BUFFER = 1, CONSTANT_BUFFER = 4, SHADER_RESOURCE = 8, RENDER_TARGET = 32
 
 interface Picture { width: number; height: number; texture: Com; view: Com; target: Com }
@@ -30,7 +37,12 @@ export class Direct3D implements Drawer {
   private target: Com | null = null
   private layout!: Com
   private programs = new Map<number, { vertex: Com; pixel: Com }>()
-  private images = new Map<number, Com>()
+  private images = new Map<number, { texture: Com; view: Com; version: number }>()
+  /** Those that were on screen before. Their pictures are here, and not in the ones above. */
+  private canvases = new Map<Canvas, Picture>()
+  private masks: (Picture | undefined)[] = []
+  private blends: Com[] = []
+  private last: Parameters<Drawer['draw']> | null = null
   private atlasTexture: { size: number; texture: Com; view: Com } | null = null
   private layers: { uniform: Com; quads: Com | null; size: number }[] = []
   /** The picture before a filter comes first, and then those of a lens. */
@@ -62,6 +74,9 @@ export class Direct3D implements Drawer {
     this.context = fromSlot(out, 2)
     this.programs.clear()
     this.images.clear()
+    for (const c of this.canvases.keys()) c.lost()
+    this.canvases.clear()
+    this.masks = []
     this.atlasTexture = null
     this.pictures = []
     this.layers = []
@@ -76,8 +91,10 @@ export class Direct3D implements Drawer {
   /** Settings that never change. */
   private state(): void {
     const { device, context } = this
-    const blend = new Struct(264).u32(8, 1, ONE, REST, ADD, ONE, REST, ADD, 15) // premultiplied alpha
-    context.call(35, [P, P, u32], VOID, device.make('A blend state', 20, [P], blend.bytes).ptr, null, 0xffffffff)
+    this.blends = BLENDS.map((mode) => {
+      const [from, to, alpha, rest] = FACTORS[mode]
+      return device.make('A blend state', 20, [P], new Struct(264).u32(8, 1, from, to, ADD, alpha, rest, ADD, 15).bytes)
+    })
     const raster = new Struct(40).u32(0, 3, 1).u32(24, 1) // solid, both sides
     context.call(43, [P], VOID, device.make('A rasterizer state', 22, [P], raster.bytes).ptr)
     context.call(24, [u32], VOID, 5) // triangle strip
@@ -94,14 +111,14 @@ export class Direct3D implements Drawer {
     return fromSlot(out)
   }
 
-  private program(shader: Shader, pieces = false) {
-    const id = pieces ? -1 : shader.id
+  private program(shader: Shader, program: number = PROGRAM.quads, masked = false) {
+    const id = (shader.id * 3 + program) * 2 + (masked ? 1 : 0)
     let p = this.programs.get(id)
     if (p) return p
     const { device } = this
     const code = shader.code('hlsl')
-    const vs = this.compile(code, 'gl_vertex', 'vs_5_0')
-    const ps = this.compile(code, pieces ? 'gl_piece' : 'gl_fragment', 'ps_5_0')
+    const vs = this.compile(code, ENTRIES[program][0], 'vs_5_0')
+    const ps = this.compile(code, ENTRIES[program][1] + (masked ? '_masked' : ''), 'ps_5_0')
     const vsCode = blob(vs), psCode = blob(ps)
     p = {
       vertex: device.make('A vertex shader', 12, [P, u64, P], vsCode, vsCode.length, null),
@@ -132,13 +149,17 @@ export class Direct3D implements Drawer {
   }
 
   private image(sheet: Sheet | null): Com {
-    const id = sheet?.pixels ? sheet.id : 0
-    let view = this.images.get(id)
-    if (!view) {
-      view = (id ? this.texture(sheet!.width, sheet!.height, sheet!.pixels) : this.texture(1, 1, new Uint8ClampedArray(4))).view
-      this.images.set(id, view)
+    if (sheet instanceof Canvas) { const on = this.canvases.get(sheet); if (on) return on.view }
+    const id = sheet?.pixels ? sheet.id : 0, version = id ? sheet!.version : 0
+    let known = this.images.get(id)
+    if (!known) {
+      known = { version, ...(id ? this.texture(sheet!.width, sheet!.height, sheet!.pixels) : this.texture(1, 1, new Uint8ClampedArray(4))) }
+      this.images.set(id, known)
+    } else if (known.version !== version) {
+      known.version = version
+      this.context.call(48, [P, u32, P, P, u32, u32], VOID, known.texture.ptr, 0, null, sheet!.pixels, sheet!.width * 4, 0)
     }
-    return view
+    return known.view
   }
 
   private targetView(): void {
@@ -157,38 +178,77 @@ export class Direct3D implements Drawer {
     this.context.call(33, [u32, P, P], VOID, 0, null, null)
     this.target?.release()
     this.target = null
-    for (const p of this.pictures.splice(0)) this.drop(p)
+    for (const p of [...this.pictures.splice(0), ...this.masks.splice(0)]) this.drop(p)
     this.swap.do('Resizing', 13, [u32, u32, u32, u32, u32], 0, width, height, 0, 0)
     this.targetView()
   }
 
   private drop(p: Picture | undefined): void { p?.target.release(); p?.view.release(); p?.texture.release() }
-  /** Something to draw on. */
-  private offscreen(i: number, width: number, height: number): Picture {
-    const old = this.pictures[i]
+  private picture(width: number, height: number): Picture {
+    const made = this.texture(width, height, null, SHADER_RESOURCE | RENDER_TARGET)
+    return { width, height, ...made, target: this.device.make('A render target', 9, [P, P], made.texture.ptr, null) }
+  }
+  /** Something to draw on, that is used again for the next frame. */
+  private offscreen(i: number, width: number, height: number, list = this.pictures): Picture {
+    const old = list[i]
     if (old?.width === width && old.height === height) return old
     this.drop(old)
-    const made = this.texture(width, height, null, SHADER_RESOURCE | RENDER_TARGET)
-    return (this.pictures[i] = { width, height, ...made, target: this.device.make('A render target', 9, [P, P], made.texture.ptr, null) })
+    return (list[i] = this.picture(width, height))
   }
 
-  draw(lists: { quads: Quads; view: View }[], background: Color, time: number, filter: Shader | null, lens: Lens | null, dpr: number): void {
+  /** Everything that is new on canvases. See the same in web/renderer.ts. */
+  private news(lists: { quads: Quads }[]): { on: Picture; quads: Quads; ground: Color | null }[] {
+    const out: { on: Picture; quads: Quads; ground: Color | null }[] = [], busy = new Set<Canvas>()
+    const visit = (canvas: Canvas) => {
+      if (busy.has(canvas) || canvas.freed) return
+      busy.add(canvas)
+      let on = this.canvases.get(canvas)
+      if (!on) this.canvases.set(canvas, (on = this.picture(canvas.width, canvas.height)))
+      const news = canvas.take()
+      if (!news) return
+      const quads = settled(news.quads, this.atlas)
+      if (!quads) { this.atlas.full = true; canvas.putBack(news); return }
+      within(quads)
+      out.push({ on, quads, ground: news.ground })
+    }
+    const within = (quads: Quads) => {
+      for (const b of quads.batches) if (b.sheet instanceof Canvas) visit(b.sheet)
+      for (const m of quads.masks) within(m.quads)
+    }
+    for (const l of lists) within(l.quads)
+    for (const [canvas, on] of this.canvases) {
+      if (!canvas.freed) visit(canvas)
+      else { this.drop(on); this.canvases.delete(canvas) }
+    }
+    return out
+  }
+
+  draw(...args: Parameters<Drawer['draw']>): void {
     if (!this.ok) return
+    this.last = args
+    this.render(this.target!, this.width, this.height, ...args)
+    // Waits for the screen, which sets the pace of the game.
+    const code = this.swap.call(8, [u32, u32], i32, 1, 0)
+    if (code < 0) this.lost(code)
+  }
+
+  private render(front: Com, width: number, height: number, ...[lists, background, time, filter, lens, dpr]: Parameters<Drawer['draw']>): void {
     const { context } = this
+    const news = this.news(lists)
     this.uploadAtlas()
-    const [r, g, b] = channels(background)
-    // The back buffer has to be set again after every present.
-    const { width, height } = this
+    const [r, g, b] = channels(background), ground = [r / 255, g / 255, b / 255, 1]
     let size: readonly [number, number] = [width, height]
-    const begin = (target: Com, to: readonly [number, number] = [width, height]) => {
+    // The back buffer has to be set again after every present.
+    const begin = (target: Com, to: readonly [number, number] = [width, height], clear: readonly number[] | null = ground) => {
       size = to
       context.call(44, [u32, P], VOID, 1, new Float32Array([0, 0, to[0], to[1], 0, 1]))
       context.call(33, [u32, P, P], VOID, 1, new BigUint64Array([BigInt(target.ptr)]), null)
-      context.call(50, [P, P], VOID, target.ptr, new Float32Array([r / 255, g / 255, b / 255, 1]))
+      if (clear) context.call(50, [P, P], VOID, target.ptr, new Float32Array(clear))
     }
     const screen = filter && this.offscreen(0, width, height)
     let next = 0
-    const show = ({ quads, view }: { quads: Quads; view: View }, picture?: Com) => {
+    /** `through` has the masks of the list, or one for all of it. */
+    const show = ({ quads, view }: { quads: Quads; view: View }, picture?: Com, through: readonly Com[] | Com = []) => {
       const i = next++
       const layer = (this.layers[i] ??= { uniform: this.buffer(32, CONSTANT_BUFFER), quads: null, size: 0 })
       if (!quads.count) return
@@ -206,36 +266,84 @@ export class Direct3D implements Drawer {
       context.call(16, [u32, u32, P], VOID, 0, 1, uniform)
       context.call(18, [u32, u32, P, P, P], VOID, 0, 1, new BigUint64Array([BigInt(layer.quads.ptr)]), new Uint32Array([STRIDE * 4]), new Uint32Array(1))
       for (const batch of quads.batches) {
-        const { vertex, pixel } = batch.pieces ? this.program(this.plain, true) : this.program(batch.shader ?? this.plain)
+        const mask = through instanceof Com ? through : through[batch.mask]
+        const { vertex, pixel } = this.program(batch.program === PROGRAM.quads && batch.shader ? batch.shader : this.plain, batch.program, mask !== undefined)
         context.call(11, [P, P, u32], VOID, vertex.ptr, null, 0)
         context.call(9, [P, P, u32], VOID, pixel.ptr, null, 0)
-        context.call(8, [u32, u32, P], VOID, 0, 2, new BigUint64Array([BigInt((picture ?? this.image(batch.sheet)).ptr), BigInt(this.atlasTexture!.view.ptr)]))
+        context.call(35, [P, P, u32], VOID, this.blends[BLENDS.indexOf(batch.blend)].ptr, null, 0xffffffff)
+        context.call(8, [u32, u32, P], VOID, 0, 3, new BigUint64Array([BigInt((picture ?? this.image(batch.sheet)).ptr), BigInt(this.atlasTexture!.view.ptr), BigInt(mask?.ptr ?? 0)]))
         context.call(21, [u32, u32, u32, u32], VOID, 4, batch.count, 0, batch.start)
       }
     }
+    let used = 0
+    /** Draws the masks of a list, each on a picture of its own. Those that are around others come first. */
+    const masksOf = ({ quads, view }: { quads: Quads; view: View }, size: readonly [number, number] = [width, height]): Com[] => {
+      const done: Com[] = []
+      for (const { quads: shape, inside } of quads.masks) {
+        const on = this.offscreen(used++, size[0], size[1], this.masks)
+        begin(on.target, size, [0, 0, 0, 0])
+        show({ quads: shape, view }, undefined, inside < 0 ? [] : done[inside])
+        done.push(on.view)
+      }
+      return done
+    }
+    const flat = { scale: 1, x: 0, y: 0 }
+    for (const { on, quads, ground } of news) {
+      const size = [on.width, on.height] as const, list = { quads, view: flat }
+      const masks = masksOf(list, size)
+      const [r, g, b, a] = channels(ground ?? 0)
+      begin(on.target, size, ground === null ? null : [r / 255 * a, g / 255 * a, b / 255 * a, a])
+      show(list, undefined, masks)
+    }
+    const masks = lists.map((l) => masksOf(l))
     if (lens) {
-      const { sizes, passes, last } = lens.plan(width, height, dpr), flat = { scale: 1, x: 0, y: 0 }
+      const { sizes, passes, last } = lens.plan(width, height, dpr)
       const pictures = sizes.map(([w, h], i) => this.offscreen(i + 1, w, h))
       begin(pictures[0].target)
-      show(lists[0])
+      show(lists[0], undefined, masks[0])
       for (const p of passes) {
         begin(pictures[p.to].target, sizes[p.to])
         show({ quads: p.quads, view: flat }, pictures[p.from].view)
       }
-      begin(screen?.target ?? this.target!)
+      begin(screen?.target ?? front)
       for (const p of last) show({ quads: p.quads, view: flat }, pictures[p.from].view)
-      for (const l of lists.slice(1)) show(l)
+      lists.slice(1).forEach((l, i) => show(l, undefined, masks[i + 1]))
     } else {
-      begin(screen?.target ?? this.target!)
-      for (const l of lists) show(l)
+      begin(screen?.target ?? front)
+      lists.forEach((l, i) => show(l, undefined, masks[i]))
     }
     if (screen) {
-      begin(this.target!)
+      begin(front)
       show(cover(width, height, filter), screen.view)
     }
-    // Waits for the screen, which sets the pace of the game.
-    const code = this.swap.call(8, [u32, u32], i32, 1, 0)
-    if (code < 0) this.lost(code)
+  }
+
+  async read(canvas: Canvas | null): Promise<Pixels> {
+    if (!this.ok || !this.last) throw new Error('There is no picture yet')
+    const { device, context } = this
+    let from: Picture
+    if (canvas) {
+      // With what is still waiting to be drawn on it.
+      const nowhere = this.picture(1, 1)
+      this.render(nowhere.target, 1, 1, [cover(canvas.width, canvas.height, null, canvas)], 0, 0, null, null, 1)
+      this.drop(nowhere)
+      from = this.canvases.get(canvas)!
+    } else {
+      from = this.picture(this.width, this.height)
+      this.render(from.target, from.width, from.height, ...this.last)
+    }
+    const { width, height } = from, READ = 0x20000, STAGING = 3
+    const copy = device.make('A copy', 5, [P, P], new Struct(44).u32(0, width, height, 1, 1, RGBA8, 1, 0, STAGING, 0, READ).bytes, null)
+    context.call(47, [P, P], VOID, copy.ptr, from.texture.ptr)
+    if (!canvas) this.drop(from)
+    const mapped = new BigUint64Array(2)
+    check('Reading the picture', context.call(14, [P, u32, u32, u32, P], i32, copy.ptr, 0, 1, 0, mapped))
+    const row = Number(mapped[1] & 0xffffffffn), bytes = new Uint8Array(toArrayBuffer(Number(mapped[0]) as Pointer, 0, row * height))
+    const pixels = new Uint8ClampedArray(width * height * 4)
+    for (let y = 0; y < height; y++) pixels.set(bytes.subarray(y * row, y * row + width * 4), y * width * 4)
+    context.call(15, [P, u32], VOID, copy.ptr, 0)
+    copy.release()
+    return { width, height, pixels }
   }
 
   private uploadAtlas(): void {

@@ -1,7 +1,7 @@
 // Draws the placeholder art: bun firstsnow/tools/make.ts
 // The animals and the hunter are files of Aseprite. Once you change them there, do not run this again, or they are overwritten.
 import { writeAseprite } from '../../tests/aseprite'
-import { writePng } from '../../packages/glyde/src/tool/aseprite'
+import { writePng } from '../../packages/glyde/src/native/png'
 import { chance, flat, Model, pick, Picture, render, sheet, tone, UP, type Paint, type Vec } from './render'
 
 const to = (file: string) => new URL('../art/' + file, import.meta.url)

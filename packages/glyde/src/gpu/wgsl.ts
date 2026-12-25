@@ -5,6 +5,7 @@ struct GlView { size: vec2f, offset: vec2f, scale: f32, time: f32 }
 @group(0) @binding(0) var<uniform> gl_view: GlView;
 @group(0) @binding(1) var gl_atlas: texture_2d<f32>;
 @group(1) @binding(0) var gl_image: texture_2d<f32>;
+@group(2) @binding(0) var gl_mask: texture_2d<f32>;
 
 struct GlIn {
   @location(0) rect: vec4f,    // centre, half size
@@ -105,6 +106,31 @@ fn gl_around(before: vec2f, at: vec2f, after: vec2f, opposite: vec2f) -> vec2f {
   return out;
 }
 
+// A triangle of a picture. Its corners are in 'rect' and at the start of 'shape', their places in the
+// picture in 'uv' and at the end of 'shape', and the part of the picture that it may show is in 'clip'.
+@vertex fn gl_bend(@builtin(vertex_index) i: u32, in: GlIn) -> GlOut {
+  let first = in.rect * gl_view.scale + vec4f(gl_view.offset, gl_view.offset);
+  let a = first.xy;
+  let b = first.zw;
+  let c = in.shape.xy * gl_view.scale + gl_view.offset;
+  var q = gl_around(c, a, b, c);
+  if (i == 1) { q = gl_around(a, b, c, c); }
+  if (i == 2) { q = gl_around(c, c, a, b); }
+  if (i == 3) { q = gl_around(b, c, c, a); }
+  var out: GlOut;
+  out.position = vec4f(q.x / gl_view.size.x * 2 - 1, 1 - q.y / gl_view.size.y * 2, 0, 1);
+  out.frame = vec4f(a, b);
+  out.half = c;
+  out.shape = in.uv;
+  out.offset = in.shape.zw;
+  out.clip = in.clip;
+  out.fill = in.fill;
+  out.fillTo = in.fillTo;
+  out.border = in.border;
+  out.extra = in.extra;
+  return out;
+}
+
 // How much of a pixel is on the inner side of a polygon's side. At a seam both pieces do the same
 // sum, whichever way around they have it, so that the pixel belongs to exactly one of them.
 fn gl_side(at: vec2f, a: vec2f, b: vec2f, soft: bool) -> f32 {
@@ -141,7 +167,7 @@ fn gl_screen(x: f32, y: f32) -> vec4f {
     mix(textureLoad(gl_image, vec2i(a.x, b.y), 0), textureLoad(gl_image, b, 0), part.x), part.y);
 }
 
-@fragment fn gl_fragment(in: GlOut) -> @location(0) vec4f {
+fn gl_plain(in: GlOut) -> vec4f {
   let color = gl_color(in, in.extra.y % 8);
   // Colors are premultiplied, so one without alpha takes nothing away from what is below.
   return vec4f(color.rgb, select(color.a, 0, in.extra.y >= 8));
@@ -149,7 +175,7 @@ fn gl_screen(x: f32, y: f32) -> vec4f {
 
 // Polygons have a program of their own. As a part of the one above they made every game slower,
 // because some GPUs work through all branches for each pixel.
-@fragment fn gl_piece(in: GlOut) -> @location(0) vec4f {
+fn gl_part(in: GlOut) -> vec4f {
   let at = in.position.xy;
   if (at.x < in.clip.x || at.y < in.clip.y || at.x > in.clip.z || at.y > in.clip.w) { discard; }
   let a = in.frame.xy;
@@ -178,6 +204,56 @@ fn gl_light(in: GlOut) -> vec3f {
   return mix(mix(in.fill.rgb, in.fillTo.rgb, a), mix(left, in.border.rgb, a), b);
 }
 
+// The picture at a place in its own pixels. Blended by hand, so that every backend gives the same pixels.
+fn gl_texel(at: vec2f, end: vec2f) -> vec4f {
+  let low = vec2i(floor(at - 0.5));
+  let part = fract(at - 0.5);
+  let high = min(low + 1, vec2i(end) - 1);
+  return mix(
+    mix(textureLoad(gl_image, low, 0), textureLoad(gl_image, vec2i(high.x, low.y), 0), part.x),
+    mix(textureLoad(gl_image, vec2i(low.x, high.y), 0), textureLoad(gl_image, high, 0), part.x), part.y);
+}
+
+fn gl_cross(a: vec2f, b: vec2f) -> f32 { return a.x * b.y - a.y * b.x; }
+
+fn gl_bent(in: GlOut) -> vec4f {
+  let at = in.position.xy;
+  let a = in.frame.xy;
+  let b = in.frame.zw;
+  let c = in.half;
+  let flags = u32(in.extra.x);
+  let inside = min(min(gl_side(at, a, b, (flags & 1) != 0), gl_side(at, b, c, (flags & 2) != 0)), gl_side(at, c, a, (flags & 4) != 0));
+  let area = gl_cross(b - a, c - a);
+  if (inside <= 0 || area == 0) { return vec4f(0); }
+  // How much of each corner is here.
+  let two = gl_cross(at - a, c - a) / area;
+  let three = gl_cross(b - a, at - a) / area;
+  let color = clamp(in.fill * (1 - two - three) + in.fillTo * two + in.border * three, vec4f(0), vec4f(1));
+  var result = gl_premultiply(color);
+  if ((flags & 16) != 0) {
+    let along = in.shape.zw - in.shape.xy;
+    let down = in.offset - in.shape.xy;
+    let uv = in.shape.xy + along * two + down * three;
+    // Texels for one pixel of the screen, to blend only at their seams. See the sprites below.
+    let perPixel = max(abs(along * (c.y - a.y) - down * (b.y - a.y)) + abs(down * (b.x - a.x) - along * (c.x - a.x)), vec2f(1e-6)) / area;
+    let seam = floor(uv + 0.5);
+    let sharp = seam + clamp((uv - seam) / perPixel, vec2f(-0.5), vec2f(0.5));
+    let texel = gl_texel(clamp(select(sharp, uv, (flags & 8) != 0), in.clip.xy + 0.5, in.clip.zw - 0.5), in.clip.zw);
+    result = texel * vec4f(color.rgb, 1) * color.a;
+  }
+  result *= inside;
+  return vec4f(result.rgb, select(result.a, 0, in.extra.y >= 8));
+}
+
+@fragment fn gl_fragment(in: GlOut) -> @location(0) vec4f { return gl_plain(in); }
+@fragment fn gl_piece(in: GlOut) -> @location(0) vec4f { return gl_part(in); }
+@fragment fn gl_mesh(in: GlOut) -> @location(0) vec4f { return gl_bent(in); }
+// The same three, seen through a mask. It is as large as the picture that they are drawn on.
+fn gl_shown(in: GlOut) -> f32 { return textureLoad(gl_mask, vec2i(in.position.xy), 0).a; }
+@fragment fn gl_fragment_masked(in: GlOut) -> @location(0) vec4f { return gl_plain(in) * gl_shown(in); }
+@fragment fn gl_piece_masked(in: GlOut) -> @location(0) vec4f { return gl_part(in) * gl_shown(in); }
+@fragment fn gl_mesh_masked(in: GlOut) -> @location(0) vec4f { return gl_bent(in) * gl_shown(in); }
+
 fn gl_color(in: GlOut, kind: f32) -> vec4f {
   let at = in.position.xy;
   if (at.x < in.clip.x || at.y < in.clip.y || at.x > in.clip.z || at.y > in.clip.w) { discard; }
@@ -191,13 +267,7 @@ fn gl_color(in: GlOut, kind: f32) -> vec4f {
     let sharp = seam + clamp((in.uv - seam) / perPixel, vec2f(-0.5), vec2f(0.5));
     // Half a texel inside the frame, so its neighbours do not leak in.
     let at = clamp(select(sharp, in.uv, in.extra.x == 1), in.frame.xy + 0.5, in.frame.zw - 0.5);
-    // Blended by hand, so that every backend gives the same pixels.
-    let low = vec2i(floor(at - 0.5));
-    let part = fract(at - 0.5);
-    let high = min(low + 1, vec2i(in.frame.zw) - 1);
-    var texel = mix(
-      mix(textureLoad(gl_image, low, 0), textureLoad(gl_image, vec2i(high.x, low.y), 0), part.x),
-      mix(textureLoad(gl_image, vec2i(low.x, high.y), 0), textureLoad(gl_image, high, 0), part.x), part.y);
+    var texel = gl_texel(at, in.frame.zw);
     if (kind == 6) { return vec4f(texel.rgb * gl_light(in), texel.a) * in.fill.a * edge; }
     texel *= vec4f(in.fill.rgb, 1);
     return vec4f(mix(texel.rgb, in.fillTo.rgb * texel.a, in.fillTo.a), texel.a) * in.fill.a * edge;

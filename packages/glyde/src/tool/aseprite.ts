@@ -1,7 +1,8 @@
 // Reads .aseprite files, so that nobody has to export them. After the official
 // description: https://github.com/aseprite/aseprite/blob/main/docs/ase-file-specs.md
 
-import { deflateSync, inflateSync } from 'node:zlib'
+import { inflateSync } from 'node:zlib'
+import { writePng } from '../native/png'
 import type { Clip } from '../gpu/sheet'
 
 export interface Drawing { width: number; height: number; png: Uint8Array; frameWidth: number; frameHeight: number; all: Clip; clips: Record<string, Clip> }
@@ -168,22 +169,4 @@ export function readAseprite(bytes: Uint8Array): Drawing {
     clips[name] = clipOf(list, false)
   }
   return { width: w, height: h, png: writePng(w, h, pixels), frameWidth: width, frameHeight: height, all: clipOf(times.map((_, i) => i), true), clips }
-}
-
-/** RGBA with straight alpha. */
-export function writePng(width: number, height: number, pixels: Uint8Array): Uint8Array {
-  const raw = Buffer.alloc((width * 4 + 1) * height)
-  for (let y = 0; y < height; y++) raw.set(pixels.subarray(y * width * 4, (y + 1) * width * 4), y * (width * 4 + 1) + 1)
-  const chunk = (name: string, data: Uint8Array) => {
-    const out = Buffer.alloc(data.length + 12)
-    out.writeUInt32BE(data.length, 0)
-    out.write(name, 4, 'latin1')
-    out.set(data, 8)
-    out.writeUInt32BE(Number(Bun.hash.crc32(out.subarray(4, data.length + 8))), data.length + 8)
-    return out
-  }
-  const head = Buffer.alloc(13)
-  head.writeUInt32BE(width, 0); head.writeUInt32BE(height, 4)
-  head[8] = 8; head[9] = 6
-  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', deflateSync(raw, { level: 9 })), chunk('IEND', new Uint8Array(0))])
 }

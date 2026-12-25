@@ -3,6 +3,7 @@
 
 import type { Color } from './core/color'
 import type { Atlas } from './gpu/atlas'
+import type { Canvas } from './gpu/canvas'
 import type { Quads } from './gpu/quads'
 import type { Lens } from './gpu/lens'
 import type { Shader } from './gpu/shader'
@@ -12,6 +13,9 @@ import type { Focus, InkInput } from './ui/focus'
 import type { UINode } from './ui/node'
 import type { Measurer } from './ui/text'
 import type { Window } from './game'
+
+/** Premultiplied, row by row from the top. */
+export interface Pixels { width: number; height: number; pixels: Uint8ClampedArray<ArrayBuffer> }
 
 export interface View { scale: number; x: number; y: number }
 
@@ -26,6 +30,8 @@ export interface Drawer {
   onRestore: () => void
   /** Draw the lists over the background, first to last. A lens works on the first one only, and a filter then colors the whole picture again. */
   draw(lists: { quads: Quads; view: View }[], background: Color, time: number, filter: Shader | null, lens: Lens | null, dpr: number): void
+  /** The last picture again, or what is on a canvas. */
+  read(canvas: Canvas | null): Promise<Pixels>
 }
 
 /** What a host tells the game. */
@@ -97,6 +103,10 @@ export interface Platform {
   font(url: string, name: string): Promise<void>
   /** One array per channel. */
   sound(url: string): Promise<{ channels: Float32Array[]; rate: number }>
+  /** A picture as a PNG file. */
+  png(picture: Pixels): Promise<Uint8Array<ArrayBuffer>>
+  /** Gives the player a file: among the downloads in a browser, and among their pictures on Windows. Returns where, if it is known. */
+  save(name: string, bytes: Uint8Array<ArrayBuffer>, type: string): Promise<string | null>
   measurer(): Measurer
   openLink(url: string): void
   /** Text that outlives the game, for `saved`. */

@@ -19,6 +19,8 @@ export async function play(load: () => Promise<{ default: new () => Window }>): 
     sound: async () => ({ channels: [new Float32Array(1)], rate: 44_100 }),
     // The page lays its text out by itself, so this only has to be about right.
     measurer: () => ({ width: (text, font) => text.length * (font.size * 0.55 + font.spacing), baseline: (font) => Math.round(font.line * 0.72) }),
+    png: async () => new Uint8Array(0),
+    save: async () => null,
     openLink() {},
     memory: { read: () => null, write() {} },
   })

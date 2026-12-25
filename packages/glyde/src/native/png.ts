@@ -1,4 +1,4 @@
-import { inflateSync } from 'node:zlib'
+import { deflateSync, inflateSync } from 'node:zlib'
 
 /** Reads PNG files into premultiplied pixels. */
 export function readPng(bytes: Uint8Array): { width: number; height: number; pixels: Uint8ClampedArray<ArrayBuffer> } {
@@ -68,4 +68,22 @@ export function readPng(bytes: Uint8Array): { width: number; height: number; pix
     ;[line, above] = [above, line]
   }
   return { width, height, pixels }
+}
+
+/** RGBA with straight alpha. */
+export function writePng(width: number, height: number, pixels: Uint8Array): Uint8Array {
+  const raw = Buffer.alloc((width * 4 + 1) * height)
+  for (let y = 0; y < height; y++) raw.set(pixels.subarray(y * width * 4, (y + 1) * width * 4), y * (width * 4 + 1) + 1)
+  const chunk = (name: string, data: Uint8Array) => {
+    const out = Buffer.alloc(data.length + 12)
+    out.writeUInt32BE(data.length, 0)
+    out.write(name, 4, 'latin1')
+    out.set(data, 8)
+    out.writeUInt32BE(Number(Bun.hash.crc32(out.subarray(4, data.length + 8))), data.length + 8)
+    return out
+  }
+  const head = Buffer.alloc(13)
+  head.writeUInt32BE(width, 0); head.writeUInt32BE(height, 4)
+  head[8] = 8; head[9] = 6
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', deflateSync(raw, { level: 6 })), chunk('IEND', new Uint8Array(0))])
 }

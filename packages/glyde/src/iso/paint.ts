@@ -6,6 +6,8 @@ import type { Component } from '../ecs/world'
 import type { Atlas } from '../gpu/atlas'
 import { GLOW, KIND as QUAD, NO_CLIP, Quads, STRIDE } from '../gpu/quads'
 import type { Shader } from '../gpu/shader'
+import { drawMesh, Mesh } from '../mesh'
+import { Drawn } from '../pen'
 import type { Sheet } from '../gpu/sheet'
 import { drawLine, drawTrail, Line, Trail } from '../line'
 import type { Scene } from '../scene'
@@ -176,7 +178,20 @@ export class Painter {
     }
     for (const r of drawers.filter((r) => (r.z ?? 0) >= 0).sort((a, b) => (a.z ?? 0) - (b.z ?? 0))) r.draw!(out, bounds, ago, view)
     take(over)
-    return fits
+    // By hand, over everything.
+    const pen = scene.penOn(out, blend, atlas, dpr)
+    const last: { row: number; z: number; mesh: boolean }[] = []
+    for (const type of [Mesh, Drawn] as Component<any>[]) {
+      const { entities, count } = world.query([Transform, type])
+      for (let i = 0; i < count; i++) last.push({ row: entities[i], z: world.store(type).z[entities[i]], mesh: type === Mesh })
+    }
+    for (const { row, mesh } of last.sort((a, b) => a.z - b.z || a.row - b.row)) {
+      scene.drawnAt(row, blend, at)
+      Object.assign(at, view.project(at.x, at.y, at.level, at.up))
+      if (mesh) drawMesh(out, world, row, at)
+      else scene.drawnWith(pen, row, at)
+    }
+    return scene.drawLast(pen) && fits
   }
 
   // ---------------------------------------------------------------- items

@@ -2,6 +2,8 @@ import { color } from './core/color'
 import { effect, flush, pollLive, scope, signal } from './core/signal'
 import { DebugView } from './debug'
 import { Quads } from './gpu/quads'
+import type { Canvas } from './gpu/canvas'
+import { Picture } from './picture'
 import { Shader } from './gpu/shader'
 import { actionsOf, Input } from './input'
 import { platform, type Host } from './platform'
@@ -26,6 +28,10 @@ export interface Window {
   /** Size of the window in native builds. */
   width?: number
   height?: number
+  /** A square picture for the app or the program: `import icon from './icon.png'`. */
+  icon?: string
+  /** How a phone has to be held, for apps. Without it, both ways are fine. */
+  orientation?: 'landscape' | 'portrait'
   /** Element to fill, in browsers. Defaults to the whole page. */
   parent?: HTMLElement
   /**
@@ -311,6 +317,9 @@ export class Game {
   /** Can it fill the screen? Not on iPhones, for example. Then leave it out of the options. */
   get canFullscreen(): boolean { return this.host.canFullscreen ?? false }
 
+  /** What is on screen now, or what is on a Canvas. `(await game.picture()).save('level 3')` gives the player a file. */
+  async picture(canvas: Canvas | null = null): Promise<Picture> { return new Picture(await this.renderer.read(canvas)) }
+
   /** Draw again soon. Needed only after changing the world while nothing is moving. */
   wake(): void {
     if (this.requested || this.stopped) return
@@ -443,7 +452,7 @@ export class Game {
     }
     const blend = scene.animated ? Math.min(1, this.behind / step) : 1
     this.world.clear()
-    if (!scene.paint(this.world, blend, renderer.atlas, dpr)) {
+    if (renderer.atlas.full || !scene.paint(this.world, blend, renderer.atlas, dpr)) {
       // The atlas is full of old words: start it over. The UI needs its words again too.
       renderer.atlas.reset()
       this.paintUI()

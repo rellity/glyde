@@ -66,15 +66,19 @@ const known = new WeakMap<object, Cut>()
 /** Draws the Polygon of a row, which is at `at`. */
 export function drawPolygon(quads: Quads, world: World, row: number, at: Place, view: Bounds): void {
   const p = world.store(Polygon)
-  const points = p.points[row], deep = p.deep[row], fill = p.fill[row], to = p.fillTo[row], glow = p.glow[row] === 1
+  fillPolygon(quads, p.points[row], p.deep[row], p.fill[row], p.fillTo[row], p.glow[row] === 1, at, view)
+}
+
+/** Draws what can be seen of it from `view`, or all. */
+export function fillPolygon(quads: Quads, points: readonly number[], deep: number, fill: number, to: number, glow: boolean, at: Place, view: Bounds | null): void {
   const c = Math.cos(at.rotation) * at.scale, s = Math.sin(at.rotation) * at.scale
   const px = (i: number) => at.x + points[i * 2] * c - points[i * 2 + 1] * s, py = (i: number) => at.y + points[i * 2] * s + points[i * 2 + 1] * c
   if (deep > 0) {
     const n = points.length / 2, ox = -deep * s, oy = deep * c
     for (let i = 0; i + 1 < n; i++) {
       const x1 = px(i), y1 = py(i), x2 = px(i + 1), y2 = py(i + 1)
-      if (Math.max(x1, x2, x1 + ox, x2 + ox) < view.left || Math.min(x1, x2, x1 + ox, x2 + ox) > view.right) continue
-      if (Math.max(y1, y2, y1 + oy, y2 + oy) < view.top || Math.min(y1, y2, y1 + oy, y2 + oy) > view.bottom) continue
+      if (view && (Math.max(x1, x2, x1 + ox, x2 + ox) < view.left || Math.min(x1, x2, x1 + ox, x2 + ox) > view.right)) continue
+      if (view && (Math.max(y1, y2, y1 + oy, y2 + oy) < view.top || Math.min(y1, y2, y1 + oy, y2 + oy) > view.bottom)) continue
       // From 0 at the line to 1 at the bottom, everywhere along it.
       const dx = x2 - x1, dy = y2 - y1, d = dx * oy - dy * ox
       if (Math.abs(d) < 1e-9) continue
@@ -87,7 +91,7 @@ export function drawPolygon(quads: Quads, world: World, row: number, at: Place, 
   let cut = known.get(points)
   if (!cut) known.set(points, (cut = triangles(points)))
   const reach = Math.max(-cut.left, cut.right, -cut.top, cut.bottom, 0) * 1.5 * at.scale
-  if (at.x + reach < view.left || at.x - reach > view.right || at.y + reach < view.top || at.y - reach > view.bottom) return
+  if (view && (at.x + reach < view.left || at.x - reach > view.right || at.y + reach < view.top || at.y - reach > view.bottom)) return
   // The colors turn with it.
   const tall = Math.max(1e-6, (cut.bottom - cut.top) * at.scale * at.scale), ax = -s / tall, ay = c / tall
   const x0 = at.x - cut.top * s, y0 = at.y + cut.top * c

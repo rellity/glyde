@@ -80,7 +80,7 @@ describe('sprites', () => {
     const q = new Quads()
     s.paint(q, 1)
     // Drawn by z: the flipped one first, and the feet of the other on its position.
-    expect(q.batches).toEqual([{ shader: null, sheet, start: 0, count: 2, pieces: false }])
+    expect(q.batches).toEqual([{ shader: null, sheet, start: 0, count: 2, program: 0, blend: 'normal', mask: -1 }])
     expect([...q.floats.slice(8, 12)]).toEqual([16, 0, 0, 16])
     expect([...q.floats.slice(STRIDE, STRIDE + 4)]).toEqual([10, 12, 8, 8])
     expect(q.floats[STRIDE + 20]).toBe(KIND.sprite)

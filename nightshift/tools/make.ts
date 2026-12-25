@@ -2,7 +2,7 @@
 // The raccoon and the guard are files of Aseprite. Once you change them there, do not run this again, or they are overwritten.
 import { writeAseprite } from '../../tests/aseprite'
 import { Art } from '../../battle/tools/canvas.mjs'
-import { writePng } from '../../packages/glyde/src/tool/aseprite'
+import { writePng } from '../../packages/glyde/src/native/png'
 
 const to = (file: string) => new URL('../art/' + file, import.meta.url)
 /** Colors as numbers, and `[color, alpha]` for the few that let light through. */

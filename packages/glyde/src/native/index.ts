@@ -2,7 +2,7 @@
 // winmm for sound, all called directly. Nothing from the web version is used.
 
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import type { Window } from '../game'
 import { shader } from '../gpu/shader'
 import { setPlatform, type Host, type HostEvents } from '../platform'
@@ -17,7 +17,7 @@ import { i32, library, P, wide } from './ffi'
 import { Pads } from '../input'
 import { XInput } from './xinput'
 import { addFont, gdiMeasurer } from './gdi'
-import { readPng } from './png'
+import { readPng, writePng } from './png'
 import { WaveOut } from './wave'
 import { NativeWindow } from './window'
 
@@ -181,6 +181,20 @@ setPlatform({
   },
   host: (config, events) => new WindowsHost(config, events),
   measurer: gdiMeasurer,
+  async png({ width, height, pixels }) {
+    const plain = new Uint8Array(pixels.length)
+    for (let i = 0; i < pixels.length; i += 4) {
+      const a = pixels[i + 3], k = a ? 255 / a : 0
+      plain[i] = pixels[i] * k; plain[i + 1] = pixels[i + 1] * k; plain[i + 2] = pixels[i + 2] * k; plain[i + 3] = a
+    }
+    return Uint8Array.from(writePng(width, height, plain))
+  },
+  async save(name, bytes) {
+    const folder = join(process.env.USERPROFILE ?? '.', 'Pictures', basename(process.execPath).replace(/\.exe$/i, ''))
+    mkdirSync(folder, { recursive: true })
+    writeFileSync(join(folder, name), bytes)
+    return join(folder, name)
+  },
   // Web addresses only: Windows would start a program just as happily.
   openLink: (url) => { if (/^https?:\/\//.test(url)) shell().ShellExecuteW(null, wide('open'), wide(url), null, null, 1) },
   image: async (path) => readPng(await load(path)),

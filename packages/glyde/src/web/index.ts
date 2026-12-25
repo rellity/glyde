@@ -2,9 +2,10 @@
 
 import type { Window } from '../game'
 import { setPlatform, type Host, type HostEvents } from '../platform'
-import { Pads } from '../input'
+import { Pads, type PadState } from '../input'
 import type { InkInput } from '../ui/focus'
 import type { UINode } from '../ui/node'
+import { app, appPads, listenToApp } from './app'
 import { BrowserSound, decodeSound } from './audio'
 import { Mirror } from './mirror'
 import { Ticker } from './ticker'
@@ -54,7 +55,10 @@ class BrowserHost implements Host {
     try {
       await Promise.all([this.renderer.ready, document.fonts.ready])
     } catch (error) {
-      if (error instanceof WebGPUMissing) this.element.textContent = error.message + '.'
+      if (error instanceof WebGPUMissing) {
+        this.element.textContent = error.message + '.'
+        this.element.style.cssText += ';display:grid;place-content:center;padding:24px;background:#14161f;color:#fff;font:16px/1.5 system-ui,sans-serif;text-align:center'
+      }
       throw error
     }
   }
@@ -85,6 +89,12 @@ class BrowserHost implements Host {
   }
   hold(still: boolean): void {
     this.held = still
+    this.rest()
+  }
+
+  /** While nobody can see it. An app then stands still in any case, to spare the battery. */
+  private rest(): void {
+    const still = this.held || (app !== undefined && document.hidden)
     this.sound.setAway(still)
     this.ticker.run(document.hidden && !still)
   }
@@ -115,7 +125,7 @@ class BrowserHost implements Host {
     const seen = () => {
       if (document.hidden) events.blur()
       events.watched(!document.hidden, !document.hidden && document.hasFocus())
-      this.ticker.run(document.hidden && !this.held)
+      this.rest()
       cancelAnimationFrame(this.request)
       if (this.wanted) this.requestFrame()
     }
@@ -125,15 +135,19 @@ class BrowserHost implements Host {
 
     // Asked again and again, because browsers do not tell when a button is pressed.
     const pads = new Pads((code, value) => events.pad(code, value), (key) => this.mirror.navigate(key))
-    const connected = () => navigator.getGamepads?.().filter((p) => p !== null && p.connected && p.mapping === 'standard') as Gamepad[] ?? []
+    const connected = (): readonly PadState[] => (app ? appPads : browserPads())
+    const browserPads = () => (navigator.getGamepads?.().filter((p) => p !== null && p.connected && p.mapping === 'standard') as Gamepad[] ?? [])
+      .map((p) => ({ buttons: p.buttons.map((b) => b.value), axes: p.axes }))
     let watching = 0
     const look = (now: number) => {
       const all = connected()
-      pads.update(document.hasFocus() ? all.map((p) => ({ buttons: p.buttons.map((b) => b.value), axes: p.axes })) : [], now)
+      pads.update(document.hasFocus() ? all : [], now)
       watching = all.length && !signal.aborted ? requestAnimationFrame(look) : 0
     }
-    window.addEventListener('gamepadconnected', () => { if (!watching) watching = requestAnimationFrame(look) }, { signal })
-    if (connected().length) watching = requestAnimationFrame(look)
+    const watch = () => { if (!watching) watching = requestAnimationFrame(look) }
+    window.addEventListener('gamepadconnected', watch, { signal })
+    if (app) listenToApp(watch)
+    if (connected().length) watch()
 
     const send = (e: PointerEvent, kind: 'down' | 'move' | 'up') => {
       const box = this.canvas.getBoundingClientRect()
@@ -148,7 +162,11 @@ class BrowserHost implements Host {
     for (const type of ['pointerup', 'pointercancel'] as const) this.canvas.addEventListener(type, (e) => send(e, 'up'), { signal })
   }
 
+  /** Only an app can end itself. */
+  readonly quit = app && (() => app!.quit())
+
   rumble(strength: number, seconds: number): void {
+    for (const { id } of appPads) app?.rumble(id, strength, Math.min(5000, seconds * 1000))
     for (const pad of navigator.getGamepads?.() ?? []) {
       // Some gamepads cannot, and some browsers do not know how.
       pad?.vibrationActuator?.playEffect?.('dual-rumble', { duration: Math.min(5000, seconds * 1000), strongMagnitude: strength, weakMagnitude: strength }).catch(() => {})
@@ -194,6 +212,25 @@ async function read(url: string): Promise<Response> {
 setPlatform({
   host: (config, events) => new BrowserHost(config, events),
   measurer: browserMeasurer,
+  async png({ width, height, pixels }) {
+    const image = new ImageData(width, height)
+    for (let i = 0; i < pixels.length; i += 4) {
+      const a = pixels[i + 3], k = a ? 255 / a : 0
+      image.data[i] = pixels[i] * k; image.data[i + 1] = pixels[i + 1] * k; image.data[i + 2] = pixels[i + 2] * k; image.data[i + 3] = a
+    }
+    const canvas = new OffscreenCanvas(width, height)
+    canvas.getContext('2d')!.putImageData(image, 0, 0)
+    return new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer())
+  },
+  async save(name, bytes, type) {
+    if (app) return app.save(name, type, bytes.toBase64())
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(new Blob([bytes], { type }))
+    link.download = name
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(link.href), 10_000)
+    return null
+  },
   memory: {
     read: (name) => localStorage.getItem(`glyde:${name}`),
     write: (name, text) => localStorage.setItem(`glyde:${name}`, text),

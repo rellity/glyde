@@ -14,6 +14,9 @@ import { Camera } from './camera'
 import { Backdrop, drawBackdrop } from './backdrop'
 import { drawLine, drawTrail, Line, Trail } from './line'
 import { drawPolygon, Polygon } from './polygon'
+import { drawWords } from './label'
+import { drawMesh, Mesh } from './mesh'
+import { Drawn, Pen, type Paper } from './pen'
 import { faceOf, type Font } from './font'
 import type { Bounds } from './physics'
 import type { Land } from './iso/land'
@@ -72,6 +75,8 @@ export class Scene {
   step(dt: number): void { void dt }
   /** Once per drawn frame. Only for looks, such as moving the camera. */
   frame(dt: number): void { void dt }
+  /** Draw by hand in every frame, in units of the world and over everything in it. For something in between, give an entity a `Drawn`. */
+  draw(g: Pen): void { void g }
   /** The player left, in the sense of `pauseWhen`; with `'never'`, when nobody can see the game. A good moment to open a pause menu. */
   away(): void {}
   /** The player returned. `missed` is how many real seconds went by without the game. */
@@ -183,11 +188,11 @@ export class Scene {
     const p = world.store(Sprite)
     const l = world.store(Label)
     // By the number that they have below. 4 is for systems that draw.
-    const types = [Shape, Sprite, Label, Tiles, null, Line, Trail, Backdrop, Polygon]
+    const types = [Shape, Sprite, Label, Tiles, null, Line, Trail, Backdrop, Polygon, Mesh, Drawn]
     const kinds = types.map((c) => (c ? world.query([Transform, c]) : NONE))
     const drawers = this.systems.filter((r) => r.draw)
     const g = world.store(Tiles)
-    const depths: ArrayLike<number>[] = [s.z, p.z, l.z, g.z, [], world.store(Line).z, world.store(Trail).z, world.store(Backdrop).z, world.store(Polygon).z]
+    const depths: ArrayLike<number>[] = [s.z, p.z, l.z, g.z, [], world.store(Line).z, world.store(Trail).z, world.store(Backdrop).z, world.store(Polygon).z, world.store(Mesh).z, world.store(Drawn).z]
     const depth = (item: number) => ((item & 15) === 4 ? drawers[(item >> 4) - world.capacity].z ?? 0 : depths[item & 15][item >> 4])
     // An entity can have several of these. Each item is a row times 16, plus its kind.
     const order: number[] = []
@@ -206,6 +211,7 @@ export class Scene {
     if (screen >= 0) { t.x[screen] = this.camera.viewX; t.y[screen] = this.camera.viewY }
     const at: Place = place()
     const view = this.camera.bounds
+    const pen = this.penOn(quads, blend, atlas, dpr)
     let fits = true
     for (const item of order) {
       const e = item >> 4
@@ -219,6 +225,8 @@ export class Scene {
         if (kind === 5) drawLine(quads, world, e, at)
         else if (kind === 6) drawTrail(quads, world, e, at, (1 - blend) / this.stepRate)
         else if (kind === 8) drawPolygon(quads, world, e, at, view)
+        else if (kind === 9) drawMesh(quads, world, e, at)
+        else if (kind === 10) this.drawnWith(pen, e, at)
         else drawBackdrop(quads, world, e, at, { x: this.camera.viewX, y: this.camera.viewY }, view, (this.steps + blend - 1) / this.stepRate, { zoom: this.camera.zoom * dpr, ...this.pixels(dpr) })
         continue
       }
@@ -234,7 +242,7 @@ export class Scene {
       }
       this.figure(quads, e, kind, at, view)
     }
-    return fits
+    return this.drawLast(pen) && fits
   }
 
   /** Is this row the overlay? */
@@ -278,21 +286,26 @@ export class Scene {
 
   paintLabel(quads: Quads, atlas: Atlas, dpr: number, e: number, x: number, y: number): boolean {
     const l = this.world.store(Label)
-    const { camera } = this
-    // Drawn at the size it has on screen, and placed on whole pixels, so it stays sharp.
-    const zoom = camera.zoom * dpr
-    const g = atlas.get(l.text[e], { ...DEFAULT_FONT, ...faceOf(l.font[e], l.weight[e], DEFAULT_FONT), size: l.size[e] }, zoom, false)
-    if (!g) return false
-    const { middleX, middleY } = this.pixels(dpr)
-    const left = Math.round(x * zoom + middleX - g.width / 2)
-    const top = Math.round(y * zoom + middleY - g.height / 2)
-    const draw = (offset: number, c: Color) => quads.add(KIND.mask,
-      (left + offset + g.width / 2 - middleX) / zoom, (top + offset + g.height / 2 - middleY) / zoom,
-      g.width / 2 / zoom, g.height / 2 / zoom, alpha(c, channels(c)[3] * l.opacity[e]), NO_CLIP, 0, 0, 0, 0, 0, c, 0,
-      [g.u, g.v, g.u + g.width, g.v + g.height])
-    if (l.shadow[e] >>> 24) draw(Math.max(1, Math.round(l.size[e] * zoom / 14)), l.shadow[e])
-    draw(0, l.color[e])
-    return true
+    return drawWords(quads, atlas, { zoom: this.camera.zoom * dpr, ...this.pixels(dpr) },
+      { text: l.text[e], font: l.font[e], size: l.size[e], weight: l.weight[e], color: l.color[e], shadow: l.shadow[e], opacity: l.opacity[e] }, x, y)
+  }
+
+  private handPen: Pen | null = null
+  /** Something to draw with, for this frame. */
+  penOn(quads: Quads, blend: number, atlas: Atlas | null, dpr: number): Pen {
+    const paper: Paper = { quads, atlas, grid: { zoom: this.camera.zoom * dpr, ...this.pixels(dpr) }, placeOf: (e) => {
+      const at = this.placeOf(e, blend)
+      if (this.view) Object.assign(at, this.view.project(at.x, at.y, at.level, at.up))
+      return at
+    } }
+    return (this.handPen ??= new Pen(paper)).begin(paper)
+  }
+  /** What `draw` of a Drawn draws. */
+  drawnWith(pen: Pen, e: number, at: Place): void { this.world.store(Drawn).draw[e]?.(pen.from(at)) }
+  /** The last thing in the world. */
+  drawLast(pen: Pen): boolean {
+    if (this.draw !== Scene.prototype.draw) this.draw(pen.from(null))
+    return pen.fits
   }
 }
 
