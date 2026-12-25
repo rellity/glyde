@@ -29,7 +29,9 @@ try {
     process.exit(await Bun.spawn([process.execPath, join(out, 'game.js')], { cwd: out, stdio: ['inherit', 'inherit', 'inherit'] }).exited)
   } else if (command === 'build' && (rest[0] === 'web' || rest[0] === 'native')) {
     const root = findProject(rest[1])
-    const out = values.out ?? join(root, 'dist', rest[0] === 'web' ? 'web' : `${basename(root)}.exe`)
+    let out = values.out ?? join(root, 'dist', rest[0] === 'web' ? 'web' : `${basename(root)}.exe`)
+    // The compiler adds this by itself, and then the file would not be where it is looked for.
+    if (rest[0] === 'native' && !/\.exe$/i.test(out)) out += '.exe'
     const { report } = await build({ root, target: rest[0], out, dev: values.dev })
     // Whichever is easier to read.
     const [short] = [relative('.', resolve(out)) || '.', resolve(out)].sort((a, b) => a.length - b.length)
