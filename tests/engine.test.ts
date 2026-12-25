@@ -136,6 +136,15 @@ describe('sound', () => {
     v.setPan(-1); v.setVolume(1); m.mix(out); m.mix(out)
     expect([out[880] > 0.6, out[881] < 0.01]).toEqual([true, true])
   })
+  test('the height of a sound can change while it plays', async () => {
+    const s = synth(1, (t) => Math.sin(t * 100 * Math.PI * 2) * 0.5)
+    await s.load()
+    const m = new Mixer(), v = m.play(s, { ...full, loop: true })
+    const swings = () => { const out = new Float32Array(8820); m.mix(out); let n = 0; for (let i = 2; i < out.length; i += 2) if (out[i - 2] <= 0 && out[i] > 0) n++; return n }
+    expect(swings()).toBeCloseTo(10, -0.5)
+    v.setRate(3); swings()
+    expect(Math.abs(swings() - 30)).toBeLessThan(2)
+  })
   test('music fades over to the next, and the same one goes on', async () => {
     const [one, two] = [await ones(1000), await ones(1000)]
     const m = new Mixer(), a = new Audio(m), out = new Float32Array(882)

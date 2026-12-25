@@ -27,6 +27,7 @@ jobs:
       - run: bunx glyde build web platformer --out site/dist/web/platformer
       - run: bunx glyde build web nightshift --out site/dist/web/nightshift
       - run: bunx glyde build web firstsnow --out site/dist/web/firstsnow
+      - run: bunx glyde build web overland --out site/dist/web/overland
       - run: bunx glyde build web demo --out site/dist/web/sandbox
       - uses: actions/upload-pages-artifact@v5
         with:

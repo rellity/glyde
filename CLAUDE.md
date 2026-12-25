@@ -8,9 +8,10 @@ A 2D game engine for the web (WebGPU) and Windows (Direct3D 11). Read `README.md
   `platformer`: Ember, which uses collisions, actions, tiles, the camera and particles. `platformer/tools/make.mjs` draws its art and writes `src/level.json`, a map for Tiled. `tests/platformer.test.ts` plays each part of the level.
   `nightshift`: Night Shift, a stealth game which uses rays, paths, glow, transitions, `.aseprite` files, an own font, and sounds with a place. `nightshift/tools/make.ts` draws its art, `src/floors.ts` has the maps. In `tests/nightshift.test.ts` a bot finds an unseen way through each floor: run it after changing a map or a guard.
   `firstsnow`: First Snow, a hunting game which uses `iso/` (land, light, sight, floors, pieces) and `lens`. `firstsnow/tools/make.ts` renders its art, `src/valley.ts` is the fixed map, `src/forest.ts` makes a new one from a seed. In `tests/firstsnow.test.ts` a bot has to fill the smokehouse: run it after changing numbers.
+  `overland`: Overland, a truck game which uses turning bodies, `Ground`, joints and `polygon()`. `src/roads.ts` has the roads as lists of what comes next. Everything is drawn in code. In `tests/overland.test.ts` a bot drives each road at several speeds: run it after changing a road or the truck.
   `site`: the documentation, a glyde game that runs other scenes. `.github/workflows/site.yml` checks everything and deploys it.
 - A new export has to be listed on the reference page in `site/src/pages.ts`. Samples there are type-checked by `tests/site.test.ts`.
-- Checks: `bun test tests`, `bun run typecheck`, `node tests/browser.mjs [dpr ...]`. `node tests/battle.mjs [menu|wide|phone ...]`, `node tests/lastlight.mjs [wide|phone]`, `node tests/platformer.mjs [wide|phone|crash]`, `node tests/nightshift.mjs [wide|phone]`, `node tests/firstsnow.mjs [wide|forest|phone]`, `node tests/web.mjs`, `node tests/shader.mjs`, `node tests/splash.mjs`, `node tests/looks.mjs`, `node tests/assets.mjs`, `node tests/controls.mjs`, `node tests/site.mjs [wide|phone]`.
+- Checks: `bun test tests`, `bun run typecheck`, `node tests/browser.mjs [dpr ...]`. `node tests/battle.mjs [menu|wide|phone ...]`, `node tests/lastlight.mjs [wide|phone]`, `node tests/platformer.mjs [wide|phone|crash]`, `node tests/nightshift.mjs [wide|phone]`, `node tests/firstsnow.mjs [wide|forest|phone]`, `node tests/overland.mjs [wide|phone]`, `node tests/web.mjs`, `node tests/shader.mjs`, `node tests/splash.mjs`, `node tests/looks.mjs`, `node tests/assets.mjs`, `node tests/controls.mjs`, `node tests/site.mjs [wide|phone]`.
   DPRs and parts can run in separate processes.
   Look at the screenshots in `tests/out`. Native builds have no automatic check beyond `tests/engine.test.ts`: run the .exe.
 
@@ -21,7 +22,8 @@ A 2D game engine for the web (WebGPU) and Windows (Direct3D 11). Read `README.md
 - Many things: ECS. A sequence: a script. One thing with a lifetime: a class. A screen: functions. Write systems for one entity.
 - Mirror text stays within 1px of the drawn text. Never hide it with `opacity: 0`.
 - The splash exists twice, as HTML in `tool/splash.ts` and drawn in `native/splash.ts`. Both take times and sizes from `splash.ts`. `tool/html.ts` writes the interface of a scene with `@web`: a new style or element has to be added there too.
-- Code in `physics.ts` runs for thousands of bodies: no new objects in its loops, and look at the time that `tests/world.test.ts` prints.
+- `physics.ts` has the solver for upright bodies and picks `turning.ts` as soon as something turns, hangs on a joint or stands on `Ground`. Worlds without those have to stay the same, number for number.
+- Code in `physics.ts` and `turning.ts` runs for thousands of bodies: no new objects in its loops, and look at the time that `tests/world.test.ts` prints.
 - `core`, `ecs`, `physics.ts`, `scene.ts` and `ui/layout.ts` must run without a browser.
 - TypeScript is strict. Comments explain why, not what.
 

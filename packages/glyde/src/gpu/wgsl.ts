@@ -31,6 +31,19 @@ struct GlOut {
   @location(10) @interpolate(flat) frame: vec4f,
 }
 
+// The corner 'at' of a piece, moved out so that both of its sides move by more than a pixel. Of
+// a triangle, two corners are the same: then the side goes to the one after that.
+fn gl_around(before: vec2f, at: vec2f, after: vec2f, opposite: vec2f) -> vec2f {
+  let into = at - select(before, opposite, all(before == at));
+  let away = select(after, opposite, all(after == at)) - at;
+  if (all(into == vec2f(0)) || all(away == vec2f(0))) { return at; }
+  let one = normalize(into);
+  let two = normalize(away);
+  let out = vec2f(one.y + two.y, -one.x - two.x);
+  // At a sharp corner that would be far away, and there is nothing to see there.
+  return at + out * min(1.5 / max(1 + dot(one, two), 1e-4), 12 / max(length(out), 1e-4));
+}
+
 @vertex fn gl_vertex(@builtin(vertex_index) i: u32, in: GlIn) -> GlOut {
   let corner = vec2f(f32(i & 1u), f32(i >> 1u)) * 2 - 1;
   let scale = gl_view.scale;
@@ -69,15 +82,24 @@ struct GlOut {
     out.border = in.uv;
   }
   if (kind == 7) {
-    // The box around the four corners, which the fragments get in pixels.
-    let a = in.rect * scale + vec4f(gl_view.offset, gl_view.offset);
-    let b = in.uv * scale + vec4f(gl_view.offset, gl_view.offset);
-    let low = min(min(a.xy, a.zw), min(b.xy, b.zw)) - 1;
-    let high = max(max(a.xy, a.zw), max(b.xy, b.zw)) + 1;
-    let q = mix(low, high, corner * 0.5 + 0.5);
+    // The four corners in pixels, always around the same way: when it is mirrored, from the other side.
+    let first = in.rect * scale + vec4f(gl_view.offset, gl_view.offset);
+    let last = in.uv * scale + vec4f(gl_view.offset, gl_view.offset);
+    let mirrored = (first.z - first.x) * (last.y - first.y) - (first.w - first.y) * (last.x - first.x) <= 0;
+    let a = first.xy;
+    let b = select(first.zw, last.zw, mirrored);
+    let c = last.xy;
+    let d = select(last.zw, first.zw, mirrored);
+    let soft = u32(in.extra.x);
+    if (mirrored) { out.extra.x = f32((soft & 1) * 8 + (soft & 2) * 2 + (soft & 4) / 2 + (soft & 8) / 8); }
+    // Only a little larger than it is, because a large box around a thin piece is mostly empty.
+    var q = gl_around(d, a, b, c);
+    if (i == 1) { q = gl_around(a, b, c, d); }
+    if (i == 2) { q = gl_around(c, d, a, b); }
+    if (i == 3) { q = gl_around(b, c, d, a); }
     out.position = vec4f(q.x / gl_view.size.x * 2 - 1, 1 - q.y / gl_view.size.y * 2, 0, 1);
-    out.frame = a;
-    out.border = b;
+    out.frame = vec4f(a, b);
+    out.border = vec4f(c, d);
     out.shape = vec4f(in.shape.x / scale, in.shape.y / scale, in.shape.z, 0);
   }
   return out;
@@ -168,11 +190,9 @@ fn gl_color(in: GlOut, kind: f32) -> vec4f {
     let c = in.border.xy;
     let d = in.border.zw;
     let soft = u32(in.extra.x);
-    let area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-    // Around the other way when it is mirrored.
-    let inside = select(
-      min(min(gl_side(at, b, a, (soft & 1) != 0), gl_side(at, c, b, (soft & 2) != 0)), min(gl_side(at, d, c, (soft & 4) != 0), gl_side(at, a, d, (soft & 8) != 0))),
-      min(min(gl_side(at, a, b, (soft & 1) != 0), gl_side(at, b, c, (soft & 2) != 0)), min(gl_side(at, c, d, (soft & 4) != 0), gl_side(at, d, a, (soft & 8) != 0))), area > 0);
+    let inside = min(
+      min(gl_side(at, a, b, (soft & 1) != 0), gl_side(at, b, c, (soft & 2) != 0)),
+      min(gl_side(at, c, d, (soft & 4) != 0), gl_side(at, d, a, (soft & 8) != 0)));
     let far = at - (a + b + c + d) / 4;
     return gl_premultiply(mix(in.fill, in.fillTo, clamp(in.shape.z + dot(far, in.shape.xy), 0, 1))) * inside;
   }

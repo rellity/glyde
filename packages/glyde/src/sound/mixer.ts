@@ -11,11 +11,15 @@ class Playing implements Voice {
   step = 1 / 256
   ending = false
   pan: number
+  /** How fast it plays, and how fast it did when the last samples were mixed. */
+  speed: number
+  before: number
   /** Loudness of both sides when the last samples were mixed. */
   gains: [number, number] | null = null
   constructor(readonly sound: Sound, readonly options: Sounding, readonly rate: number) {
     this.level = this.target = options.volume
     this.pan = options.pan
+    this.speed = this.before = options.rate
   }
   setVolume(volume: number, seconds = 0): void {
     if (this.ending) return
@@ -23,6 +27,7 @@ class Playing implements Voice {
     this.step = seconds > 0 ? Math.max(1e-9, Math.abs(volume - this.level) / (seconds * this.rate)) : 1 / 256
   }
   setPan(pan: number): void { this.pan = pan }
+  setRate(rate: number): void { this.speed = Math.max(0, rate) }
   stop(fade = 0.02): void {
     this.ending = true
     this.target = 0
@@ -51,7 +56,9 @@ export class Mixer implements SoundOut {
       const left = channels![0]
       const right = channels![1] ?? left
       const { length } = left
-      const step = v.options.rate * v.sound.rate / this.rate
+      let step = v.before * v.sound.rate / this.rate
+      const faster = (v.speed - v.before) * v.sound.rate / this.rate / (out.length / 2)
+      v.before = v.speed
       // Equal power, so that a sound does not get quieter in the middle.
       const angle = (v.pan + 1) * Math.PI / 4
       const toL = Math.cos(angle) * Math.SQRT2 * this.volume, toR = Math.sin(angle) * Math.SQRT2 * this.volume
@@ -71,6 +78,7 @@ export class Mixer implements SoundOut {
         out[i] += (left[a] + (left[b] - left[a]) * t) * v.level * gl
         out[i + 1] += (right[a] + (right[b] - right[a]) * t) * v.level * gr
         v.at += step
+        step += faster
         gl += stepL
         gr += stepR
       }

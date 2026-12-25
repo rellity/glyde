@@ -27,7 +27,8 @@ export const Hinge = new Component({ ...common, toX: NaN, toY: NaN, min: -Infini
 
 /**
  * A wheel with a spring that goes up and down on the other body, or along `angle`. `bounce` is how many times a second
- * it swings, `damping` how soon it stops (1 is at once), and `travel` how far it can go to each side. With a `force` it
+ * it swings by itself, `damping` how soon it stops (1 is at once), and `travel` how far it can go to each side. The more
+ * weight is on it, the more `bounce` it needs, or it sinks to the end of its `travel`. With a `force` it
  * is a motor: it pushes on the ground with that much until it turns with `speed`, in radians per second. A `speed` of 0 brakes.
  */
 export const Wheel = new Component({ ...common, toX: NaN, toY: NaN, angle: 0, bounce: 4, damping: 0.7, travel: 12, speed: 0, force: 0 })

@@ -24,7 +24,7 @@ export class BrowserSound implements SoundOut {
     const { context } = this
     // Until the player does something, the clock stands still. Music waits for that,
     // but effects would all go off at once.
-    if (context.state !== 'running' && !o.loop) return { done: true, setVolume() {}, setPan() {}, stop() {} }
+    if (context.state !== 'running' && !o.loop) return { done: true, setVolume() {}, setPan() {}, setRate() {}, stop() {} }
     let buffer = this.buffers.get(sound)
     if (!buffer) {
       const channels = sound.channels!
@@ -54,6 +54,7 @@ export class BrowserSound implements SoundOut {
         gain.gain.linearRampToValueAtTime(v, now + seconds)
       },
       setPan: (v: number) => { pan.pan.setTargetAtTime(v, context.currentTime, 0.01) },
+      setRate: (v: number) => { source.playbackRate.setTargetAtTime(Math.max(0, v), context.currentTime, 0.02) },
       stop: (fade = 0.02) => {
         ending = true
         gain.gain.cancelScheduledValues(context.currentTime)

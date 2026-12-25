@@ -394,7 +394,7 @@ describe('controls', () => {
   })
   test('the camera hears', async () => {
     const played: { volume: number; pan: number }[] = []
-    const voice = { done: false, setVolume: (v: number) => { played.push({ volume: v, pan: 9 }) }, setPan() {}, stop() {} }
+    const voice = { done: false, setVolume: (v: number) => { played.push({ volume: v, pan: 9 }) }, setPan() {}, setRate() {}, stop() {} }
     extra = { sound: { setVolume() {}, play: (_: unknown, o: { volume: number; pan: number }) => { played.push(o); return voice } } }
     const { scene } = await start(Level)
     const s = synth(0.1, () => 0)

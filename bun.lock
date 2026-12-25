@@ -42,6 +42,12 @@
         "glyde": "workspace:*",
       },
     },
+    "overland": {
+      "name": "overland",
+      "dependencies": {
+        "glyde": "workspace:*",
+      },
+    },
     "packages/glyde": {
       "name": "glyde",
       "version": "0.0.0",
@@ -138,6 +144,8 @@
     "naga-wasm": ["naga-wasm@31.1.0", "", {}, "sha512-Qc3SvXZ34oRVZpLtt9U9D+IQlOPptLR/cI071DPzbL41PgEzKkj7NYZpq9mw7ZE3e05FHOWWRlbZgKIv31ngLQ=="],
 
     "nightshift": ["nightshift@workspace:nightshift"],
+
+    "overland": ["overland@workspace:overland"],
 
     "platformer": ["platformer@workspace:platformer"],
 

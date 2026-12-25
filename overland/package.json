@@ -1,0 +1,8 @@
+{
+  "name": "overland",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "glyde": "workspace:*"
+  }
+}

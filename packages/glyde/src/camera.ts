@@ -29,6 +29,10 @@ export class Camera {
   /** Never shows what is outside, such as the end of a level. */
   limits: Bounds | null = null
 
+  /** Looks this far beside what it follows, in parts of the screen: 0.25 to the right puts that a quarter to the left. For a menu that covers one side. */
+  shiftX = 0
+  shiftY = 0
+
   private target: { entity: Entity; options: FollowOptions; fresh: boolean; x: number; y: number; aheadX: number; aheadY: number; level: number } | null = null
   private trembling = 0
   private fade = 0
@@ -96,8 +100,11 @@ export class Camera {
   get viewX(): number { return this.picture().x }
   get viewY(): number { return this.picture().y }
   private picture(): { x: number; y: number } {
-    const x = this.inside(this.x, this.limits?.left, this.limits?.right, this.width), y = this.inside(this.y, this.limits?.top, this.limits?.bottom, this.height)
+    const right = this.shiftX * this.width / this.zoom, down = this.shiftY * this.height / this.zoom
+    const aside = this.view ? 0 : 1
+    const x = this.inside(this.x + right * aside, this.limits?.left, this.limits?.right, this.width), y = this.inside(this.y + down * aside, this.limits?.top, this.limits?.bottom, this.height)
     const at = this.view ? this.view.project(x, y, this.level) : { x, y }
+    if (this.view) { at.x += right; at.y += down }
     at.x += this.offX
     at.y += this.offY
     return at

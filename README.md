@@ -7,7 +7,7 @@ work, although the GPU draws everything.
 **[Documentation](https://rellity.github.io/glyde/)**, made with glyde itself, with live examples. Also there:
 [a turn-based battle](https://rellity.github.io/glyde/battle/), [Last Light](https://rellity.github.io/glyde/lastlight/), a small game with menus,
 [Ember](https://rellity.github.io/glyde/platformer/), a platformer, [Night Shift](https://rellity.github.io/glyde/nightshift/), a stealth game,
-[First Snow](https://rellity.github.io/glyde/firstsnow/), a hunting game seen at an angle, and [a sandbox](https://rellity.github.io/glyde/sandbox/).
+[First Snow](https://rellity.github.io/glyde/firstsnow/), a hunting game seen at an angle, [Overland](https://rellity.github.io/glyde/overland/), a truck with loose cargo, and [a sandbox](https://rellity.github.io/glyde/sandbox/).
 
 ```ts
 // src/main.ts
@@ -253,7 +253,7 @@ const hit = synth(0.2, (t) => Math.sin(t * 900) * Math.exp(-t * 20))   // or mad
 
 assets = [music, hit]                                                  // in the scene
 this.audio.play(music, { loop: true, volume: 0.4 })
-this.audio.play(hit, { pan: -0.5, rate: 1.2 })                         // returns a Voice with setVolume() and stop(fade)
+this.audio.play(hit, { pan: -0.5, rate: 1.2 })                         // returns a Voice with setVolume(), setRate() and stop(fade)
 this.audio.volume.value = 0.5                                          // everything
 ```
 
@@ -357,6 +357,7 @@ bun run lastlight          # a small game with a main menu
 bun run platformer         # a platformer with a level from Tiled
 bun run nightshift         # a stealth game with drawings of Aseprite
 bun run firstsnow          # a hunting game in a tilted world
+bun run overland           # a truck, hills, bridges and loose cargo
 bun run site               # the documentation
 bun run build:native       # battle/dist/battle.exe
 bun run build:web          # battle/dist/web
@@ -370,6 +371,7 @@ CHROME=/path/to/chrome node tests/lastlight.mjs            # Last Light; or one 
 CHROME=/path/to/chrome node tests/platformer.mjs          # Ember; or one part: wide, phone, crash
 CHROME=/path/to/chrome node tests/nightshift.mjs           # Night Shift; or one part: wide, phone
 CHROME=/path/to/chrome node tests/firstsnow.mjs            # First Snow; or one part: wide, forest, phone
+CHROME=/path/to/chrome node tests/overland.mjs             # Overland; or one part: wide, phone
 CHROME=/path/to/chrome node tests/splash.mjs               # the splash, and a hidden tab
 CHROME=/path/to/chrome node tests/shader.mjs               # shaders, against the same functions in TypeScript
 CHROME=/path/to/chrome node tests/site.mjs                 # the documentation; or one part: wide, phone

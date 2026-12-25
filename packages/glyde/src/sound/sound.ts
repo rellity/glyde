@@ -62,6 +62,8 @@ export interface Voice {
   setVolume(volume: number, seconds?: number): void
   /** -1 is left, 1 is right. */
   setPan(pan: number): void
+  /** 2 is an octave higher. For an engine, or the wind. */
+  setRate(rate: number): void
   /** Fade out over some seconds, then end. */
   stop(fade?: number): void
 }
@@ -71,7 +73,7 @@ export interface SoundOut {
   setVolume(volume: number): void
 }
 
-const SILENT: Voice = { done: true, setVolume() {}, setPan() {}, stop() {} }
+const SILENT: Voice = { done: true, setVolume() {}, setPan() {}, setRate() {}, stop() {} }
 
 /** How loud something is, by how far away it is in parts of its reach. */
 const loudness = (far: number) => Math.max(0, 1 - far) ** 2
@@ -152,6 +154,7 @@ class Placed implements Voice {
   get done(): boolean { return this.voice.done }
   setVolume(volume: number): void { this.volume = volume }
   setPan(pan: number): void { this.pan = pan }
+  setRate(rate: number): void { this.voice.setRate(rate) }
   stop(fade?: number): void { this.ending = true; this.voice.stop(fade) }
   hear(ear: Audio['ear']): { volume: number; pan: number } {
     const { at } = this
