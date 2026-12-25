@@ -1,10 +1,11 @@
 // Levels made of tiles: a grid of numbers that a sheet turns into pictures, and
 // that physics knows as ground and walls.
 
-import { Component } from './ecs/world'
+import { color, type ColorInput } from './core/color'
 import { KIND, NO_CLIP, type Quads } from './gpu/quads'
 import type { Sheet } from './gpu/sheet'
 import type { Bounds } from './physics'
+import { Group, PAINT, type GroupOptions, type Painting, type Place } from './thing'
 
 /** Ground that rises: how high it is at the left and right edge, from 0 to 1. `[0, 1]` goes up to the right. */
 export interface Slope { slope: readonly [left: number, right: number] }
@@ -32,7 +33,7 @@ export interface TileMapOptions {
 /** What a character stands for in `TileMap.fromText`. */
 export interface TileSign { tile: number; kind?: TileKind }
 
-/** A grid of tiles. Put it into the world with the `Tiles` component. Its corner is where the Transform is. */
+/** A grid of tiles. `Tiles` draws it, and `physics.tiles` makes it solid. */
 export class TileMap {
   readonly columns: number
   readonly rows: number
@@ -72,7 +73,7 @@ export class TileMap {
 
   get width(): number { return this.columns * this.tileWidth }
   get height(): number { return this.rows * this.tileHeight }
-  /** The area it covers when its Transform is at 0, 0. Good for the limits of a camera. */
+  /** The area it covers when its corner is at 0, 0. Good for the limits of a camera. */
   get bounds(): Bounds { return { left: 0, top: 0, right: this.width, bottom: this.height } }
 
   private inside(column: number, row: number): boolean { return column >= 0 && row >= 0 && column < this.columns && row < this.rows }
@@ -145,8 +146,23 @@ export class TileMap {
   }
 }
 
-/** Draws a TileMap, and lets bodies collide with it. The Transform is its top left corner. It can move and grow, but not turn. */
-export const Tiles = new Component({ map: null as TileMap | null, z: 0, tint: 0xffffffff, layer: 1 })
+/** For the engine: where physics keeps it, or -1, and what tells it that they are gone. */
+export const ROW = Symbol('row'), END = Symbol('end')
+
+/** Draws a TileMap. Its place is the top left corner. It can move and grow, but not turn. Give it to `physics.tiles` too, and bodies collide with it. */
+export class Tiles extends Group {
+  tint: ColorInput
+  /** For the `hits` of bodies. */
+  layer: number;
+  [ROW] = -1;
+  [END]: { remove(): void } | null = null
+  constructor(public map: TileMap | null, options: GroupOptions & { tint?: ColorInput; layer?: number } = {}) {
+    super(options)
+    this.tint = options.tint ?? 0xffffffff
+    this.layer = options.layer ?? 1
+  }
+  [PAINT]({ quads, view, grid }: Painting, { x, y, scale }: Place): void { this.map?.draw(quads, x, y, scale, view, grid, color(this.tint)) }
+}
 
 // ------------------------------------------------------------------- Tiled
 

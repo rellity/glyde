@@ -1,14 +1,13 @@
 // The ground, walls and things of an isometric world, on several floors. It
 // keeps them as numbers in pieces, which are made when somebody comes near.
 
-import { Body, Transform } from '../components'
-import { Component, type Entity, type World } from '../ecs/world'
 import type { ColorInput } from '../core/color'
 import type { Sheet } from '../gpu/sheet'
 import { Lighting, type Sight } from './light'
 import { path as pathOn, type PathOptions } from '../path'
 import { EMPTY, TileMap, Tiles } from '../tiles'
-import type { Bounds } from '../physics'
+import type { Bounds, Physics } from '../physics'
+import { present, type At, type Group } from '../thing'
 import type { Isometric } from './view'
 
 /** A frame for walls on the north side of a tile, and one for the west side. */
@@ -52,11 +51,11 @@ export interface LandKind {
 }
 
 /** Things that live in the land, such as animals. */
-export interface LandThing<T = any> {
-  /** Create it, from what was kept. */
-  make(world: World, data: T): Entity
+export interface LandThing<T = any, G extends Group = any> {
+  /** Create it, from what was kept. It is added to the scene. */
+  make(data: T): G
   /** What to keep of it while nobody is near, or in a saved game. Anything that JSON can hold. `null` forgets it. */
-  keep(entity: Entity): T | null
+  keep(thing: G): T | null
 }
 
 export interface LandOptions {
@@ -70,7 +69,7 @@ export interface LandOptions {
   /** Side of a tile in the world. The same as in the `view`. */
   tile?: number
   /** How many floors there can be. */
-  levels?: number
+  floors?: number
   /**
    * Makes a part of the land when somebody comes near it. It uses the same functions as always, and what
    * is outside of the part is left out. So a house on its edge can be built whole from both sides. It has to
@@ -86,9 +85,6 @@ export interface LandOptions {
   /** The layer of its walls, for the `hits` of bodies. */
   layer?: number
 }
-
-/** Remembers what `things` an entity is one of. */
-const Thing = new Component({ land: null as Land | null, name: '' })
 
 /** Walls collide in parts of a tile. */
 export const PARTS = 4
@@ -112,25 +108,29 @@ export interface Piece {
   /** Has somebody been here, so that `kept` counts and not what `piece` would add? */
   visited: boolean
 }
-export interface Stair { column: number; row: number; level: number; way: number; long: number }
+export interface Stair { column: number; row: number; floor: number; way: number; long: number }
 
 /** What `save` gives. Only what is different from what `piece` makes. */
 export interface LandSave { pieces: Record<string, { tiles?: [number, number][]; things?: [string, unknown][] }> }
 
-export interface LandPoint { x: number; y: number; level: number }
+export interface LandPoint { x: number; y: number; floor: number }
 
 /** A lot of ground, with walls, houses and things. Give it to the `land` of a scene that has an `isometric` view. */
 export class Land {
   readonly columns: number
   readonly rows: number
   readonly tile: number
-  readonly levels: number
+  readonly floors: number
   readonly kinds: LandKind[] = []
   readonly sheets: (Sheet | null)[] = []
   private names: string[] = []
   private ids = new Map<string, number>()
   /** Whoever it is about: pieces around them are awake, and houses open when they walk in. Without one, the middle of the camera counts. */
-  follow: Entity | null = null
+  follow: At | null = null
+  /** Its walls stop the bodies in here, and stairs take them up and down. */
+  physics: Physics | null = null
+  /** The things that are awake, with their names. */
+  private awake = new Map<Group, string>()
   /** Goes up with each change. */
   version = 0
   /** The highest floor that has anything on it. */
@@ -145,7 +145,7 @@ export class Land {
   private across: number
   /** While a piece is made, only this part can be changed. */
   private part: Bounds | null = null
-  private world: World | null = null
+  private world: Group | null = null
   view: Isometric | null = null
 
   /** Daylight, moonlight. It reaches everything that has no roof, and a little through doors and windows. */
@@ -156,10 +156,10 @@ export class Land {
   unseen: ColorInput = '#6c7488'
   readonly lighting = new Lighting(this)
   /** Can the `sight` see it? From 0 to 1, as of the last picture. */
-  sees(at: { x: number; y: number; level?: number }): number { return this.lighting.sees(at.x, at.y, Math.floor(at.level ?? 0)) }
+  sees(at: { x: number; y: number; floor?: number }): number { return this.lighting.sees(at.x, at.y, Math.floor(at.floor ?? 0)) }
 
-  constructor({ kinds, columns, rows, sheet = null, tile = 32, levels = 2, piece, size = 16, near = 2, things = {}, layer = 1 }: LandOptions) {
-    this.columns = columns; this.rows = rows; this.tile = tile; this.levels = levels
+  constructor({ kinds, columns, rows, sheet = null, tile = 32, floors = 2, piece, size = 16, near = 2, things = {}, layer = 1 }: LandOptions) {
+    this.columns = columns; this.rows = rows; this.tile = tile; this.floors = floors
     this.maker = piece; this.things = things; this.layer = layer
     // Without a maker, all of it is one piece that never sleeps.
     this.size = piece ? size : Math.max(columns, rows)
@@ -174,46 +174,46 @@ export class Land {
     }
     if (this.kinds.length >= KIND) throw new Error(`A land can have ${KIND - 1} kinds.`)
     const wide = Math.min(columns, (this.near * 2 + 1) * this.size), high = Math.min(rows, (this.near * 2 + 1) * this.size)
-    this.window = { column: 0, row: 0, columns: wide, rows: high, version: -1, levels: [] }
+    this.window = { column: 0, row: 0, columns: wide, rows: high, version: -1, floors: [] }
   }
 
   // ------------------------------------------------------------ building
 
   /** What lies on the ground here. `null` takes it away. On upper floors, only where there is ground can one walk. */
-  ground(column: number, row: number, kind: string | null, level = 0): this { return this.write(column, row, level, GROUND, this.code(kind, 'ground', column, row)) }
+  ground(column: number, row: number, kind: string | null, floor = 0): this { return this.write(column, row, floor, GROUND, this.code(kind, 'ground', column, row)) }
   /** A wall on one side of a tile. Both tiles next to it share it. */
-  wall(column: number, row: number, side: Side, kind: string | null, level = 0): this {
+  wall(column: number, row: number, side: Side, kind: string | null, floor = 0): this {
     const [c, r, slot] = this.edge(column, row, side)
-    return this.write(c, r, level, slot, this.code(kind, 'wall', c, r))
+    return this.write(c, r, floor, slot, this.code(kind, 'wall', c, r))
   }
   /** Something that stands on a tile. */
-  put(column: number, row: number, kind: string | null, { way, level = 0 }: { way?: Way; level?: number } = {}): this {
-    return this.write(column, row, level, OBJECT, this.code(kind, 'object', column, row, way))
+  put(column: number, row: number, kind: string | null, { way, floor = 0 }: { way?: Way; floor?: number } = {}): this {
+    return this.write(column, row, floor, OBJECT, this.code(kind, 'object', column, row, way))
   }
   /** Stairs or a ladder that begin on this tile and lead up `way`. There must be ground above, after their last tile. */
-  stairs(column: number, row: number, way: Way, kind: string, level = 0): this {
-    if (level + 1 >= this.levels) throw new Error(`There is no floor ${level + 1}. Raise \`levels\`.`)
+  stairs(column: number, row: number, way: Way, kind: string, floor = 0): this {
+    if (floor + 1 >= this.floors) throw new Error(`There is no floor ${floor + 1}. Raise \`floors\`.`)
     const stairs = this.kinds[this.id(kind)], long = lengthOf(stairs)
-    this.write(column, row, level, OBJECT, this.code(kind, 'stairs', column, row, way))
+    this.write(column, row, floor, OBJECT, this.code(kind, 'stairs', column, row, way))
     const [dx, dy] = STEP[WAYS.indexOf(way)]
     // The way through the floor above.
-    for (let i = 0; i < long; i++) this.write(column + dx * i, row + dy * i, level + 1, GROUND, 0)
+    for (let i = 0; i < long; i++) this.write(column + dx * i, row + dy * i, floor + 1, GROUND, 0)
     return this
   }
   /** Open a door, or close it. */
-  setOpen(column: number, row: number, side: Side, open: boolean, level = 0): this {
+  setOpen(column: number, row: number, side: Side, open: boolean, floor = 0): this {
     const [c, r, slot] = this.edge(column, row, side)
-    const old = this.read(c, r, level, slot)
-    return old ? this.write(c, r, level, slot, open ? old | OPEN : old & ~OPEN) : this
+    const old = this.read(c, r, floor, slot)
+    return old ? this.write(c, r, floor, slot, open ? old | OPEN : old & ~OPEN) : this
   }
-  isOpen(column: number, row: number, side: Side, level = 0): boolean {
+  isOpen(column: number, row: number, side: Side, floor = 0): boolean {
     const [c, r, slot] = this.edge(column, row, side)
-    return (this.read(c, r, level, slot) & OPEN) !== 0
+    return (this.read(c, r, floor, slot) & OPEN) !== 0
   }
   /** The name of what is there, or null. */
-  get(column: number, row: number, what: What = 'ground', level = 0): string | null {
+  get(column: number, row: number, what: What = 'ground', floor = 0): string | null {
     const [c, r, slot] = what === 'ground' ? [column, row, GROUND] as const : what === 'object' ? [column, row, OBJECT] as const : this.edge(column, row, what)
-    const code = this.read(c, r, level, slot, true)
+    const code = this.read(c, r, floor, slot, true)
     return code ? this.names[(code & KIND) - 1] : null
   }
   /** Which tile is at a place in the world. */
@@ -244,25 +244,25 @@ export class Land {
   }
 
   /** What is there as a number. 0 is nothing. Asking does not make a piece, unless `make` says so. */
-  read(column: number, row: number, level: number, slot: Slot, make = false): number {
-    if (column < 0 || row < 0 || column >= this.columns || row >= this.rows || level < 0 || level >= this.levels) return 0
+  read(column: number, row: number, floor: number, slot: Slot, make = false): number {
+    if (column < 0 || row < 0 || column >= this.columns || row >= this.rows || floor < 0 || floor >= this.floors) return 0
     const { size } = this
     const key = Math.floor(row / size) * this.across + Math.floor(column / size)
     const piece = make && !this.part ? this.piece(key) : this.pieces.get(key)
-    return piece?.tiles[level * 4 + slot]?.[(row % size) * size + (column % size)] ?? 0
+    return piece?.tiles[floor * 4 + slot]?.[(row % size) * size + (column % size)] ?? 0
   }
-  private write(column: number, row: number, level: number, slot: Slot, code: number): this {
-    if (level < 0 || level >= this.levels) throw new Error(`There is no floor ${level}: the land has ${this.levels}. Raise \`levels\`.`)
+  private write(column: number, row: number, floor: number, slot: Slot, code: number): this {
+    if (floor < 0 || floor >= this.floors) throw new Error(`There is no floor ${floor}: the land has ${this.floors}. Raise \`floors\`.`)
     if (column < 0 || row < 0 || column >= this.columns || row >= this.rows) return this
     const { size, part } = this
     if (part && (column < part.left || column >= part.right || row < part.top || row >= part.bottom)) return this
     const key = Math.floor(row / size) * this.across + Math.floor(column / size)
     const piece = part ? this.pieces.get(key)! : this.piece(key)
-    const list = level * 4 + slot, i = (row % size) * size + (column % size)
+    const list = floor * 4 + slot, i = (row % size) * size + (column % size)
     const tiles = (piece.tiles[list] ??= new Uint16Array(size * size))
     if (tiles[i] === code) return this
     tiles[i] = code
-    if (code) this.top = Math.max(this.top, level)
+    if (code) this.top = Math.max(this.top, floor)
     if (!part) {
       this.version++
       if (this.maker) piece.changed.set(list * size * size + i, code)
@@ -293,7 +293,7 @@ export class Land {
     return piece
   }
   /** Add one of the `things`. In `piece` it belongs to the land from the start, and elsewhere to the game that is played. Far away it sleeps. */
-  add<T extends { x: number; y: number }>(name: string, data: T): Entity | null {
+  add<T extends { x: number; y: number }>(name: string, data: T): Group | null {
     const thing = this.things[name]
     if (!thing) throw new Error(`The land knows no thing "${name}". It has: ${Object.keys(this.things).join(', ')}.`)
     const { column, row } = this.at(data.x, data.y), { part } = this
@@ -309,12 +309,15 @@ export class Land {
     const key = Math.floor(r / this.size) * this.across + Math.floor(c / this.size)
     return this.part ? this.pieces.get(key)! : this.piece(key)
   }
-  private wake(name: string, data: unknown): Entity {
-    return this.things[name].make(this.world!, data).add(Thing.with({ land: this, name }))
+  private wake(name: string, data: unknown): Group {
+    const thing: Group = this.things[name].make(data)
+    if (!thing.parent) this.world!.add(thing)
+    this.awake.set(thing, name)
+    return thing
   }
 
   /** Put what is in sleeping pieces to sleep, and wake up what is in others. */
-  private settle(world: World, middle: { column: number; row: number }): void {
+  private settle(middle: { column: number; row: number }): void {
     const { size, across, near } = this
     const c = Math.floor(middle.column / size), r = Math.floor(middle.row / size)
     const down = Math.ceil(this.rows / size)
@@ -331,7 +334,7 @@ export class Land {
         if (!piece.awake) fresh.push(piece)
         piece.awake = piece.visited = true
       }
-      this.sleep(world)
+      this.sleep()
       this.version++
       this.bake()
       for (const p of fresh) for (const [name, data] of p.kept.splice(0)) this.wake(name, data)
@@ -342,38 +345,29 @@ export class Land {
       if (!this.pieces.get(y * across + x)?.made) { this.piece(y * across + x); return }
     }
   }
-  private sleep(world: World): void {
-    const { entities, count } = world.query([Thing, Transform])
-    const { land, name } = world.store(Thing), { x, y } = world.store(Transform)
-    const gone: Entity[] = []
-    for (let i = 0; i < count; i++) {
-      const e = entities[i]
-      if (land[e] !== this) continue
-      const at = this.at(x[e], y[e]), piece = this.pieceAt(at.column, at.row)
+  private sleep(): void {
+    for (const [thing, name] of [...this.awake]) {
+      if (!thing.alive) { this.awake.delete(thing); continue }
+      const at = this.at(thing.x, thing.y), piece = this.pieceAt(at.column, at.row)
       if (piece.awake) continue
-      const entity = world.entity(e), data = this.things[name[e]].keep(entity)
-      if (data !== null) piece.kept.push([name[e], data])
-      gone.push(entity)
+      const data = this.things[name].keep(thing)
+      if (data !== null) piece.kept.push([name, data])
+      this.awake.delete(thing)
+      thing.remove()
     }
-    for (const e of gone) e.destroy()
   }
 
   /** Everything that is not as `piece` makes it, and all things where somebody has been. */
   save(): LandSave {
     const pieces: LandSave['pieces'] = {}
     const things = new Map<Piece, [string, unknown][]>()
-    if (this.world) {
-      const { entities, count } = this.world.query([Thing, Transform])
-      const { land, name } = this.world.store(Thing), { x, y } = this.world.store(Transform)
-      for (let i = 0; i < count; i++) {
-        const e = entities[i]
-        if (land[e] !== this) continue
-        const at = this.at(x[e], y[e]), piece = this.pieceAt(at.column, at.row)
-        const data = this.things[name[e]].keep(this.world.entity(e))
-        if (data === null) continue
-        if (!things.has(piece)) things.set(piece, [])
-        things.get(piece)!.push([name[e], data])
-      }
+    for (const [thing, name] of this.awake) {
+      if (!thing.alive) continue
+      const at = this.at(thing.x, thing.y), piece = this.pieceAt(at.column, at.row)
+      const data = this.things[name].keep(thing)
+      if (data === null) continue
+      if (!things.has(piece)) things.set(piece, [])
+      things.get(piece)!.push([name, data])
     }
     for (const [key, piece] of this.pieces) {
       const out: LandSave['pieces'][string] = {}
@@ -390,12 +384,8 @@ export class Land {
   }
   /** Go on from what `save` gave. */
   load(save: LandSave): void {
-    if (this.world) {
-      const { entities, count } = this.world.query([Thing])
-      const { land } = this.world.store(Thing)
-      const old = Array.from(entities.subarray(0, count)).filter((e) => land[e] === this).map((e) => this.world!.entity(e))
-      for (const e of old) e.destroy()
-    }
+    for (const thing of this.awake.keys()) thing.remove()
+    this.awake.clear()
     this.pieces.clear()
     for (const [key, { tiles = [], things }] of Object.entries(JSON.parse(JSON.stringify(save.pieces)) as LandSave['pieces'])) {
       const piece: Piece = { tiles: [], made: false, awake: false, kept: things ?? [], changed: new Map(tiles), visited: things !== undefined }
@@ -416,7 +406,7 @@ export class Land {
   // ----------------------------------------------------------- collision
 
   /** The part that is awake, as maps that physics, rays and paths can use: one for each floor, with four parts to the side of a tile. */
-  readonly window: { column: number; row: number; columns: number; rows: number; version: number; levels: { cells: Int32Array; map: TileMap; entity: Entity | null }[] }
+  readonly window: { column: number; row: number; columns: number; rows: number; version: number; floors: { cells: Int32Array; tiles: Tiles }[] }
   /** Stairs in this part. */
   stairways: Stair[] = []
 
@@ -425,18 +415,17 @@ export class Land {
     const { window: w } = this
     w.version = this.version
     this.stairways = []
-    for (let level = 0; level < this.levels; level++) {
-      const floor = (w.levels[level] ??= {
-        cells: new Int32Array(w.columns * w.rows * PARTS * PARTS), entity: null,
-        map: new TileMap({ columns: w.columns * PARTS, rows: w.rows * PARTS, tileWidth: this.tile / PARTS, kinds: { [SOLID]: 'solid', [CLEAR]: 'low' } }),
+    for (let floor = 0; floor < this.floors; floor++) {
+      const own = (w.floors[floor] ??= {
+        cells: new Int32Array(w.columns * w.rows * PARTS * PARTS),
+        tiles: new Tiles(new TileMap({ columns: w.columns * PARTS, rows: w.rows * PARTS, tileWidth: this.tile / PARTS, kinds: { [SOLID]: 'solid', [CLEAR]: 'low' } }), { floor: floor, layer: this.layer }),
       })
-      if (floor.entity?.alive !== true && this.world) floor.entity = this.world.spawn(Transform.with({ level }), Tiles.with({ map: floor.map, layer: this.layer }))
-      if (floor.entity) { const at = floor.entity.get(Transform); at.x = w.column * this.tile; at.y = w.row * this.tile }
-      floor.cells.fill(EMPTY)
+      own.tiles.x = w.column * this.tile; own.tiles.y = w.row * this.tile
+      own.cells.fill(EMPTY)
     }
     // One more around it, for things that reach in.
-    for (let level = 0; level <= Math.min(this.top + 1, this.levels - 1); level++) this.stamp(level, w.column - 4, w.row - 4, w.column + w.columns + 1, w.row + w.rows + 1)
-    for (const { cells, map } of w.levels) map.fill(cells)
+    for (let floor = 0; floor <= Math.min(this.top + 1, this.floors - 1); floor++) this.stamp(floor, w.column - 4, w.row - 4, w.column + w.columns + 1, w.row + w.rows + 1)
+    for (const { cells, tiles } of w.floors) tiles.map!.fill(cells)
   }
   /** Only around a tile that has changed. */
   private redo(column: number, row: number): void {
@@ -447,9 +436,9 @@ export class Land {
   }
 
   /** Mark what stops bodies on some tiles. */
-  private stamp(level: number, left: number, top: number, right: number, bottom: number): void {
+  private stamp(floor: number, left: number, top: number, right: number, bottom: number): void {
     const { kinds, window: w } = this
-    const { cells } = w.levels[level]
+    const { cells } = w.floors[floor]
     const wide = w.columns * PARTS, high = w.rows * PARTS
     /** In parts of tiles. */
     const mark = (x0: number, y0: number, x1: number, y1: number, kind: number) => {
@@ -460,25 +449,25 @@ export class Land {
     }
     for (let r = Math.max(0, top); r < Math.min(this.rows, bottom); r++) for (let c = Math.max(0, left); c < Math.min(this.columns, right); c++) {
       const x = c * PARTS, y = r * PARTS
-      const ground = this.read(c, r, level, GROUND)
-      if (ground ? kinds[(ground & KIND) - 1].solid : level > 0) mark(x, y, x + PARTS, y + PARTS, CLEAR)
-      const north = this.read(c, r, level, NORTH), west = this.read(c, r, level, WEST)
+      const ground = this.read(c, r, floor, GROUND)
+      if (ground ? kinds[(ground & KIND) - 1].solid : floor > 0) mark(x, y, x + PARTS, y + PARTS, CLEAR)
+      const north = this.read(c, r, floor, NORTH), west = this.read(c, r, floor, WEST)
       const how = (code: number) => (kinds[(code & KIND) - 1].clear ? CLEAR : SOLID)
       if (north && !(north & OPEN)) mark(x, y, x + PARTS, y + 1, how(north))
       if (west && !(west & OPEN)) mark(x, y, x + 1, y + PARTS, how(west))
-      if (this.corner(c, r, level)) mark(x, y, x + 1, y + 1, SOLID)
-      const object = this.read(c, r, level, OBJECT)
+      if (this.corner(c, r, floor)) mark(x, y, x + 1, y + 1, SOLID)
+      const object = this.read(c, r, floor, OBJECT)
       if (!object) continue
       const kind = kinds[(object & KIND) - 1]
-      if (kind.stairs) { this.stairways.push({ column: c, row: r, level, way: object >> 10 & 3, long: lengthOf(kind) }); continue }
+      if (kind.stairs) { this.stairways.push({ column: c, row: r, floor, way: object >> 10 & 3, long: lengthOf(kind) }); continue }
       if (!kind.solid) continue
       const [columns, rows] = sizeOf(kind)
       const least = Math.round((typeof kind.solid === 'number' ? 1 - kind.solid : 0) * PARTS / 2)
       mark(x + least, y + least, x + columns * PARTS - least, y + rows * PARTS - least, kind.clear ? CLEAR : SOLID)
     }
     // Stairs can only be entered at their ends. Those from below end on this floor.
-    for (const s of this.stairways) if (s.level === level || s.level === level - 1) {
-      const [dx, dy] = STEP[s.way], up = s.level === level
+    for (const s of this.stairways) if (s.floor === floor || s.floor === floor - 1) {
+      const [dx, dy] = STEP[s.way], up = s.floor === floor
       for (let i = 0; i < s.long; i++) {
         const x = (s.column + dx * i) * PARTS, y = (s.row + dy * i) * PARTS
         // The first half of the first tile is open, or the last half of the last one from above.
@@ -493,16 +482,16 @@ export class Land {
     }
   }
   /** Do a wall from the west and one from the north end at the back corner of this tile, with no other one there? Then it has a gap. The code of one of them, or 0. */
-  corner(column: number, row: number, level: number): number {
-    if (this.read(column, row, level, NORTH) || this.read(column, row, level, WEST)) return 0
-    const west = this.read(column - 1, row, level, NORTH)
-    return west && this.read(column, row - 1, level, WEST) ? west : 0
+  corner(column: number, row: number, floor: number): number {
+    if (this.read(column, row, floor, NORTH) || this.read(column, row, floor, WEST)) return 0
+    const west = this.read(column - 1, row, floor, NORTH)
+    return west && this.read(column, row - 1, floor, WEST) ? west : 0
   }
 
   /** Everything that stops bodies on a floor, as rows of parts of tiles, so close to a place. For the outlines of F2. */
-  solids(level: number, x: number, y: number, reach: number): Bounds[] {
+  solids(floor: number, x: number, y: number, reach: number): Bounds[] {
     const { window: w } = this, side = this.tile / PARTS, wide = w.columns * PARTS, high = w.rows * PARTS, out: Bounds[] = []
-    const cells = w.levels[level]?.cells
+    const cells = w.floors[floor]?.cells
     if (!cells) return out
     const left = w.column * this.tile, top = w.row * this.tile
     const c0 = Math.max(0, Math.floor((x - reach - left) / side)), c1 = Math.min(wide, Math.ceil((x + reach - left) / side))
@@ -515,33 +504,33 @@ export class Land {
     return out
   }
   /** How it is at a place: 0 is free, 1 stops everything, 2 stops bodies but not looks. */
-  blocks(x: number, y: number, level = 0): number {
+  blocks(x: number, y: number, floor = 0): number {
     const { window: w } = this
     const c = Math.floor(x / this.tile * PARTS) - w.column * PARTS, r = Math.floor(y / this.tile * PARTS) - w.row * PARTS
     const wide = w.columns * PARTS
     if (c < 0 || r < 0 || c >= wide || r >= w.rows * PARTS) return SOLID
-    return Math.max(0, w.levels[level]?.cells[r * wide + c] ?? 0)
+    return Math.max(0, w.floors[floor]?.cells[r * wide + c] ?? 0)
   }
 
   /**
    * The way around walls, and up and down the stairs, or null. Both ends say on which floor they are,
    * and so does each point. Only in the part that is awake.
    */
-  path(from: { x: number; y: number; level?: number }, to: { x: number; y: number; level?: number }, options: PathOptions = {}): LandPoint[] | null {
+  path(from: { x: number; y: number; floor?: number }, to: { x: number; y: number; floor?: number }, options: PathOptions = {}): LandPoint[] | null {
     const { window: w, tile } = this
     if (w.version < 0) return null
     const x = w.column * tile, y = w.row * tile
-    const a = { x: from.x, y: from.y, level: Math.round(from.level ?? 0) }, b = { x: to.x, y: to.y, level: Math.round(to.level ?? 0) }
+    const a = { x: from.x, y: from.y, floor: Math.round(from.floor ?? 0) }, b = { x: to.x, y: to.y, floor: Math.round(to.floor ?? 0) }
     const direct = (p: LandPoint, q: LandPoint): LandPoint[] | null =>
-      pathOn(w.levels[p.level].map, { x: p.x - x, y: p.y - y }, { x: q.x - x, y: q.y - y }, options)?.map((o) => ({ x: o.x + x, y: o.y + y, level: p.level })) ?? null
-    if (a.level === b.level) { const way = direct(a, b); if (way) return way }
+      pathOn(w.floors[p.floor].tiles.map!, { x: p.x - x, y: p.y - y }, { x: q.x - x, y: q.y - y }, options)?.map((o) => ({ x: o.x + x, y: o.y + y, floor: p.floor })) ?? null
+    if (a.floor === b.floor) { const way = direct(a, b); if (way) return way }
     if (!this.stairways.length) return null
     // From one flight of stairs to the next, always on from where the way is shortest so far.
     const ends = this.stairways.map((s) => {
       const [dx, dy] = STEP[s.way]
       // Past the ends, because on the stairs nobody has arrived on a floor yet.
       const m = this.middle(s.column, s.row), below = tile * 0.8, above = tile * (s.long - 0.2)
-      return [{ x: m.x - dx * below, y: m.y - dy * below, level: s.level }, { x: m.x + dx * above, y: m.y + dy * above, level: s.level + 1 }]
+      return [{ x: m.x - dx * below, y: m.y - dy * below, floor: s.floor }, { x: m.x + dx * above, y: m.y + dy * above, floor: s.floor + 1 }]
     })
     const open: { at: LandPoint; way: LandPoint[]; far: number; used: number }[] = [{ at: a, way: [], far: 0, used: -1 }]
     const done = new Set<number>()
@@ -552,13 +541,13 @@ export class Land {
       const next = open.pop()!
       if (best && best.far <= next.far) break
       if (next.used >= 0) { if (done.has(next.used)) continue; done.add(next.used) }
-      if (next.at.level === b.level) {
+      if (next.at.floor === b.floor) {
         const way = direct(next.at, b)
         if (way) { const far = next.far + length(next.at, way); if (!best || far < best.far) best = { way: [...next.way, ...way], far } }
       }
       ends.forEach((pair, i) => pair.forEach((end, side) => {
         const exit = i * 2 + 1 - side
-        if (end.level !== next.at.level || done.has(exit)) return
+        if (end.floor !== next.at.floor || done.has(exit)) return
         const way = direct(next.at, end)
         if (!way) return
         const other = pair[1 - side], all = [...way, end, other]
@@ -568,66 +557,71 @@ export class Land {
     return best?.way ?? null
   }
 
+  /** Of what is only drawn where the `sight` sees it: how well that is at the moment. */
+  readonly secrets = new WeakMap<Group, { much: number }>()
+  /** Only draw this thing, and what is in it, where it can be seen from the `sight`. For animals and enemies. */
+  hideUnseen<T extends Group>(thing: T): T { this.secrets.set(thing, { much: 0 }); return thing }
+
   // --------------------------------------------------------------- steps
 
   /** The scene calls this at the start of each step. */
-  run(world: World, camera: { x: number; y: number }): void {
+  run(world: Group, camera: { x: number; y: number }): void {
     if (this.world !== world) {
-      if (this.world) throw new Error('This land is already in another world. Make one for each scene.')
+      if (this.world) throw new Error('This land is already in another scene. Make one for each.')
       this.world = world
       this.window.version = -1
     }
-    const at = this.follow?.alive ? this.follow.get(Transform) : camera
+    const at = present(this.follow) ? this.follow : camera
     const { column, row } = this.at(at.x, at.y)
-    this.settle(world, { column: Math.max(0, Math.min(this.columns - 1, column)), row: Math.max(0, Math.min(this.rows - 1, row)) })
-    this.climb(world)
+    this.settle({ column: Math.max(0, Math.min(this.columns - 1, column)), row: Math.max(0, Math.min(this.rows - 1, row)) })
+    const { physics } = this
+    if (!physics) return
+    for (const { tiles } of this.window.floors) if (!physics.has(tiles)) physics.tiles(tiles)
+    this.climb(physics)
   }
 
   /**
-   * Bodies on stairs are between two floors, half a `level` up, so that they meet neither the walls
+   * Bodies on stairs are between two floors, half a floor up, so that they meet neither the walls
    * below nor those above. `up` makes the rest of the height.
    */
-  private climb(world: World): void {
+  private climb(physics: Physics): void {
     if (!this.stairways.length) return
-    const { entities, count } = world.query([Transform, Body])
-    const { x, y, level, up } = world.store(Transform)
-    const { radius, width, sensor } = world.store(Body)
     const { tile } = this, high = this.view?.level ?? 48
-    for (let i = 0; i < count; i++) {
-      const e = entities[i]
-      if (sensor[e] || world.parents[e] >= 0) continue
-      const on = level[e] % 1 !== 0
+    for (const { at, sensor, width, radius } of physics.bodies) {
+      if (sensor || (at as Partial<Group>).parent?.parent) continue
+      at.floor ??= 0; at.up ??= 0
+      const on = at.floor % 1 !== 0
       let held = false
       for (const s of this.stairways) {
-        if (on ? level[e] !== s.level + 0.5 : level[e] !== s.level && level[e] !== s.level + 1) continue
+        if (on ? at.floor !== s.floor + 0.5 : at.floor !== s.floor && at.floor !== s.floor + 1) continue
         const [dx, dy] = STEP[s.way]
         const mx = (s.column + 0.5) * tile, my = (s.row + 0.5) * tile
         /** From the first edge, and from the middle to the side. */
-        const along = (x[e] - mx) * dx + (y[e] - my) * dy + tile / 2, side = (x[e] - mx) * -dy + (y[e] - my) * dx
+        const along = (at.x - mx) * dx + (at.y - my) * dy + tile / 2, side = (at.x - mx) * -dy + (at.y - my) * dx
         const long = s.long * tile
         if (Math.abs(side) > tile / 2) continue
         if (!on) {
-          const inside = level[e] === s.level ? along : long - along
+          const inside = at.floor === s.floor ? along : long - along
           if (inside < ENTER || inside > tile / 2) continue
-          up[e] += (level[e] - s.level - 0.5) * high
-          level[e] = s.level + 0.5
+          at.up += (at.floor - s.floor - 0.5) * high
+          at.floor = s.floor + 0.5
         } else if (along < 0 || along > long) {
           if (along < -tile || along > long + tile) continue
-          const to = along < 0 ? s.level : s.level + 1
-          level[e] = to
-          up[e] = 0
+          const to = along < 0 ? s.floor : s.floor + 1
+          at.floor = to
+          at.up = 0
           held = true
           break
         }
-        const room = Math.max(0, tile / 2 - (width[e] > 0 ? width[e] / 2 : radius[e]))
+        const room = Math.max(0, tile / 2 - (width > 0 ? width / 2 : radius))
         const kept = Math.max(-room, Math.min(room, side)) - side
-        x[e] += kept * -dy; y[e] += kept * dx
-        up[e] = (Math.max(0, Math.min(1, along / long)) - 0.5) * high
+        at.x += kept * -dy; at.y += kept * dx
+        at.up = (Math.max(0, Math.min(1, along / long)) - 0.5) * high
         held = true
         break
       }
       // Thrown off its stairs, or they are gone.
-      if (on && !held) { level[e] = Math.floor(level[e]); up[e] = 0 }
+      if (on && !held) { at.floor = Math.floor(at.floor); at.up = 0 }
     }
   }
 }

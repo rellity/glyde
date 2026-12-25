@@ -2,13 +2,13 @@
 // Contacts and joints are forces here, found by going over them again and again
 // in small substeps, and remembered for the next step, so that piles stand still.
 
-import { Body, Transform } from './components'
-import type { World } from './ecs/world'
-import { Ground, piecesOf, SIDE, sidesOf } from './ground'
-import { Gear, Hinge, JOINTS, Pulley, Rope, Slider, Spring, Weld, Wheel, type Joint } from './joints'
+import { formOf, type Body } from './body'
+import { SPAN, type Field } from './field'
+import { piecesOf, SIDE, sidesOf, type Ground } from './ground'
+import type { Gear, Hinge, Joint, Pulley, Rope, Slider, Spring, Weld, Wheel } from './joints'
 import { circleEdge, circles, CORNERS, outlineOf, shapeCircle, shapeEdge, shapes, touch, type Edge } from './outline'
 import type { Note, PhysicsOptions } from './physics'
-import { Tiles } from './tiles'
+import type { Tiles } from './tiles'
 
 /** How fast overlapping bodies are pushed apart at most. */
 const MAX_PUSH = 200
@@ -22,9 +22,12 @@ const CONTACT = 120, JOINT = 60
 /** Numbers for each place where two bodies touch. */
 const NX = 0, NY = 1, AX = 2, AY = 3, BX = 4, BY = 5, GAP = 6, MASS = 7, SLIDE = 8, PUSH = 9, GRIP = 10, SPEED = 11, FRICTION = 12, BOUNCE = 13, TOTAL = 14, WIDE = 15
 
+/** By their number in joints.ts. */
+const HINGE = 0, WHEEL = 1, ROPE = 2, SPRING = 3, WELD = 4, SLIDER = 5, PULLEY = 6, GEAR = 7
+
 /** A joint, with what it did in the last step. */
 interface Row {
-  kind: number; entity: number; generation: number; seen: number
+  kind: number; joint: Joint; seen: number
   /** Own body and the other one, or 0 for the world. */
   a: number; b: number
   /** From the middle of each to the point, where they are at the start of the step. */
@@ -34,53 +37,16 @@ interface Row {
   load: number
 }
 
-/** Does this world need it? */
-export function needsTurning(world: World): boolean {
-  if (world.query([Transform, Ground]).count) return true
-  for (const j of JOINTS) if (world.query([j]).count) return true
-  const { entities, count } = world.query([Transform, Body])
-  const { turns, points } = world.store(Body)
-  for (let i = 0; i < count; i++) if (turns[entities[i]] || points[entities[i]]) return true
+/** Do they need it? */
+export function needsTurning({ hills, joints, bodies, things }: Field): boolean {
+  if (hills.count || joints.some((list) => list.length)) return true
+  for (const e of bodies.entities) { const b = things[e] as Body; if (b.turns || b.points) return true }
   return false
 }
 
-/** Numbers for a body: how hard it is to turn, and where its middle is. Upright ones cannot be turned. */
-const form = { inertia: 0, middleX: 0, middleY: 0 }
-function formOf(world: World, e: number): typeof form {
-  const b = world.store(Body)
-  const points = b.points[e], w = b.width[e], h = b.height[e]
-  form.middleX = b.centerX[e]; form.middleY = b.centerY[e]
-  if (points) {
-    const o = outlineOf(points)
-    form.middleX += o.middleX; form.middleY += o.middleY
-    form.inertia = o.inertia
-  } else form.inertia = w > 0 && h > 0 ? (w * w + h * h) / 12 : b.radius[e] ** 2 / 2
-  form.inertia = b.turns[e] ? form.inertia + b.centerX[e] ** 2 + b.centerY[e] ** 2 : 0
-  return form
-}
+export type Broken = (joint: Joint) => void
 
-/**
- * Hit a body: it gets faster by `by` divided by its mass. If it `turns`, a hit beside its middle also turns it.
- * `at` is a point in the world, and left out it is the middle.
- */
-export function push(entity: { world: World; index: number; alive: boolean }, by: { x: number; y: number }, at?: { x: number; y: number }): void {
-  if (!entity.alive) throw new Error('The entity was destroyed')
-  const { world, index: e } = entity
-  if (!world.has(e, Body) || !world.has(e, Transform)) throw new Error('`push` needs an entity with a Transform and a Body')
-  const b = world.store(Body), t = world.store(Transform)
-  if (!(b.mass[e] > 0)) return
-  const { inertia, middleX, middleY } = formOf(world, e)
-  b.vx[e] += by.x / b.mass[e]
-  b.vy[e] += by.y / b.mass[e]
-  if (!at || !(inertia > 0)) return
-  const c = Math.cos(t.rotation[e]), s = Math.sin(t.rotation[e])
-  const x = at.x - t.x[e] - middleX * c + middleY * s, y = at.y - t.y[e] - middleX * s - middleY * c
-  b.spin[e] += (x * by.y - y * by.x) / (b.mass[e] * inertia)
-}
-
-export type Broken = (type: Joint, entity: number) => void
-
-export function turner(options: PhysicsOptions): (world: World, dt: number, note: Note | null, broken: Broken) => void {
+export function turner(options: PhysicsOptions): (field: Field, dt: number, note: Note | null, broken: Broken, /** One side is gone, so it lets go. */ letGo: Broken) => void {
   const { gravity = { x: 0, y: 980 }, substeps = 4 } = options
   // Bodies are numbered from 1. Number 0 is the world, which never moves.
   let room = 0
@@ -101,9 +67,9 @@ export function turner(options: PhysicsOptions): (world: World, dt: number, note
   let rolls = new Map<number, number>(), rolled = new Map<number, number>()
   // Pairs to tell about: rows of both, their first place and how many, and whether they touch already.
   let told = new Float64Array(6 * 64), tells = 0
-  const joints = new Map<number, Row>()
+  const joints = new Map<Joint, Row>()
   const joined = new Set<number>()
-  const gone: Row[] = []
+  const gone: Joint[] = []
   let stamp = 0
   const edge: Edge = { x0: 0, y0: 0, x1: 0, y1: 0, x2: 0, y2: 0, x3: 0, y3: 0, before: false, after: false }
 
@@ -128,12 +94,12 @@ export function turner(options: PhysicsOptions): (world: World, dt: number, note
     loose = 1 / (1 + b); firm = b * loose; rate = w / a
   }
 
-  return (world, dt, note, broken) => {
-    const { entities, count: bodies } = world.query([Transform, Body])
+  return (field, dt, note, broken, letGo) => {
+    const { entities, count: bodies } = field.bodies
     if (!bodies) return
-    const t = world.store(Transform), body = world.store(Body)
+    const { place: t, body, things, hills, maps } = field
     const { mass, friction, bounce, sensor, oneWay, layer, hits, shock } = body
-    const { level } = t
+    const { floor } = t
     const h = dt / substeps
     grow(bodies + 1)
     stamp++
@@ -184,7 +150,7 @@ export function turner(options: PhysicsOptions): (world: World, dt: number, note
       rows[k] = e
       number.set(e, k)
       const own = body.points[e], box = body.width[e] > 0 && body.height[e] > 0
-      const { inertia, middleX, middleY } = formOf(world, e)
+      const { inertia, middleX, middleY } = formOf(things[e] as Body)
       round[k] = own || box ? 0 : 1
       size[k] = own ? outlineOf(own).outer : box ? Math.hypot(body.width[e], body.height[e]) / 2 : body.radius[e]
       inner[k] = own ? outlineOf(own).inner : box ? Math.min(body.width[e], body.height[e]) / 2 : body.radius[e]
@@ -202,51 +168,39 @@ export function turner(options: PhysicsOptions): (world: World, dt: number, note
 
     // --- Joints: who hangs on whom?
     joined.clear()
-    const pairKey = (a: number, b: number) => (a < b ? a * world.capacity + b : b * world.capacity + a)
-    for (let kind = 0; kind < JOINTS.length; kind++) {
-      const type = JOINTS[kind], list = world.query([type])
-      const j = world.store(type as typeof Hinge)
-      for (let i = 0; i < list.count; i++) {
-        const e = list.entities[i], from = j.from[e], to = j.to[e]
-        const key = e * 8 + kind
-        let row = joints.get(key)
-        const own = from ? (from.alive ? from.index : -1) : e
-        const a = number.get(own) ?? 0, b = to?.alive ? number.get(to.index) ?? 0 : 0
-        // One side is gone, so it lets go.
-        if (!a || (to && !b)) {
-          if (from ? !from.alive : false) gone.push(row ?? blank(kind, e, world.generation(e)))
-          else if (to && !to.alive) gone.push(row ?? blank(kind, e, world.generation(e)))
-          continue
-        }
-        if (!row || row.generation !== world.generation(e)) joints.set(key, (row = blank(kind, e, world.generation(e))))
-        row.seen = stamp
-        if (row.a !== a || row.b !== b) { row.a = a; row.b = b }
-        const ax = j.x[e] - midX[a], ay = j.y[e] - midY[a]
-        row.ax = ax * C[a] - ay * S[a]; row.ay = ax * S[a] + ay * C[a]
-        const px = X[a] + row.ax, py = Y[a] + row.ay
-        if (Number.isNaN(j.toX[e]) || Number.isNaN(j.toY[e])) {
-          const dx = px - X[b], dy = py - Y[b]
-          const x = dx * C[b] + dy * S[b] + (b ? midX[b] : 0), y = -dx * S[b] + dy * C[b] + (b ? midY[b] : 0)
-          if (Number.isNaN(j.toX[e])) j.toX[e] = x
-          if (Number.isNaN(j.toY[e])) j.toY[e] = y
-        }
-        const bx = j.toX[e] - (b ? midX[b] : 0), by = j.toY[e] - (b ? midY[b] : 0)
-        row.bx = bx * C[b] - by * S[b]; row.by = bx * S[b] + by * C[b]
-        const type2 = type as unknown
-        if ((type2 === Hinge || type2 === Weld || type2 === Slider) && Number.isNaN(j.rest[e])) j.rest[e] = angle[a] - angle[b]
-        if (type2 === Gear) { const g = world.store(Gear); if (Number.isNaN(g.rest[e])) g.rest[e] = angle[a] + g.ratio[e] * angle[b] }
-        if (type2 === Pulley) {
-          const p = world.store(Pulley)
-          if (Number.isNaN(p.length[e])) p.length[e] = Math.hypot(px - p.rollX[e], py - p.rollY[e]) + p.ratio[e] * Math.hypot(X[b] + row.bx - p.toRollX[e], Y[b] + row.by - p.toRollY[e])
-        }
-        if (type2 === Rope || type2 === Spring) {
-          const r = world.store(Rope)
-          if (Number.isNaN(r.length[e])) r.length[e] = Math.hypot(X[b] + row.bx - px, Y[b] + row.by - py)
-        }
-        if (to && !j.collide[e]) joined.add(pairKey(own, to.index))
+    const pairKey = (a: number, b: number) => (a < b ? a * SPAN + b : b * SPAN + a)
+    for (let kind = 0; kind < field.joints.length; kind++) for (const joint of field.joints[kind]) {
+      const { body: own, to } = joint, j = joint as Hinge
+      const a = own.alive ? number.get(own.row) ?? 0 : 0, b = to?.alive ? number.get(to.row) ?? 0 : 0
+      if (!a || (to && !b)) { gone.push(joint); continue }
+      let row = joints.get(joint)
+      if (!row) joints.set(joint, (row = blank(kind, joint)))
+      row.seen = stamp
+      if (row.a !== a || row.b !== b) { row.a = a; row.b = b }
+      const ax = j.x - midX[a], ay = j.y - midY[a]
+      row.ax = ax * C[a] - ay * S[a]; row.ay = ax * S[a] + ay * C[a]
+      const px = X[a] + row.ax, py = Y[a] + row.ay
+      if (Number.isNaN(j.toX) || Number.isNaN(j.toY)) {
+        const dx = px - X[b], dy = py - Y[b]
+        const x = dx * C[b] + dy * S[b] + (b ? midX[b] : 0), y = -dx * S[b] + dy * C[b] + (b ? midY[b] : 0)
+        if (Number.isNaN(j.toX)) j.toX = x
+        if (Number.isNaN(j.toY)) j.toY = y
       }
+      const bx = j.toX - (b ? midX[b] : 0), by = j.toY - (b ? midY[b] : 0)
+      row.bx = bx * C[b] - by * S[b]; row.by = bx * S[b] + by * C[b]
+      if ((kind === HINGE || kind === WELD || kind === SLIDER) && Number.isNaN(j.rest)) j.rest = angle[a] - angle[b]
+      if (kind === GEAR) { const g = joint as Gear; if (Number.isNaN(g.rest)) g.rest = angle[a] + g.ratio * angle[b] }
+      if (kind === PULLEY) {
+        const p = joint as Pulley
+        if (Number.isNaN(p.length)) p.length = Math.hypot(px - p.rollX, py - p.rollY) + p.ratio * Math.hypot(X[b] + row.bx - p.toRollX, Y[b] + row.by - p.toRollY)
+      }
+      if (kind === ROPE || kind === SPRING) {
+        const r = joint as Rope
+        if (Number.isNaN(r.length)) r.length = Math.hypot(X[b] + row.bx - px, Y[b] + row.by - py)
+      }
+      if (to && !joint.collide) joined.add(pairKey(own.row, to.row))
     }
-    for (const row of gone) { joints.delete(row.entity * 8 + row.kind); world.remove(row.entity, JOINTS[row.kind]) }
+    for (const joint of gone) { joints.delete(joint); letGo(joint) }
     gone.length = 0
     for (const [key, row] of joints) if (row.seen !== stamp) joints.delete(key)
 
@@ -323,7 +277,7 @@ export function turner(options: PhysicsOptions): (world: World, dt: number, note
     const pair = (a: number, b: number) => {
       const ea = rows[a], eb = rows[b]
       if (light[a] + light[b] === 0 && !note) return
-      if (!(hits[ea] & layer[eb]) || !(hits[eb] & layer[ea]) || level[ea] !== level[eb]) return
+      if (!(hits[ea] & layer[eb]) || !(hits[eb] & layer[ea]) || floor[ea] !== floor[eb]) return
       if (joined.size && joined.has(pairKey(ea, eb))) return
       // Always the same way around, whatever the order they come in.
       if (ea > eb) { const k = a; a = b; b = k }
@@ -336,7 +290,7 @@ export function turner(options: PhysicsOptions): (world: World, dt: number, note
         touch.nx = -touch.nx; touch.ny = -touch.ny
       } else shapes(corners, a, b, reach)
       if (!touch.count) return
-      const ra = rows[a], rb = rows[b], key = (ra * world.capacity + rb) * 1048576
+      const ra = rows[a], rb = rows[b], key = (ra * SPAN + rb) * 1048576
       if (oneWay[rb] && !holds(a, b, key, touch.ny > 0.5)) return
       if (oneWay[ra] && !holds(b, a, key, touch.ny < -0.5)) return
       keep(a, b, rb, key, Math.sqrt(friction[ra] * friction[rb]), Math.max(bounce[ra], bounce[rb]), light[a] + light[b] === 0 || sensor[ra] === 1 || sensor[rb] === 1)
@@ -362,8 +316,6 @@ export function turner(options: PhysicsOptions): (world: World, dt: number, note
     }
 
     // --- Hills and tiles.
-    const hills = world.query([Transform, Ground]), hill = world.store(Ground)
-    const maps = world.query([Transform, Tiles]), tiles = world.store(Tiles)
     const against = (k: number, reach: number) => {
       if (round[k]) circleEdge(corners.x[k * CORNERS], corners.y[k * CORNERS], size[k], edge, reach)
       else shapeEdge(corners, k, X[k], Y[k], edge, reach)
@@ -374,13 +326,13 @@ export function turner(options: PhysicsOptions): (world: World, dt: number, note
       edge.before = sides[o + 8] === 1; edge.after = sides[o + 9] === 1
     }
     for (let i = 0; i < hills.count; i++) {
-      const g = hills.entities[i], list = hill.points[g], gx = t.x[g], gy = t.y[g], slip = hill.friction[g]
+      const g = hills.entities[i], hill = things[g] as Ground, list = hill.points, gx = t.x[g], gy = t.y[g], slip = hill.friction
       if (list.length < 4) continue
-      const pieces = piecesOf(list, hill.closed[g] === 1)
+      const pieces = piecesOf(list, hill.closed)
       for (let k = 1; k <= bodies; k++) {
         const e = rows[k]
-        if ((light[k] === 0 && !note) || level[g] !== level[e] || !(hits[e] & hill.layer[g])) continue
-        const reach = reachOf(k, 0), key = (e * world.capacity + g) * 1048576
+        if ((light[k] === 0 && !note) || floor[g] !== floor[e] || !(hits[e] & hill.layer)) continue
+        const reach = reachOf(k, 0), key = (e * SPAN + g) * 1048576
         pieces.each(left[k] - reach - gx, top[k] - reach - gy, right[k] + reach - gx, bottom[k] + reach - gy, (n) => {
           pieces.read(n, gx, gy, edge)
           against(k, reach)
@@ -389,13 +341,13 @@ export function turner(options: PhysicsOptions): (world: World, dt: number, note
       }
     }
     for (let i = 0; i < maps.count; i++) {
-      const m = maps.entities[i], map = tiles.map[m]
+      const m = maps.entities[i], tiles = things[m] as Tiles, { map } = tiles
       if (!map) continue
       const w = map.tileWidth * t.scale[m], tall = map.tileHeight * t.scale[m], mx = t.x[m], my = t.y[m]
       for (let k = 1; k <= bodies; k++) {
         const e = rows[k]
-        if ((light[k] === 0 && !note) || level[m] !== level[e] || !(hits[e] & tiles.layer[m])) continue
-        const reach = reachOf(k, 0), key = (e * world.capacity + m) * 1048576
+        if ((light[k] === 0 && !note) || floor[m] !== floor[e] || !(hits[e] & tiles.layer)) continue
+        const reach = reachOf(k, 0), key = (e * SPAN + m) * 1048576
         const c1 = Math.min(map.columns - 1, Math.floor((right[k] + reach - mx) / w)), r1 = Math.min(map.rows - 1, Math.floor((bottom[k] + reach - my) / tall))
         for (let r = Math.max(0, Math.floor((top[k] - reach - my) / tall)); r <= r1; r++) for (let c = Math.max(0, Math.floor((left[k] - reach - mx) / w)); c <= c1; c++) {
           const sides = sidesOf(map, c, r)
@@ -416,7 +368,7 @@ export function turner(options: PhysicsOptions): (world: World, dt: number, note
     if (walls) for (let k = 1; k <= bodies; k++) {
       const e = rows[k]
       if (light[k] === 0 || sensor[e]) continue
-      const reach = reachOf(k, 0), key = (e * world.capacity + e) * 1048576
+      const reach = reachOf(k, 0), key = (e * SPAN + e) * 1048576
       for (let side = 0; side < 4; side++) {
         const nx = side === 0 ? -1 : side === 1 ? 1 : 0, ny = side === 2 ? -1 : side === 3 ? 1 : 0
         const at = side === 0 ? -walls.left : side === 1 ? walls.right : side === 2 ? -walls.top : walls.bottom
@@ -494,8 +446,6 @@ export function turner(options: PhysicsOptions): (world: World, dt: number, note
       }
     }
 
-    const hinge = world.store(Hinge), wheel = world.store(Wheel), rope = world.store(Rope), spring = world.store(Spring), weld = world.store(Weld)
-    const slider = world.store(Slider), pulley = world.store(Pulley), gear = world.store(Gear)
     /** Two directions at once: brings the points of both together. */
     const pin = (r: Row, ax: number, ay: number, bx: number, by: number, dx: number, dy: number) => {
       const { a, b } = r, m = light[a] + light[b], ia = easy[a], ib = easy[b]
@@ -507,31 +457,33 @@ export function turner(options: PhysicsOptions): (world: World, dt: number, note
       hit(a, b, ax, ay, bx, by, x, y)
     }
     const solve = (r: Row, soft: boolean, warm: boolean) => {
-      const { a, b, entity: e } = r
+      const { a, b, kind } = r
       const ax = r.ax * C[a] - r.ay * S[a], ay = r.ax * S[a] + r.ay * C[a], bx = r.bx * C[b] - r.by * S[b], by = r.bx * S[b] + r.by * C[b]
       const dx = X[b] + bx - X[a] - ax, dy = Y[b] + by - Y[a] - ay
       const ia = easy[a], ib = easy[b], turn = ia + ib > 0 ? 1 / (ia + ib) : 0
       const jointSoft = () => { if (soft) soften(jointSwings, 2, h); else { rate = 0; firm = 1; loose = 0 } }
-      if (r.kind === 0 || r.kind === 4) {
+      if (kind === HINGE || kind === WELD) {
         if (warm) {
           hit(a, b, ax, ay, bx, by, r.px, r.py)
           const all = r.motor + r.low - r.high + r.angle
           W[a] += all * ia; W[b] -= all * ib
           return
         }
-        if (r.kind === 4) {
+        if (kind === WELD) {
+          const weld = r.joint as Weld
           jointSoft()
-          const off = angle[a] - angle[b] - weld.rest[e]
+          const off = angle[a] - angle[b] - weld.rest
           const d = -firm * turn * (W[a] - W[b] + rate * off) - loose * r.angle
           r.angle += d; W[a] += d * ia; W[b] -= d * ib
         } else {
-          if (hinge.torque[e] > 0) {
-            const most = hinge.torque[e] * h, old = r.motor
-            r.motor = Math.max(-most, Math.min(most, old - turn * (W[a] - W[b] - hinge.speed[e])))
+          const hinge = r.joint as Hinge
+          if (hinge.torque > 0) {
+            const most = hinge.torque * h, old = r.motor
+            r.motor = Math.max(-most, Math.min(most, old - turn * (W[a] - W[b] - hinge.speed)))
             const d = r.motor - old
             W[a] += d * ia; W[b] -= d * ib
           } else r.motor = 0
-          const now = angle[a] - angle[b] - hinge.rest[e]
+          const now = angle[a] - angle[b] - hinge.rest
           const limit = (gap: number, old: number, way: number): number => {
             let bias = 0
             jointSoft()
@@ -541,16 +493,17 @@ export function turner(options: PhysicsOptions): (world: World, dt: number, note
             W[a] += d * ia; W[b] -= d * ib
             return next
           }
-          r.low = hinge.min[e] > -Infinity ? limit(now - hinge.min[e], r.low, 1) : 0
-          r.high = hinge.max[e] < Infinity ? limit(hinge.max[e] - now, r.high, -1) : 0
+          r.low = hinge.min > -Infinity ? limit(now - hinge.min, r.low, 1) : 0
+          r.high = hinge.max < Infinity ? limit(hinge.max - now, r.high, -1) : 0
         }
         jointSoft()
         pin(r, ax, ay, bx, by, dx, dy)
         return
       }
-      if (r.kind === 1) {
+      if (kind === WHEEL) {
+        const wheel = r.joint as Wheel
         // The way of the spring turns with the other body. `s` is how far the wheel is down it.
-        const way = angle[b] + wheel.angle[e], ux = -Math.sin(way), uy = Math.cos(way), px = uy, py = -ux
+        const way = angle[b] + wheel.angle, ux = -Math.sin(way), uy = Math.cos(way), px = uy, py = -ux
         const s = -(dx * ux + dy * uy), off = -(dx * px + dy * py)
         // On the other body, the force works where the wheel is.
         const ox = bx - dx, oy = by - dy
@@ -564,15 +517,15 @@ export function turner(options: PhysicsOptions): (world: World, dt: number, note
           W[a] += r.motor * ia; W[b] -= r.motor * ib
           return
         }
-        if (wheel.force[e] > 0) {
-          const most = wheel.force[e] * size[a] * h, old = r.motor
-          r.motor = Math.max(-most, Math.min(most, old - turn * (W[a] - W[b] - wheel.speed[e])))
+        if (wheel.force > 0) {
+          const most = wheel.force * size[a] * h, old = r.motor
+          r.motor = Math.max(-most, Math.min(most, old - turn * (W[a] - W[b] - wheel.speed)))
           const d = r.motor - old
           W[a] += d * ia; W[b] -= d * ib
         } else r.motor = 0
         const along = () => (VX[a] - W[a] * ay - VX[b] + W[b] * oy) * ux + (VY[a] + W[a] * ax - VY[b] - W[b] * ox) * uy
         // The spring is soft on purpose, so it is the same with and without `soft`.
-        soften(wheel.bounce[e], wheel.damping[e], h)
+        soften(wheel.bounce, wheel.damping, h)
         let d = -firm * alongMass * (along() + rate * s) - loose * r.angle
         r.angle += d
         give(ux, uy, d)
@@ -584,8 +537,8 @@ export function turner(options: PhysicsOptions): (world: World, dt: number, note
           give(ux, uy, (next - old) * sign)
           return next
         }
-        r.low = limit(s + wheel.travel[e], r.low, 1)
-        r.high = limit(wheel.travel[e] - s, r.high, -1)
+        r.low = limit(s + wheel.travel, r.low, 1)
+        r.high = limit(wheel.travel - s, r.high, -1)
         jointSoft()
         const aside = (VX[a] - W[a] * ay - VX[b] + W[b] * oy) * px + (VY[a] + W[a] * ax - VY[b] - W[b] * ox) * py
         d = -firm * sideMass * (aside + rate * off) - loose * r.px
@@ -593,9 +546,10 @@ export function turner(options: PhysicsOptions): (world: World, dt: number, note
         give(px, py, d)
         return
       }
-      if (r.kind === 5) {
+      if (kind === SLIDER) {
+        const slider = r.joint as Slider
         // Like a wheel without its spring, along the line instead of down, and it cannot turn.
-        const way = angle[b] + slider.angle[e], ux = Math.cos(way), uy = Math.sin(way), px = -uy, py = ux
+        const way = angle[b] + slider.angle, ux = Math.cos(way), uy = Math.sin(way), px = -uy, py = ux
         const s = -(dx * ux + dy * uy), off = -(dx * px + dy * py), ox = bx - dx, oy = by - dy
         const m = light[a] + light[b]
         const ua = ax * uy - ay * ux, ub = ox * uy - oy * ux, pa = ax * py - ay * px, pb = ox * py - oy * px
@@ -608,9 +562,9 @@ export function turner(options: PhysicsOptions): (world: World, dt: number, note
           return
         }
         const along = () => (VX[a] - W[a] * ay - VX[b] + W[b] * oy) * ux + (VY[a] + W[a] * ax - VY[b] - W[b] * ox) * uy
-        if (slider.force[e] > 0) {
-          const most = slider.force[e] * h, old = r.motor
-          r.motor = Math.max(-most, Math.min(most, old - alongMass * (along() - slider.speed[e])))
+        if (slider.force > 0) {
+          const most = slider.force * h, old = r.motor
+          r.motor = Math.max(-most, Math.min(most, old - alongMass * (along() - slider.speed)))
           give(ux, uy, r.motor - old)
         } else r.motor = 0
         const limit = (gap: number, old: number, sign: number): number => {
@@ -621,10 +575,10 @@ export function turner(options: PhysicsOptions): (world: World, dt: number, note
           give(ux, uy, (next - old) * sign)
           return next
         }
-        r.low = slider.min[e] > -Infinity ? limit(s - slider.min[e], r.low, 1) : 0
-        r.high = slider.max[e] < Infinity ? limit(slider.max[e] - s, r.high, -1) : 0
+        r.low = slider.min > -Infinity ? limit(s - slider.min, r.low, 1) : 0
+        r.high = slider.max < Infinity ? limit(slider.max - s, r.high, -1) : 0
         jointSoft()
-        let d = -firm * turn * (W[a] - W[b] + rate * (angle[a] - angle[b] - slider.rest[e])) - loose * r.angle
+        let d = -firm * turn * (W[a] - W[b] + rate * (angle[a] - angle[b] - slider.rest)) - loose * r.angle
         r.angle += d; W[a] += d * ia; W[b] -= d * ib
         const aside = (VX[a] - W[a] * ay - VX[b] + W[b] * oy) * px + (VY[a] + W[a] * ax - VY[b] - W[b] * ox) * py
         d = -firm * sideMass * (aside + rate * off) - loose * r.px
@@ -632,10 +586,10 @@ export function turner(options: PhysicsOptions): (world: World, dt: number, note
         give(px, py, d)
         return
       }
-      if (r.kind === 6) {
-        const ratio = pulley.ratio[e]
+      if (kind === PULLEY) {
+        const pulley = r.joint as Pulley, ratio = pulley.ratio
         // From the rolls to both ends.
-        const qx = X[a] + ax - pulley.rollX[e], qy = Y[a] + ay - pulley.rollY[e], wx = X[b] + bx - pulley.toRollX[e], wy = Y[b] + by - pulley.toRollY[e]
+        const qx = X[a] + ax - pulley.rollX, qy = Y[a] + ay - pulley.rollY, wx = X[b] + bx - pulley.toRollX, wy = Y[b] + by - pulley.toRollY
         const far = Math.hypot(qx, qy), far2 = Math.hypot(wx, wy)
         const ux = far > 1e-9 ? qx / far : 0, uy = far > 1e-9 ? qy / far : 1, vx = far2 > 1e-9 ? wx / far2 : 0, vy = far2 > 1e-9 ? wy / far2 : 1
         const ca = ax * uy - ay * ux, cb = bx * vy - by * vx
@@ -645,7 +599,7 @@ export function turner(options: PhysicsOptions): (world: World, dt: number, note
         }
         if (warm) { tug(r.angle); return }
         const m = 1 / (light[a] + ia * ca * ca + ratio * ratio * (light[b] + ib * cb * cb))
-        const slack = pulley.length[e] - far - ratio * far2
+        const slack = pulley.length - far - ratio * far2
         const speed = -(VX[a] - W[a] * ay) * ux - (VY[a] + W[a] * ax) * uy - ratio * ((VX[b] - W[b] * by) * vx + (VY[b] + W[b] * bx) * vy)
         let bias: number
         jointSoft()
@@ -655,19 +609,19 @@ export function turner(options: PhysicsOptions): (world: World, dt: number, note
         r.angle = next
         return
       }
-      if (r.kind === 7) {
-        const ratio = gear.ratio[e], m = ia + ratio * ratio * ib
+      if (kind === GEAR) {
+        const gear = r.joint as Gear, ratio = gear.ratio, m = ia + ratio * ratio * ib
         if (m === 0) return
         if (warm) { W[a] += r.angle * ia; W[b] += r.angle * ratio * ib; return }
         jointSoft()
-        const d = -firm / m * (W[a] + ratio * W[b] + rate * (angle[a] + ratio * angle[b] - gear.rest[e])) - loose * r.angle
+        const d = -firm / m * (W[a] + ratio * W[b] + rate * (angle[a] + ratio * angle[b] - gear.rest)) - loose * r.angle
         r.angle += d
         W[a] += d * ia; W[b] += d * ratio * ib
         return
       }
-      const long = r.kind === 2 ? rope.length[e] : spring.length[e]
-      if (r.kind === 3) soften(spring.bounce[e], spring.damping[e], h)
-      if (r.kind === 3 && long === 0) {
+      const spring = r.joint as Spring, long = spring.length
+      if (kind === SPRING) soften(spring.bounce, spring.damping, h)
+      if (kind === SPRING && long === 0) {
         if (warm) hit(a, b, ax, ay, bx, by, r.px, r.py)
         else pin(r, ax, ay, bx, by, dx, dy)
         return
@@ -679,7 +633,7 @@ export function turner(options: PhysicsOptions): (world: World, dt: number, note
       const m = 1 / (light[a] + light[b] + ia * ca * ca + ib * cb * cb)
       const speed = (VX[b] - W[b] * by - VX[a] + W[a] * ay) * ux + (VY[b] + W[b] * bx - VY[a] - W[a] * ax) * uy
       let next: number
-      if (r.kind === 3) next = r.angle - firm * m * (speed + rate * (far - long)) - loose * r.angle
+      if (kind === SPRING) next = r.angle - firm * m * (speed + rate * (far - long)) - loose * r.angle
       else {
         let bias: number
         jointSoft()
@@ -756,7 +710,7 @@ export function turner(options: PhysicsOptions): (world: World, dt: number, note
       for (let o = 1; o <= bodies; o++) {
         const b = rows[o]
         if (o === k || left[o] > x1 || right[o] < x0 || top[o] > y1 || bottom[o] < y0) continue
-        if (!(hits[e] & layer[b]) || !(hits[b] & layer[e]) || level[e] !== level[b] || oneWay[b] || oneWay[e]) continue
+        if (!(hits[e] & layer[b]) || !(hits[b] & layer[e]) || floor[e] !== floor[b] || oneWay[b] || oneWay[e]) continue
         if (joined.size && joined.has(pairKey(e, b))) continue
         const seen = sensor[e] === 1 || sensor[b] === 1
         if (seen && !note) continue
@@ -782,14 +736,14 @@ export function turner(options: PhysicsOptions): (world: World, dt: number, note
         else first = Math.max(0, f - r * 0.5 / toward)
       }
       for (let i = 0; i < hills.count; i++) {
-        const g = hills.entities[i], list = hill.points[g], gx = t.x[g], gy = t.y[g]
-        if (level[g] !== level[e] || !(hits[e] & hill.layer[g]) || list.length < 4) continue
-        const pieces = piecesOf(list, hill.closed[g] === 1)
+        const g = hills.entities[i], hill = things[g] as Ground, list = hill.points, gx = t.x[g], gy = t.y[g]
+        if (floor[g] !== floor[e] || !(hits[e] & hill.layer) || list.length < 4) continue
+        const pieces = piecesOf(list, hill.closed)
         pieces.each(x0 - gx, y0 - gy, x1 - gx, y1 - gy, (n) => { pieces.read(n, gx, gy, edge); cross(g) })
       }
       for (let i = 0; i < maps.count; i++) {
-        const m = maps.entities[i], map = tiles.map[m]
-        if (!map || level[m] !== level[e] || !(hits[e] & tiles.layer[m])) continue
+        const m = maps.entities[i], tiles = things[m] as Tiles, { map } = tiles
+        if (!map || floor[m] !== floor[e] || !(hits[e] & tiles.layer)) continue
         const w = map.tileWidth * t.scale[m], tall = map.tileHeight * t.scale[m], mx = t.x[m], my = t.y[m]
         const c1 = Math.min(map.columns - 1, Math.floor((x1 - mx) / w)), r1 = Math.min(map.rows - 1, Math.floor((y1 - my) / tall))
         for (let row = Math.max(0, Math.floor((y0 - my) / tall)); row <= r1; row++) for (let c = Math.max(0, Math.floor((x0 - mx) / w)); c <= c1; c++) {
@@ -824,16 +778,15 @@ export function turner(options: PhysicsOptions): (world: World, dt: number, note
       if (note && b >= 0 && (near || all > 0)) note(a, b, -told[o + 4], -told[o + 5])
     }
     for (const r of joints.values()) {
-      const type = JOINTS[r.kind], e = r.entity, j = world.store(type as typeof Hinge)
-      r.load = Math.hypot(r.px, r.py, r.kind === 4 ? 0 : r.angle, r.kind === 1 ? r.low - r.high : r.kind === 5 ? r.motor + r.low - r.high : 0) / h
-      j.load[e] = r.load
-      if (r.load > j.breaks[e]) gone.push(r)
+      r.load = Math.hypot(r.px, r.py, r.kind === WELD ? 0 : r.angle, r.kind === WHEEL ? r.low - r.high : r.kind === SLIDER ? r.motor + r.low - r.high : 0) / h
+      r.joint.load = r.load
+      if (r.load > r.joint.breaks) gone.push(r.joint)
     }
-    for (const r of gone) { joints.delete(r.entity * 8 + r.kind); world.remove(r.entity, JOINTS[r.kind]); broken(JOINTS[r.kind], r.entity) }
+    for (const joint of gone) { joints.delete(joint); broken(joint) }
     gone.length = 0
   }
 
-  function blank(kind: number, entity: number, generation: number): Row {
-    return { kind, entity, generation, seen: 0, a: 0, b: 0, ax: 0, ay: 0, bx: 0, by: 0, px: 0, py: 0, motor: 0, low: 0, high: 0, angle: 0, load: 0 }
+  function blank(kind: number, joint: Joint): Row {
+    return { kind, joint, seen: 0, a: 0, b: 0, ax: 0, ay: 0, bx: 0, by: 0, px: 0, py: 0, motor: 0, low: 0, high: 0, angle: 0, load: 0 }
   }
 }

@@ -1,11 +1,10 @@
 // Pictures bent into any shape: flags, water, a page that turns.
 
 import { alpha, channels, color, type Color, type ColorInput } from './core/color'
-import type { Place } from './components'
-import { Component, type World } from './ecs/world'
 import type { Quads } from './gpu/quads'
 import type { Sheet } from './gpu/sheet'
 import { triangles as cut } from './polygon'
+import { Group, PAINT, type GroupOptions, type Painting, type Place } from './thing'
 
 export interface MeshShape {
   /** x, y, x, y and so on. */
@@ -18,11 +17,24 @@ export interface MeshShape {
   colors?: readonly ColorInput[] | null
 }
 
-/** A picture on triangles, seen from the Transform. All of it can change at any time, with new lists. `grid()` makes even ones. */
-export const Mesh = new Component({
-  sheet: null as Sheet | null, frame: 0, points: [] as readonly number[], uv: null as readonly number[] | null, triangles: null as readonly number[] | null,
-  colors: null as readonly ColorInput[] | null, tint: 0xffffffff, glow: false, z: 0,
-})
+export interface MeshOptions extends GroupOptions { frame?: number; tint?: ColorInput; glow?: boolean }
+
+/** A picture on triangles, seen from its place. Without a sheet, only the colors. All of it can change at any time, with new lists. `grid()` makes even ones. */
+export class Mesh extends Group {
+  points: readonly number[]
+  uv: readonly number[] | null
+  triangles: readonly number[] | null
+  colors: readonly ColorInput[] | null
+  frame: number
+  tint: ColorInput
+  glow: boolean
+  constructor(public sheet: Sheet | null, { points, uv = null, triangles = null, colors = null }: MeshShape, options: MeshOptions = {}) {
+    super(options)
+    this.points = points; this.uv = uv; this.triangles = triangles; this.colors = colors
+    this.frame = options.frame ?? 0; this.tint = options.tint ?? 0xffffffff; this.glow = options.glow ?? false
+  }
+  [PAINT]({ quads }: Painting, at: Place): void { drawShape(quads, this, this.sheet, this.frame, color(this.tint), this.glow, at) }
+}
 
 /** Triangles never change on their own, so their edges are looked up once. */
 const known = new WeakMap<object, Uint8Array>()
@@ -80,17 +92,11 @@ export function drawShape(quads: Quads, { points, uv, triangles, colors }: MeshS
 }
 const NONE = [0, 0, 1, 1] as [number, number, number, number]
 
-/** Draws the Mesh of a row, which is at `at`. */
-export function drawMesh(quads: Quads, world: World, row: number, at: Place): void {
-  const m = world.store(Mesh)
-  drawShape(quads, { points: m.points[row], uv: m.uv[row], triangles: m.triangles[row], colors: m.colors[row] }, m.sheet[row], m.frame[row], m.tint[row], m.glow[row] === 1, at)
-}
-
 const grids = new Map<string, { uv: number[]; triangles: number[] }>()
 /**
  * An even net of `columns` by `rows` for a Mesh. `bend` says where a point of it is, by its place in the picture from 0 to 1:
  *
- *     Object.assign(flag.get(Mesh), grid(12, 6, (u, v) => [u * 90, v * 50 + Math.sin(u * 6 - time * 4) * u * 6]))
+ *     Object.assign(flag, grid(12, 6, (u, v) => [u * 90, v * 50 + Math.sin(u * 6 - time * 4) * u * 6]))
  */
 export function grid(columns: number, rows: number, bend: (u: number, v: number) => readonly [x: number, y: number]): { points: number[]; uv: readonly number[]; triangles: readonly number[] } {
   const key = `${columns} ${rows}`

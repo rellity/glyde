@@ -69,7 +69,7 @@ export const ease = {
 } satisfies Record<string, Ease>
 
 /**
- * Move values of an object, such as `entity.get(Transform)`, to new ones. Use it with `yield*`.
+ * Move values of an object, such as a `Sprite`, to new ones. Use it with `yield*`.
  * Colors are recognised by being written as text: `tween(shape, { fill: '#fff0' }, 0.2)`.
  */
 export function* tween<T extends object>(target: T, to: Partial<Record<keyof T, number | Hex>>, seconds: number, easing: Ease = ease.inOut): Script {

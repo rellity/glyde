@@ -50,7 +50,7 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props = {}, ...
 const docked = location.search.includes('docked')
 document.head.append(h('style', {}, CSS))
 let socket: WebSocket | null = null
-let tab: Tab = 'entities'
+let tab: Tab = 'things'
 let last: Report | null = null
 const ask = (w: Wish | { game: number }) => { if (socket?.readyState === 1) socket.send(JSON.stringify(w)) }
 
@@ -59,11 +59,11 @@ const step = h('button', { title: 'One step of the simulation. With Shift ten', 
 const rate = h('select', { ariaLabel: 'How fast time goes', onchange: () => ask({ rate: Number(rate.value) }) }, ...['0.1', '0.25', '0.5', '1', '2', '4'].map((v) => h('option', { value: v }, `${v}×`)))
 const restart = h('button', { title: 'The scene from its start', onclick: () => ask({ restart: true }) }, 'Restart')
 const outlines = h('button', { title: 'What collides', onclick: () => ask({ outlines: !last?.outlines }) }, 'Outlines')
-const picking = h('button', { title: 'Then click something in the game', onclick: () => { go('entities'); ask({ picking: !last?.picking }) } }, 'Pick')
+const picking = h('button', { title: 'Then click something in the game', onclick: () => { go('things'); ask({ picking: !last?.picking }) } }, 'Pick')
 const games = h('select', { ariaLabel: 'Which game', hidden: true, onchange: () => ask({ game: Number(games.value) }) })
-const find = h('input', { className: 'find', type: 'search', placeholder: 'Find by name or component', ariaLabel: 'Find', oninput: () => look() })
+const find = h('input', { className: 'find', type: 'search', placeholder: 'Find by name or class', ariaLabel: 'Find', oninput: () => look() })
 const main = h('main')
-const TABS: [Tab, string][] = [['entities', 'Entities'], ['values', 'Values'], ['scene', 'Scene'], ['speed', 'Speed'], ['log', 'Log']]
+const TABS: [Tab, string][] = [['things', 'Things'], ['values', 'Values'], ['scene', 'Scene'], ['speed', 'Speed'], ['log', 'Log']]
 const tabs = TABS.map(([id, name]) => h('button', { role: 'tab', onclick: () => go(id) }, name))
 document.body.append(
   h('header', {}, pause, step, rate, restart, outlines, picking, games),
@@ -72,14 +72,14 @@ window.addEventListener('keydown', (e) => { if (e.key === 'F1' && docked) { e.pr
 
 const look = () => ask({ look: tab, find: find.value })
 const rows = h('div', { className: 'list' }), detail = h('div', { className: 'list detail' }), fields = h('div', { className: 'list' }), lines = h('div', { className: 'list log' })
-const chart = h('canvas', { role: 'img', ariaLabel: 'Time of the last frames' }), numbers = h('table'), systems = h('table')
-const speed = h('div', { className: 'list' }, chart, numbers, h('h2', {}, 'In each step'), systems)
+const chart = h('canvas', { role: 'img', ariaLabel: 'Time of the last frames' }), numbers = h('table'), parts = h('table')
+const speed = h('div', { className: 'list' }, chart, numbers, h('h2', {}, 'In each step'), parts)
 let gaps: number[] = []
 
 function go(to: Tab): void {
   tab = to
   tabs.forEach((t, i) => { t.ariaSelected = String(TABS[i][0] === to) })
-  main.replaceChildren(...(to === 'entities' ? [find, rows, detail] : to === 'speed' ? [speed] : to === 'log' ? [lines] : [fields]))
+  main.replaceChildren(...(to === 'things' ? [find, rows, detail] : to === 'speed' ? [speed] : to === 'log' ? [lines] : [fields]))
   shown.delete(fields)
   if (to === 'values' || to === 'scene') fields.replaceChildren(h('div', { className: 'empty' }, 'One moment'))
   look()
@@ -139,7 +139,7 @@ function field(v: Value, change: (to: Value['value']) => void): [HTMLElement, (v
 }
 
 function showRows(all: Row[], count: number, picked: number | undefined): void {
-  if (!all.length) { rows.replaceChildren(h('div', { className: 'empty' }, find.value ? 'Nothing has this name' : 'No entities in this scene')); return }
+  if (!all.length) { rows.replaceChildren(h('div', { className: 'empty' }, find.value ? 'Nothing has this name' : 'Nothing in this scene')); return }
   while (rows.children.length > all.length || rows.firstElementChild?.className === 'empty') rows.lastElementChild!.remove()
   all.forEach((r, i) => {
     let el = rows.children[i] as HTMLButtonElement | undefined
@@ -148,14 +148,14 @@ function showRows(all: Row[], count: number, picked: number | undefined): void {
     if (el.dataset.key !== key) {
       el.dataset.key = key
       el.firstChild!.textContent = r.name + ' '
-      el.lastElementChild!.textContent = r.parts.filter((p) => p !== r.name && p !== 'Transform').join(', ')
+      el.lastElementChild!.textContent = r.parts.filter((p) => p !== r.name).join(', ')
       el.style.paddingLeft = `${10 + r.depth * 14}px`
       el.onclick = () => ask({ pick: r.row })
     }
     const on = String(r.row === picked)
     if (el.ariaPressed !== on) { el.ariaPressed = on; if (on === 'true') el.scrollIntoView({ block: 'nearest' }) }
   })
-  tabs[0].textContent = `Entities ${count}`
+  tabs[0].textContent = `Things ${count}`
 }
 
 function showSpeed(s: NonNullable<Report['speed']>): void {
@@ -171,7 +171,7 @@ function showSpeed(s: NonNullable<Report['speed']>): void {
   const table = (at: HTMLTableElement, all: [string, string][]) => at.replaceChildren(...all.map(([k, v]) => h('tr', {}, h('th', { scope: 'row' }, k), h('td', {}, v))))
   table(numbers, [['Frames per second', mean ? String(Math.round(1000 / mean)) : 'Nothing moves'], ['Slowest frame', `${Math.max(0, ...gaps).toFixed(1)} ms`], ['Steps', `${s.step.toFixed(2)} ms`], ['Drawing', `${s.draw.toFixed(2)} ms`],
     ['Bodies', String(s.bodies)], ['Quads', `${s.quads} in ${s.calls} calls`]])
-  table(systems, [...s.systems].sort((a, b) => b.ms - a.ms).map(({ name, ms }) => [name, `${ms.toFixed(3)} ms`]))
+  table(parts, [...s.parts].sort((a, b) => b.ms - a.ms).map(({ name, ms }) => [name, `${ms.toFixed(3)} ms`]))
 }
 
 function take(r: Report): void {
@@ -186,9 +186,9 @@ function take(r: Report): void {
   while (lines.children.length > 500) lines.firstElementChild!.remove()
   if (r.log.length && tab === 'log') lines.scrollTop = lines.scrollHeight
   tabs[2].textContent = r.scene
-  if (tab === 'entities' && r.rows) {
+  if (tab === 'things' && r.rows) {
     showRows(r.rows, r.count, r.picked?.row)
-    show(detail, String(r.picked?.row), (r.picked?.parts ?? []).map((p) => ({ ...p, set: (name, value) => ask({ set: 'part', part: p.name, name, value }) })), 'Choose an entity, or press Pick and click it in the game.')
+    show(detail, String(r.picked?.row), (r.picked?.parts ?? []).map((p) => ({ ...p, set: (name, value) => ask({ set: 'part', part: p.name, name, value }) })), 'Choose a thing, or press Pick and click it in the game.')
   } else if (tab === 'scene' && r.fields) show(fields, r.scene, [{ name: '', values: r.fields, set: (name, value) => ask({ set: 'scene', name, value }) }], 'This scene has no fields.')
   else if (tab === 'values' && r.values) show(fields, '', r.values.map((f) => ({ name: f.file, values: f.values, set: (name, value) => ask({ set: 'value', name: `${f.file}#${name}`, value }) })), 'Numbers, texts and signals at the top of your files appear here.')
   else if (tab === 'speed' && r.speed) showSpeed(r.speed)
@@ -207,5 +207,5 @@ function open(): void {
   }
   socket.onclose = () => { setTimeout(open, 1000) }
 }
-go('entities')
+go('things')
 open()

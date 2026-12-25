@@ -1,9 +1,7 @@
 import { color, mix, type Color, type ColorInput } from './core/color'
-import type { Runner, World } from './ecs/world'
-import { GLOW, KIND, NO_CLIP, type Quads } from './gpu/quads'
+import { GLOW, KIND, NO_CLIP } from './gpu/quads'
 import type { Sheet } from './gpu/sheet'
-import type { Isometric } from './iso/view'
-import type { Bounds } from './physics'
+import { Group, MOVES, PAINT, STEP, type Painting } from './thing'
 
 /** One number, or anything between two. */
 export type Range = number | readonly [from: number, to: number]
@@ -34,7 +32,7 @@ export interface ParticleOptions {
   frames?: readonly number[]
   z?: number
   /** In an isometric scene: the floor, how high above it they start, and how fast they rise. With a `fall`, they come down again, and stay on the ground. */
-  level?: number
+  floor?: number
   up?: Range
   rise?: Range
   /** Units per second, each second. */
@@ -50,29 +48,26 @@ const SHADES = 32
 
 /**
  * Many small things that are only for looks: dust, sparks, smoke. Much cheaper
- * than entities, because nothing can be asked about them. Put it in the
- * `systems` of the scene, and call `burst` or `stream`.
+ * than things of their own, because nothing can be asked about them. Add it to the
+ * scene, and call `burst` or `stream`. They stay in the world, whatever it is in.
  */
-export class Particles implements Runner {
-  readonly z: number
-  level: number
+export class Particles extends Group {
   /** How many there are. */
   count = 0
   private limit: number
   private next = 0
   private owed = 0
   private shades: Color[]
-  private x; private y; private vx; private vy; private age; private life; private from; private to; private turn; private spin; private frame; private up; private vup
+  private xs; private ys; private vx; private vy; private age; private life; private from; private to; private turn; private spin; private frame; private high; private vup
 
   constructor(private options: ParticleOptions = {}) {
-    this.z = options.z ?? 0
-    this.level = options.level ?? 0
+    super({ z: options.z, floor: options.floor })
     const n = (this.limit = options.limit ?? 1000)
     const column = () => new Float32Array(n)
-    this.x = column(); this.y = column(); this.vx = column(); this.vy = column()
+    this.xs = column(); this.ys = column(); this.vx = column(); this.vy = column()
     this.age = column(); this.life = column(); this.from = column(); this.to = column()
     this.turn = column(); this.spin = column(); this.frame = column()
-    this.up = column(); this.vup = column()
+    this.high = column(); this.vup = column()
     const colors = (options.colors ?? ['#ffffff', '#ffffff00']).map(color)
     this.shades = Array.from({ length: SHADES }, (_, i) => {
       const at = i / (SHADES - 1) * (colors.length - 1), k = Math.min(Math.floor(at), colors.length - 2)
@@ -87,9 +82,9 @@ export class Particles implements Runner {
     for (; count >= 1; count--) {
       const i = this.count < this.limit ? this.count++ : (this.next = (this.next + 1) % this.limit)
       const way = angle + (Math.random() - 0.5) * spread, fast = pick(speed)
-      this.x[i] = x; this.y[i] = y
+      this.xs[i] = x; this.ys[i] = y
       this.vx[i] = Math.cos(way) * fast; this.vy[i] = Math.sin(way) * fast
-      this.up[i] = pick(change.up ?? up); this.vup[i] = pick(rise)
+      this.high[i] = pick(change.up ?? up); this.vup[i] = pick(rise)
       this.age[i] = 0; this.life[i] = Math.max(1e-3, pick(life))
       this.from[i] = pick(size); this.to[i] = pick(sizeTo)
       this.spin[i] = pick(spin) * Math.PI * 2
@@ -104,12 +99,14 @@ export class Particles implements Runner {
     this.owed -= n
     this.burst(x, y, n, change)
   }
+  /** Removes all of them. */
   clear(): void { this.count = 0 }
 
-  run(_world: World, dt: number): void {
+  get [MOVES](): boolean { return true }
+  [STEP](dt: number): void {
     const { gravity = { x: 0, y: 0 }, drag = 0, fall = 0 } = this.options
     const slow = Math.exp(-drag * dt)
-    const columns = [this.x, this.y, this.vx, this.vy, this.age, this.life, this.from, this.to, this.turn, this.spin, this.frame, this.up, this.vup]
+    const columns = [this.xs, this.ys, this.vx, this.vy, this.age, this.life, this.from, this.to, this.turn, this.spin, this.frame, this.high, this.vup]
     for (let i = 0; i < this.count; i++) {
       this.age[i] += dt
       if (this.age[i] >= this.life[i]) {
@@ -121,25 +118,24 @@ export class Particles implements Runner {
       }
       this.vx[i] = (this.vx[i] + gravity.x * dt) * slow
       this.vy[i] = (this.vy[i] + gravity.y * dt) * slow
-      this.x[i] += this.vx[i] * dt
-      this.y[i] += this.vy[i] * dt
+      this.xs[i] += this.vx[i] * dt
+      this.ys[i] += this.vy[i] * dt
       this.turn[i] += this.spin[i] * dt
       this.vup[i] = (this.vup[i] - fall * dt) * slow
-      this.up[i] += this.vup[i] * dt
-      if (fall && this.up[i] < 0) this.up[i] = this.vup[i] = this.vx[i] = this.vy[i] = this.spin[i] = 0
+      this.high[i] += this.vup[i] * dt
+      if (fall && this.high[i] < 0) this.high[i] = this.vup[i] = this.vx[i] = this.vy[i] = this.spin[i] = 0
     }
   }
 
-  /** `ago` is how many seconds before the last step this picture is. */
-  draw(quads: Quads, view: Bounds, ago: number, isometric?: Isometric | null): void {
+  [PAINT]({ quads, view, ago, isometric }: Painting): void {
     const { sheet = null, round = 1, glow = false } = this.options
     const light = glow ? GLOW : 0
     for (let i = 0; i < this.count; i++) {
       const t = this.age[i] / this.life[i]
       const half = (this.from[i] + (this.to[i] - this.from[i]) * t) / 2
-      let x = this.x[i] - this.vx[i] * ago, y = this.y[i] - this.vy[i] * ago
+      let x = this.xs[i] - this.vx[i] * ago, y = this.ys[i] - this.vy[i] * ago
       if (isometric) {
-        const p = isometric.project(x, y, this.level, this.up[i] - this.vup[i] * ago)
+        const p = isometric.project(x, y, this.floor, this.high[i] - this.vup[i] * ago)
         x = p.x; y = p.y
       }
       if (half <= 0 || x + half * 2 < view.left || x - half * 2 > view.right || y + half * 2 < view.top || y - half * 2 > view.bottom) continue

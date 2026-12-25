@@ -1,13 +1,14 @@
 import { alpha, type Color, rgb } from './core/color'
-import { Body, Transform } from './components'
 import type { Atlas } from './gpu/atlas'
 import { KIND, NO_CLIP, type Quads } from './gpu/quads'
-import { Ground } from './ground'
-import { Gear, Hinge, JOINTS, Pulley } from './joints'
+import { active } from './active'
+import type { Ground } from './ground'
+import type { Hinge, Pulley } from './joints'
 import { stroke } from './line'
-import { eachTile } from './physics'
+import { eachTile, type Physics } from './physics'
 import type { Scene } from './scene'
-import { SLOPE, Tiles } from './tiles'
+import { everything } from './thing'
+import { SLOPE, type Tiles } from './tiles'
 import { DEFAULT_FONT } from './ui/layout'
 
 const LOOSE = rgb(80, 220, 120), FIXED = rgb(90, 160, 255), SENSOR = rgb(255, 214, 10), ONE_WAY = rgb(255, 130, 220)
@@ -39,49 +40,46 @@ export class DebugView {
     return [
       `${mean ? Math.round(1000 / mean) : 0} frames per second, slowest ${Math.max(0, ...gaps).toFixed(1)} ms`,
       `steps ${n.step.toFixed(2)} ms, drawing ${n.draw.toFixed(2)} ms`,
-      `${scene.world.count} entities, ${scene.world.query([Transform, Body]).count} bodies`,
+      `${everything(scene.things).length} things, ${[...active].reduce((n, p) => n + p.bodies.length, 0)} bodies`,
       `${n.quads} quads in ${n.calls} calls`,
     ]
   }
 
   /** Outlines, in the world. */
   world(quads: Quads, scene: Scene, blend: number): void {
-    const { world, camera } = scene
+    for (const physics of active) this.bodies(quads, scene, physics, blend)
+  }
+  private bodies(quads: Quads, scene: Scene, physics: Physics, blend: number): void {
+    const { camera } = scene, { things, hills, maps } = physics.field
     const line = 1.5 / camera.zoom
     const view = camera.bounds
     const { view: tilted } = scene
     // Tilted, a circle is an ellipse, and a square a diamond: both are drawn as lines from corner to corner.
-    const around = (x: number, y: number, hx: number, hy: number, c: Color, radius: number, level: number, up: number) => {
+    const around = (x: number, y: number, hx: number, hy: number, c: Color, radius: number, floor: number, up: number) => {
       const n = radius ? 12 : 4, points = Array.from({ length: n }, (_, i) => {
         const a = i / n * Math.PI * 2
         const [u, v] = radius ? [Math.cos(a) * radius, Math.sin(a) * radius] : [[-hx, -hy], [hx, -hy], [hx, hy], [-hx, hy]][i]
-        return tilted!.project(x + u, y + v, level, up)
+        return tilted!.project(x + u, y + v, floor, up)
       })
       if (points[0].x + 99 < view.left || points[0].x - 99 > view.right || points[0].y + 99 < view.top || points[0].y - 99 > view.bottom) return
       points.forEach((p, i) => { const q = points[(i + 1) % n]; quads.add(KIND.line, p.x, p.y, q.x, q.y, c, NO_CLIP, line, 0, line, 0, line) })
     }
     if (tilted) {
-      const { entities, count } = world.query([Transform, Body])
-      const b = world.store(Body)
-      for (let i = 0; i < count; i++) {
-        const e = entities[i], at = scene.placeOf(world.entity(e), blend)
-        const c = b.sensor[e] ? SENSOR : b.mass[e] > 0 ? LOOSE : FIXED
-        const box = b.width[e] > 0 && b.height[e] > 0
-        around(at.x, at.y, b.width[e] / 2, b.height[e] / 2, c, box ? 0 : b.radius[e], at.level, at.up)
+      for (const b of physics.bodies) {
+        const at = scene.placeOf(b.at, blend)
+        const c = b.sensor ? SENSOR : b.mass > 0 ? LOOSE : FIXED
+        around(at.x, at.y, b.width / 2, b.height / 2, c, b.width > 0 && b.height > 0 ? 0 : b.radius, at.floor, at.up)
       }
-      const { land, camera } = scene, level = Math.round(camera.level)
-      for (const t of land?.solids(level, camera.x, camera.y, 400) ?? []) around((t.left + t.right) / 2, (t.top + t.bottom) / 2, (t.right - t.left) / 2, (t.bottom - t.top) / 2, FIXED, 0, level, 0)
+      const { land, camera } = scene, floor = Math.round(camera.floor)
+      for (const t of land?.solids(floor, camera.x, camera.y, 400) ?? []) around((t.left + t.right) / 2, (t.top + t.bottom) / 2, (t.right - t.left) / 2, (t.bottom - t.top) / 2, FIXED, 0, floor, 0)
       return
     }
     const outline = (x: number, y: number, hx: number, hy: number, c: Color, radius = 0) => {
       if (x + hx < view.left || x - hx > view.right || y + hy < view.top || y - hy > view.bottom) return
       quads.add(KIND.shape, x, y, hx, hy, alpha(c, 0.15), NO_CLIP, radius, c, line)
     }
-    const maps = world.query([Transform, Tiles])
-    for (let i = 0; i < maps.count; i++) {
-      const e = maps.entities[i]
-      const { map } = world.entity(e).get(Tiles)
-      const at = scene.placeOf(world.entity(e), blend)
+    for (const row of maps.entities) {
+      const tiles = things[row] as Tiles, { map } = tiles, at = scene.placeOf(tiles, blend)
       if (map) eachTile(map, at.x, at.y, at.scale, view, (kind, _c, _r, t) => {
         if (kind === 1) outline(t.x, t.y, t.ex, t.ey, FIXED)
         else if (kind >= SLOPE) {
@@ -90,53 +88,45 @@ export class DebugView {
         } else outline(t.x, t.y - t.ey + line, t.ex, line, ONE_WAY)
       })
     }
-    const bodies = world.query([Transform, Body])
-    const b = world.store(Body)
-    for (let i = 0; i < bodies.count; i++) {
-      const e = bodies.entities[i]
-      const { x, y, rotation } = scene.placeOf(world.entity(e), blend)
-      const c = b.sensor[e] ? SENSOR : b.oneWay[e] ? ONE_WAY : b.mass[e] > 0 ? LOOSE : FIXED
-      const box = b.width[e] > 0 && b.height[e] > 0
-      if (b.points[e] || b.turns[e]) {
-        const hx = b.width[e] / 2, hy = b.height[e] / 2, r = b.radius[e]
+    for (const b of physics.bodies) {
+      const { x, y, rotation } = scene.placeOf(b.at, blend)
+      const c = b.sensor ? SENSOR : b.oneWay ? ONE_WAY : b.mass > 0 ? LOOSE : FIXED
+      const box = b.width > 0 && b.height > 0
+      if (b.points || b.turns) {
+        const hx = b.width / 2, hy = b.height / 2, r = b.radius
         // For a circle, a line from its middle shows how it is turned.
-        const points = b.points[e] ?? (box ? [-hx, -hy, hx, -hy, hx, hy, -hx, hy] : [0, 0, r, 0])
-        const s = b.turns[e] ? Math.sin(rotation) : 0, k = b.turns[e] ? Math.cos(rotation) : 1
+        const points = b.points ?? (box ? [-hx, -hy, hx, -hy, hx, hy, -hx, hy] : [0, 0, r, 0])
+        const s = b.turns ? Math.sin(rotation) : 0, k = b.turns ? Math.cos(rotation) : 1
         const knots = Array.from({ length: points.length / 2 }, (_, i) => ({ x: x + points[i * 2] * k - points[i * 2 + 1] * s, y: y + points[i * 2] * s + points[i * 2 + 1] * k, half: line / 2, color: c }))
         if (knots.some((p) => p.x > view.left && p.x < view.right && p.y > view.top && p.y < view.bottom)) stroke(quads, knots, knots.length > 2, false)
         if (knots.length > 2) continue
       }
-      if (box) outline(x, y, b.width[e] / 2, b.height[e] / 2, c)
-      else outline(x, y, b.radius[e], b.radius[e], c, b.radius[e])
+      if (box) outline(x, y, b.width / 2, b.height / 2, c)
+      else outline(x, y, b.radius, b.radius, c, b.radius)
     }
-    const hills = world.query([Transform, Ground]), hill = world.store(Ground)
-    for (let i = 0; i < hills.count; i++) {
-      const e = hills.entities[i], { x, y } = scene.placeOf(world.entity(e), blend), points = hill.points[e], n = points.length / 2
-      for (let j = 0; j + 1 < n + hill.closed[e]; j++) {
+    for (const row of hills.entities) {
+      const hill = things[row] as Ground, { points } = hill, { x, y } = scene.placeOf(hill.at, blend), n = points.length / 2
+      for (let j = 0; j + 1 < n + Number(hill.closed); j++) {
         const x1 = x + points[j * 2], y1 = y + points[j * 2 + 1], x2 = x + points[(j + 1) % n * 2], y2 = y + points[(j + 1) % n * 2 + 1]
         if (Math.max(x1, x2) > view.left && Math.min(x1, x2) < view.right && Math.max(y1, y2) > view.top && Math.min(y1, y2) < view.bottom) quads.add(KIND.line, x1, y1, x2, y2, FIXED, NO_CLIP, line, 0, line, 0, line)
       }
     }
     // Joints, from one point to the other.
-    for (const type of JOINTS) {
-      const list = world.query([type]), j = world.store(type as typeof Hinge)
-      for (let i = 0; i < list.count; i++) {
-        const e = list.entities[i], from = j.from[e] ?? world.entity(e), to = j.to[e]
-        if (!from.alive || !from.has(Transform) || (to && (!to.alive || !to.has(Transform)))) continue
-        const a = scene.placeOf(from, blend), o = to ? scene.placeOf(to, blend) : { x: 0, y: 0, rotation: 0 }
-        const ca = Math.cos(a.rotation), sa = Math.sin(a.rotation), cb = Math.cos(o.rotation), sb = Math.sin(o.rotation)
-        const x1 = a.x + j.x[e] * ca - j.y[e] * sa, y1 = a.y + j.x[e] * sa + j.y[e] * ca
-        const x2 = Number.isNaN(j.toX[e]) ? x1 : o.x + j.toX[e] * cb - j.toY[e] * sb, y2 = Number.isNaN(j.toY[e]) ? y1 : o.y + j.toX[e] * sb + j.toY[e] * cb
-        const wire = (x1: number, y1: number, x2: number, y2: number) => { if (Math.hypot(x2 - x1, y2 - y1) > line) quads.add(KIND.line, x1, y1, x2, y2, SENSOR, NO_CLIP, line, 0, line, 0, line) }
-        quads.add(KIND.shape, x1, y1, line * 2, line * 2, SENSOR, NO_CLIP, line * 2)
-        // Teeth have no place, and a pulley goes over its rolls.
-        if ((type as unknown) === Gear) continue
-        if ((type as unknown) !== Pulley) { wire(x1, y1, x2, y2); continue }
-        const q = world.store(Pulley)
-        wire(x1, y1, q.rollX[e], q.rollY[e])
-        wire(q.rollX[e], q.rollY[e], q.toRollX[e], q.toRollY[e])
-        wire(q.toRollX[e], q.toRollY[e], x2, y2)
-      }
+    for (const joint of physics.field.joints.flat()) {
+      const { body, to } = joint, j = joint as Hinge
+      const a = scene.placeOf(body.at, blend), o = to ? scene.placeOf(to.at, blend) : { x: 0, y: 0, rotation: 0 }
+      const ca = Math.cos(a.rotation), sa = Math.sin(a.rotation), cb = Math.cos(o.rotation), sb = Math.sin(o.rotation)
+      const x1 = a.x + j.x * ca - j.y * sa, y1 = a.y + j.x * sa + j.y * ca
+      const x2 = Number.isNaN(j.toX) ? x1 : o.x + j.toX * cb - j.toY * sb, y2 = Number.isNaN(j.toY) ? y1 : o.y + j.toX * sb + j.toY * cb
+      const wire = (x1: number, y1: number, x2: number, y2: number) => { if (Math.hypot(x2 - x1, y2 - y1) > line) quads.add(KIND.line, x1, y1, x2, y2, SENSOR, NO_CLIP, line, 0, line, 0, line) }
+      quads.add(KIND.shape, x1, y1, line * 2, line * 2, SENSOR, NO_CLIP, line * 2)
+      // Teeth have no place, and a pulley goes over its rolls.
+      if (joint.kind === 7) continue
+      if (joint.kind !== 6) { wire(x1, y1, x2, y2); continue }
+      const q = joint as Pulley
+      wire(x1, y1, q.rollX, q.rollY)
+      wire(q.rollX, q.rollY, q.toRollX, q.toRollY)
+      wire(q.toRollX, q.toRollY, x2, y2)
     }
   }
 

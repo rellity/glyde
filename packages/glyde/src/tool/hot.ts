@@ -115,8 +115,8 @@ export function prepare(path: string, text: string, root: string): string {
   return result + text.slice(at)
 }
 
-/** A field that is `plain`, such as a number, a `function`, or the list of `systems`. The others are only `made` once. */
-interface Field { kind: 'plain' | 'function' | 'systems' | 'made'; node: Node }
+/** A field that is `plain`, such as a number, or a `function`. The others are only `made` once. */
+interface Field { kind: 'plain' | 'function' | 'made'; node: Node }
 
 /** Takes a class apart into what happens once, when a scene is set up, and what can be changed later. */
 function look(c: Node): { setup: Node[]; fields: Record<string, Field>; hidden: boolean } {
@@ -130,7 +130,7 @@ function look(c: Node): { setup: Node[]; fields: Record<string, Field>; hidden: 
     if (m.type === 'ClassMethod') { if (name && m.body) methods.set(name, m); if (m.kind === 'constructor' && m.body) setup.push(m) }
     if (m.type !== 'ClassProperty' || m.static || m.declare || !name || !m.value) continue
     const value = bare(m.value)
-    const kind = isPlain(value) ? 'plain' : hidden || contains(m.value, ['Super', 'PrivateName']) ? 'made' : name === 'systems' ? 'systems' : FUNCTIONS.has(value.type) ? 'function' : 'made'
+    const kind = isPlain(value) ? 'plain' : hidden || contains(m.value, ['Super', 'PrivateName']) ? 'made' : FUNCTIONS.has(value.type) ? 'function' : 'made'
     fields[name] = { kind, node: m.value }
     if (kind === 'made') setup.push(m)
   }

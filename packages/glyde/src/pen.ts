@@ -1,9 +1,7 @@
 // Drawing by hand, for what is easier to draw again in every frame than to keep
-// as entities: a score, a rope of light, a map.
+// as things: a score, a rope of light, a map.
 
 import { color, type ColorInput } from './core/color'
-import { compose, place, type Place } from './components'
-import { Component, type Entity } from './ecs/world'
 import type { Font } from './font'
 import type { Atlas } from './gpu/atlas'
 import { GLOW, KIND, NO_CLIP, NO_UV, Quads, type Mixing } from './gpu/quads'
@@ -13,9 +11,17 @@ import { drawWords, type Grid } from './label'
 import { stroke } from './line'
 import { drawShape, type MeshShape } from './mesh'
 import { fillPolygon } from './polygon'
+import { compose, Group, PAINT, place, type At, type GroupOptions, type Painting, type Place } from './thing'
 
-/** Draws one entity with a function, between the others by its `z`. The Transform is where 0, 0 is. */
-export const Drawn = new Component({ draw: null as ((g: Pen) => void) | null, z: 0 })
+/** Draws with a function, between the others by its `z`. 0, 0 is at its place. A class of yours can also extend it and have a `draw`. */
+export class Drawing extends Group {
+  constructor(draw?: ((g: Pen) => void) | null, options: GroupOptions = {}) {
+    super(options)
+    if (draw) this.draw = draw
+  }
+  draw(g: Pen): void { void g }
+  [PAINT]({ pen }: Painting, at: Place): void { this.draw(pen.from(at)) }
+}
 
 export type BlendMode = 'normal' | 'add' | Exclude<Mixing, 'normal'>
 export interface PenFill {
@@ -46,8 +52,8 @@ export interface Paper {
   /** Without one, text waits until there is one. */
   atlas: Atlas | null
   grid: Grid
-  /** Where entities are drawn. */
-  placeOf?: (entity: Entity) => Place
+  /** Where things are drawn. */
+  placeOf?: (thing: At) => Place
 }
 
 /** Draws at once, each thing over the last one. x and y are always the middle. */
@@ -158,10 +164,10 @@ export class Pen {
     quads.mask = quads.masks.push({ quads: own, inside }) - 1
     try { draw(this) } finally { quads.mask = inside; quads.blend = before }
   }
-  /** Where an entity is in this frame. Its Transform is a little ahead, because drawing happens between two steps. */
-  place(entity: Entity): Readonly<Place> {
-    if (!this.paper.placeOf) throw new Error('A Canvas does not know where entities are. Use worldPlace(entity).')
-    return this.paper.placeOf(entity)
+  /** Where a thing is in this picture. Its own numbers are a little ahead, because drawing happens between two steps. */
+  place(thing: At): Readonly<Place> {
+    if (!this.paper.placeOf) throw new Error('A Canvas does not know where things are drawn. Use placeOf(thing).')
+    return this.paper.placeOf(thing)
   }
 }
 

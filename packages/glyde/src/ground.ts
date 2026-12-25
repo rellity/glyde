@@ -1,15 +1,47 @@
 // Hills: ground that is a line, and tiles seen as such lines.
 
-import { Component } from './ecs/world'
 import type { Edge } from './outline'
+import type { Physics } from './physics'
+import { endsWithout, type At } from './thing'
 import { SLOPE, type TileMap } from './tiles'
 
+export interface GroundOptions {
+  /** Its line is seen from this thing, for example from the polygon that shows it. `touch` tells about that one then. */
+  at?: At
+  x?: number
+  y?: number
+  floor?: number
+  /** Joins the end to the start. */
+  closed?: boolean
+  /** Multiplied with that of the bodies. */
+  friction?: number
+  layer?: number
+}
+
 /**
- * Ground along a line through `points`, which are x, y, x, y and so on, seen from the Transform. From left to right it is
- * solid below, and in general to the right hand of its way. `closed` joins the end to the start. `friction` is multiplied
- * with that of the bodies. To change it, set a new list. It cannot be turned.
+ * Ground along a line through `points`, which are x, y, x, y and so on. From left to right it is solid below, and in general to
+ * the right hand of its way. `physics.ground()` makes it. To change it, set a new list. It cannot be turned.
  */
-export const Ground = new Component({ points: [] as readonly number[], closed: false, friction: 1, layer: 1 })
+export class Ground {
+  x: number
+  y: number
+  floor: number
+  closed: boolean
+  friction: number
+  layer: number
+  readonly at: At
+  /** For the engine: where physics keeps it, or -1. */
+  row = -1
+  constructor(private physics: Physics, public points: readonly number[], { at, x = 0, y = 0, floor = 0, closed = false, friction = 1, layer = 1 }: GroundOptions = {}) {
+    this.x = x; this.y = y; this.floor = floor; this.closed = closed; this.friction = friction; this.layer = layer
+    this.at = at ?? this
+  }
+  get alive(): boolean { return this.row >= 0 }
+  remove(): void {
+    endsWithout(this.at, this)
+    this.physics.drop(this)
+  }
+}
 
 /** Finds the pieces of a long line that are near something. */
 export class Pieces {

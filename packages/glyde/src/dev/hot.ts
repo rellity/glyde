@@ -8,21 +8,21 @@
 // Only what is made once, while a scene is set up, cannot be changed like that.
 // Then this scene starts again, and everything outside of it stays.
 
-import { Component, System, World } from '../ecs/world'
 import { renew } from '../core/background'
 import { Signal } from '../core/signal'
 import { Font } from '../font'
-import { Game, launch, type SceneClass, type Window } from '../game'
+import { Game, launch, type Window } from '../game'
 import { Shader } from '../gpu/shader'
 import { Sheet } from '../gpu/sheet'
-import { Scene } from '../scene'
+import { Scene, type SceneSource } from '../scene'
 import { Sound } from '../sound/sound'
+import { Group } from '../thing'
 
 type Class = new (...args: any[]) => any
 type Bind = [get: () => unknown, set: (v: unknown) => void]
 type Written = [hash: string, uses: string[]]
 type Made = (this: object) => unknown
-interface Shape { all: string; hidden: boolean; fields: Record<string, [kind: 'plain' | 'function' | 'systems' | 'made', hash: string, make?: Made]> }
+interface Shape { all: string; hidden: boolean; fields: Record<string, [kind: 'plain' | 'function' | 'made', hash: string, make?: Made]> }
 /** One name at the top of a file. */
 interface Top {
   written: Written; before: Written | null
@@ -40,14 +40,12 @@ const tops = new Map<string, Top>()
 const kinds = new Map<string, Kind>()
 const kindOf = new Map<object, Kind>()
 const defaults = new Map<string, string>()
-/** Values that components had by default, for entities that still have them. */
-let refits: { type: Component<any>; before: Record<string, unknown> }[] = []
 let round = 0
 /** Pictures and sounds whose file changed. */
 let reloads: { load(): Promise<void> }[] = []
 let main: Class | null = null
 
-/** What the tools call components and so on. */
+/** The names that values have in the code, for the tools. */
 export const nameOf = new Map<unknown, string>()
 
 // --- What something is made of ---------------------------------------------
@@ -88,13 +86,6 @@ const isPlain = (v: unknown): v is Record<string, unknown> => typeof v === 'obje
 /** Makes the old one like the new one, for all who hold it. Gives back which one to use. */
 function merge(old: any, next: any, depth = 0): unknown {
   if (old === next || typeof old !== 'object' || typeof next !== 'object' || !old || !next || depth > 20) return next
-  if (old instanceof Component && next instanceof Component) {
-    const before = { ...old.defaults }
-    refits.push({ type: old, before })
-    replace(old.defaults, next.defaults)
-    return old
-  }
-  if (old instanceof System && next instanceof System) return Object.assign(old, next)
   if (old instanceof Signal && next instanceof Signal) { old.value = next.peek(); return old }
   if (old instanceof Shader && next instanceof Shader) return Object.assign(old, next)
   if ((old instanceof Sheet && next.constructor === old.constructor) || (old instanceof Sound && next instanceof Sound)) {
@@ -159,7 +150,7 @@ export const hot = {
         if (before === text && sure) return old
         const kept = before === null ? value : merge(old, value)
         // These are changed in place, and do not concern what is there already.
-        const quiet = [Component, System, Signal, Sheet, Sound, Font, Shader].some((c) => kept instanceof c)
+        const quiet = [Signal, Sheet, Sound, Font, Shader].some((c) => kept instanceof c)
         t.changed = before !== null && !quiet
         if (typeof kept === 'object' && kept !== null) nameOf.set(kept, name)
         return kept
@@ -217,6 +208,7 @@ function reach(from: unknown[], see: (o: object) => void): void {
     if (o instanceof Map) for (const [k, v] of o) next.push(k, v)
     else if (o instanceof Set) next.push(...o)
     else if (o instanceof Signal) next.push(o.peek())
+    else if (o instanceof Group) next.push(o.parent, ...o.children)
     for (const k of Object.keys(o)) {
       const d = Object.getOwnPropertyDescriptor(o, k)
       if (d && 'value' in d && typeof d.value === 'object') next.push(d.value)
@@ -239,41 +231,7 @@ function mend(o: Record<string, unknown>, kind: Kind, scene: boolean): boolean {
       // What the game changed itself stays.
       if (!was ? !(name in o) : was[1] !== hash && was[0] === 'plain' && Object.is(o[name], was[2]!.call(o))) o[name] = value
     } else if (type === 'function') { if (!was || typeof o[name] === 'function') o[name] = make!.call(o) }
-    else if (type === 'systems' && scene) {
-      const old = o[name] as unknown[], next = make!.call(o) as unknown[]
-      if (!Array.isArray(old)) continue
-      const same = was?.[1] === hash, left = [...old]
-      const list = next.map((n: any, i) => {
-        if (old.includes(n) || nameOf.has(n)) return n
-        // One that was made right here. What it knows should not get lost.
-        const j = same ? i : left.findIndex((l: any) => l?.constructor === n?.constructor && !(l instanceof System) && !nameOf.has(l))
-        const mine: any = same ? old[j] : left[j]
-        if (!mine || mine.constructor !== n.constructor) return n
-        if (!same) left.splice(j, 1)
-        return mine instanceof System ? Object.assign(mine, n) : mine
-      })
-      // The game may have added some.
-      if (same) list.push(...old.slice(next.length))
-      old.splice(0, old.length, ...list)
-    } else if ((!was && !(name in o)) && !scene) return false
-  }
-  return true
-}
-
-/** Components that got other fields. False if a world cannot follow. */
-function refit(world: World): boolean {
-  const tables = (world as any).tables as Map<unknown, any>, top = (world as any).top as number
-  for (const { type, before } of refits) {
-    const table = tables.get(type), now = type.defaults as Record<string, unknown>
-    if (!table) continue
-    for (const name of Object.keys(before)) if (!(name in now)) delete table.columns[name]
-    for (const [name, value] of Object.entries(now)) {
-      const isNew = !(name in before)
-      if (!isNew && typeof before[name] !== typeof value) return false
-      if (isNew) table.column(name, value)
-      const column = table.columns[name], was = typeof before[name] === 'boolean' ? Number(before[name]) : before[name]
-      if (isNew || typeof value !== 'object') for (let i = 0; i < top; i++) if (table.has[i] && (isNew || Object.is(column[i], was))) column[i] = typeof value === 'object' ? structuredClone(value) : value
-    }
+    else if ((!was && !(name in o)) && !scene) return false
   }
   return true
 }
@@ -314,10 +272,12 @@ let fresh: Class | null = null
 export async function swap(load: () => Promise<unknown>): Promise<Swapped> {
   if (!game?.scene) return 'reload'
   round++
-  refits = []
   reloads = []
   fresh = null
   renew()
+  const source = game.scene && game.sources.get(game.broken ?? game.scene)
+  // A scene that is a function at the top of a file can be found again.
+  const written = typeof source === 'function' ? [...tops].find(([, t]) => t.bind?.[0]() === source)?.[0] : undefined
   await load()
   // It did not come from here, or it is about how the game starts.
   if (!fresh || !main || kindOf.get(fresh) !== kindOf.get(main) || !kindOf.get(fresh)) return 'reload'
@@ -328,20 +288,22 @@ export async function swap(load: () => Promise<unknown>): Promise<Swapped> {
 
   const scene = game.broken ?? game.scene
   const own = kindsOf(scene)
-  // Made by a function, so nobody knows its new class.
-  if (!own.length || kindOf.get(scene.constructor) !== own[0]) return 'reload'
-  let fits = own.every((k) => !differs(k.id))
+  const loose = !own.length && written !== undefined
+  // Made in the middle of something, so nobody knows its new code.
+  if (!loose && (!own.length || kindOf.get(scene.constructor) !== own[0])) return 'reload'
+  let fits = loose ? !differs(written) : own.every((k) => !differs(k.id))
   const live = [...tops.values()].map((t) => t.bind?.[0]())
   if (fits) reach([scene, ...live], (o) => {
-    if (o instanceof World) fits &&= refit(o)
-    else for (const kind of kindsOf(o)) fits &&= mend(o as Record<string, unknown>, kind, o === scene)
+    for (const kind of kindsOf(o)) fits &&= mend(o as Record<string, unknown>, kind, o === scene)
   })
   if (fits && scene.assets.length) {
     // One that was added.
     await Promise.all(scene.assets.map((a) => a.load()))
   }
   if (!fits) {
-    await game.go(own[0].versions.at(-1) as SceneClass)
+    // Nobody knows what this one was made with.
+    if (source instanceof Scene) return 'reload'
+    await game.go(loose ? tops.get(written)!.bind![0]() as SceneSource : own[0].versions.at(-1) as new () => Scene)
     return 'scene'
   }
   if (game.broken) game.mend()

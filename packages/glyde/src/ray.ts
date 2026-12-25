@@ -1,28 +1,28 @@
-import { Body, Transform } from './components'
-import type { Entity, World } from './ecs/world'
-import { Ground, piecesOf } from './ground'
+import type { Body } from './body'
+import type { Field } from './field'
+import { piecesOf, type Ground } from './ground'
 import { outlineOf, type Edge } from './outline'
 import { extentOf, type Normal } from './physics'
-import { LOW, SLOPE, Tiles, type TileMap } from './tiles'
+import { LOW, SLOPE, type TileMap, type Tiles } from './tiles'
 
 const piece: Edge = { x0: 0, y0: 0, x1: 0, y1: 0, x2: 0, y2: 0, x3: 0, y3: 0, before: false, after: false }
 
-interface Point { x: number; y: number }
+export interface Point { x: number; y: number }
 export interface RayOptions {
   /** Layers that stop it. All of them if left out. */
   hits?: number
   /** Passes this one. */
-  ignore?: Entity | null
+  ignore?: object | null
   /** Do sensors stop it too? */
   sensors?: boolean
   /** Do low tiles stop it too? Then it is a way to walk, and not a look. */
   low?: boolean
   /** The floor that it is on, for worlds with several. */
-  level?: number
+  floor?: number
 }
 export interface RayHit {
-  /** A body, the map with the tile, or the `Ground`. */
-  entity: Entity
+  /** The thing of the body, the `Tiles`, or the `Ground`. */
+  thing: any
   x: number
   y: number
   /** Away from the surface. */
@@ -32,30 +32,26 @@ export interface RayHit {
 }
 
 /**
- * The first thing on a straight way: can they see each other, how far is the
- * wall? Bodies in which it starts do not count, so it can start in the middle
+ * `physics.ray`. Bodies in which it starts do not count, so it can start in the middle
  * of a character. One-way ground stops it only from above.
  */
-export function ray(world: World, from: Point, to: Point, { hits = -1, ignore = null, sensors = false, low = false, level = 0 }: RayOptions = {}): RayHit | null {
+export function ray({ things, bodies, hills, maps }: Field, from: Point, to: Point, { hits = -1, ignore = null, sensors = false, low = false, floor = 0 }: RayOptions = {}): RayHit | null {
   const dx = to.x - from.x, dy = to.y - from.y
   const long = Math.hypot(dx, dy)
   if (!(long > 0)) return null
   // The part of the way that is free, and what is there.
-  let first = Infinity, row = -1, nx = 0, ny = 0
-  const found = (t: number, e: number, x: number, y: number) => { if (t >= 0 && t <= 1 && t < first) { first = t; row = e; nx = x; ny = y } }
+  let first = Infinity, thing: object | null = null, nx = 0, ny = 0
+  const found = (t: number, what: object, x: number, y: number) => { if (t >= 0 && t <= 1 && t < first) { first = t; thing = what; nx = x; ny = y } }
 
-  const bodies = world.query([Transform, Body])
-  const b = world.store(Body)
-  const place = world.store(Transform), tiles = world.store(Tiles)
   const o = { x: 0, y: 0, ex: 0, ey: 0, round: false }
-  for (let i = 0; i < bodies.count; i++) {
-    const e = bodies.entities[i]
-    if (!(b.layer[e] & hits) || place.level[e] !== level || (b.sensor[e] && !sensors) || (ignore && ignore.alive && ignore.index === e)) continue
-    if (b.points[e] || (b.turns[e] && b.width[e] > 0 && b.height[e] > 0)) {
+  for (const row of bodies.entities) {
+    const b = things[row] as Body, { at, points } = b
+    if (!(b.layer & hits) || (at.floor ?? 0) !== floor || (b.sensor && !sensors) || (ignore && (at === ignore || b === ignore))) continue
+    if (points || (b.turns && b.width > 0 && b.height > 0)) {
       // Seen from the body, which then is upright.
-      const c = Math.cos(b.turns[e] ? place.rotation[e] : 0), s = Math.sin(b.turns[e] ? place.rotation[e] : 0)
-      const rx = from.x - place.x[e], ry = from.y - place.y[e], hx = b.width[e] / 2, hy = b.height[e] / 2
-      const f = outlineOf(b.points[e] ?? [-hx, -hy, hx, -hy, hx, hy, -hx, hy])
+      const c = Math.cos(b.turns ? at.rotation ?? 0 : 0), s = Math.sin(b.turns ? at.rotation ?? 0 : 0)
+      const rx = from.x - at.x, ry = from.y - at.y, hx = b.width / 2, hy = b.height / 2
+      const f = outlineOf(points ?? [-hx, -hy, hx, -hy, hx, hy, -hx, hy])
       const x = rx * c + ry * s, y = ry * c - rx * s, wx = dx * c + dy * s, wy = dy * c - dx * s
       let enter = -Infinity, leave = Infinity, side = -1
       for (let k = 0; k < f.count; k++) {
@@ -67,17 +63,17 @@ export function ray(world: World, from: Point, to: Point, { hits = -1, ignore = 
       }
       if (side < 0 || enter >= leave) continue
       const ox = f.nx[side] * c - f.ny[side] * s, oy = f.nx[side] * s + f.ny[side] * c
-      if (!b.oneWay[e] || oy < -0.5) found(enter, e, ox, oy)
+      if (!b.oneWay || oy < -0.5) found(enter, at, ox, oy)
       continue
     }
-    extentOf(world, e, o)
+    extentOf(b, o)
     const x = from.x - o.x, y = from.y - o.y
     if (o.round) {
       const half = x * dx + y * dy, c = x * x + y * y - o.ex * o.ex
       const root = half * half - long * long * c
       if (c <= 0 || half >= 0 || root < 0) continue
       const t = (-half - Math.sqrt(root)) / (long * long)
-      found(t, e, (x + dx * t) / o.ex, (y + dy * t) / o.ex)
+      found(t, at, (x + dx * t) / o.ex, (y + dy * t) / o.ex)
       continue
     }
     if (Math.abs(x) < o.ex && Math.abs(y) < o.ey) continue
@@ -89,15 +85,14 @@ export function ray(world: World, from: Point, to: Point, { hits = -1, ignore = 
     const t = Math.max(inX, inY)
     if (t >= Math.min(outX, outY)) continue
     const side = inX > inY
-    if (b.oneWay[e] && (side || dy <= 0)) continue
-    found(t, e, side ? -Math.sign(dx) : 0, side ? 0 : -Math.sign(dy))
+    if (b.oneWay && (side || dy <= 0)) continue
+    found(t, at, side ? -Math.sign(dx) : 0, side ? 0 : -Math.sign(dy))
   }
 
-  const hills = world.query([Transform, Ground]), hill = world.store(Ground)
-  for (let i = 0; i < hills.count; i++) {
-    const e = hills.entities[i], points = hill.points[e]
-    if (place.level[e] !== level || !(hill.layer[e] & hits) || points.length < 4) continue
-    const pieces = piecesOf(points, hill.closed[e] === 1), gx = place.x[e], gy = place.y[e]
+  for (const row of hills.entities) {
+    const g = things[row] as Ground, { points, at } = g
+    if ((at.floor ?? 0) !== floor || !(g.layer & hits) || points.length < 4) continue
+    const pieces = piecesOf(points, g.closed), gx = at.x, gy = at.y
     const x0 = from.x - gx, y0 = from.y - gy
     pieces.each(Math.min(x0, x0 + dx), Math.min(y0, y0 + dy), Math.max(x0, x0 + dx), Math.max(y0, y0 + dy), (n) => {
       pieces.read(n, 0, 0, piece)
@@ -107,24 +102,22 @@ export function ray(world: World, from: Point, to: Point, { hits = -1, ignore = 
       if (to >= 0) return
       const t = -((x0 - piece.x1) * ox + (y0 - piece.y1) * oy) / to
       const along = ((x0 + dx * t - piece.x1) * ex + (y0 + dy * t - piece.y1) * ey) / long
-      if (along >= -1e-6 && along <= long + 1e-6) found(t, e, ox, oy)
+      if (along >= -1e-6 && along <= long + 1e-6) found(t, at, ox, oy)
     })
   }
 
-  const maps = world.query([Transform, Tiles])
-  for (let i = 0; i < maps.count; i++) {
-    const e = maps.entities[i]
-    const map = tiles.map[e]
-    if (!map || place.level[e] !== level || !(tiles.layer[e] & hits)) continue
-    const w = map.tileWidth * place.scale[e], h = map.tileHeight * place.scale[e]
-    through(map, (from.x - place.x[e]) / w, (from.y - place.y[e]) / h, dx / w, dy / h, first, low, (t, x, y) => {
+  for (const row of maps.entities) {
+    const tiles = things[row] as Tiles, { map } = tiles
+    if (!map || tiles.floor !== floor || !(tiles.layer & hits)) continue
+    const w = map.tileWidth * tiles.scale, h = map.tileHeight * tiles.scale
+    through(map, (from.x - tiles.x) / w, (from.y - tiles.y) / h, dx / w, dy / h, first, low, (t, x, y) => {
       // From tiles to units, where a tile need not be square.
       const far = Math.hypot(x / w, y / h)
-      found(t, e, x / w / far, y / h / far)
+      found(t, tiles, x / w / far, y / h / far)
     })
   }
-  if (row < 0) return null
-  return { entity: world.entity(row), x: from.x + dx * first, y: from.y + dy * first, normal: { x: nx || 0, y: ny || 0 }, distance: long * first }
+  if (!thing) return null
+  return { thing, x: from.x + dx * first, y: from.y + dy * first, normal: { x: nx || 0, y: ny || 0 }, distance: long * first }
 }
 
 /** Goes from tile to tile, and tells about the first that stops it. All lengths are in tiles. */

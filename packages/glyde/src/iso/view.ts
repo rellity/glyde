@@ -28,13 +28,13 @@ export class Isometric {
   }
 
   /** Where a place in the world is in the flat picture. */
-  project(x: number, y: number, level = 0, up = 0): { x: number; y: number } {
+  project(x: number, y: number, floor = 0, up = 0): { x: number; y: number } {
     const { tile } = this
-    return { x: (x - y) / tile * this.width / 2, y: (x + y) / tile * this.height / 2 - level * this.level - up }
+    return { x: (x - y) / tile * this.width / 2, y: (x + y) / tile * this.height / 2 - floor * this.level - up }
   }
   /** The place on a floor that is seen at a point of the picture. */
-  unproject(x: number, y: number, level = 0): { x: number; y: number } {
-    const across = x / this.width * this.tile, down = (y + level * this.level) / this.height * this.tile
+  unproject(x: number, y: number, floor = 0): { x: number; y: number } {
+    const across = x / this.width * this.tile, down = (y + floor * this.level) / this.height * this.tile
     return { x: down + across, y: down - across }
   }
 

@@ -9,11 +9,11 @@ import { Picture } from './picture'
 import { Shader } from './gpu/shader'
 import { actionsOf, born, Input, type Pointer } from './input'
 import { platform, type Clipboard, type Host, type Screen, type SystemCursor } from './platform'
-import { endScene, Scene } from './scene'
+import { endScene, Scene, sceneOf, type SceneSource } from './scene'
 import type { Sheet } from './gpu/sheet'
 import { Crash } from './crash'
 import { Audio } from './sound/sound'
-import type { Point, Stage, Transition } from './transition'
+import type { Stage, Transition } from './transition'
 import { layout } from './ui/layout'
 import { animating, Box, type UINode } from './ui/node'
 import { paintUI } from './ui/paint'
@@ -21,7 +21,6 @@ import { paintUI } from './ui/paint'
 /** One of the system, or a frame of a sheet. x and y are the pixel in it that points. */
 export type Cursor = SystemCursor | { sheet: Sheet; frame?: number; x?: number; y?: number }
 
-export type SceneClass = new () => Scene
 
 /**
  * The window of the game, and its entry point: `src/main.ts` exports a class that
@@ -65,7 +64,7 @@ export interface Window {
    * A key or a click skips it. The build of a page runs this method by itself, before there is a game,
    * so it can use nothing from outside, except for returning a scene.
    */
-  splash?(): string | boolean | void | SceneClass
+  splash?(): string | boolean | void | SceneSource
   /** Called when it cannot start, for example in a browser without WebGPU. Show something else. */
   failed?(error: unknown): void
   /** For search engines. */
@@ -251,7 +250,7 @@ export class Game {
     await this.host.open(this.window.title)
     this.renderer.onRestore = () => { this.layoutDirty = this.paintDirty = true; this.wake() }
     const splash = this.window.splash?.()
-    const introduced = typeof splash === 'function' && !this.host.again ? this.introduce(splash) : null
+    const introduced = splash && typeof splash !== 'string' && splash !== true && !this.host.again ? this.introduce(splash) : null
     // The game loads while the splash plays, not after it.
     const begun = this.begin()
     begun.catch(() => {})
@@ -271,13 +270,19 @@ export class Game {
   /** A splash of the game's own: the scene, and what to call when it was seen. */
   private intro: { scene: Scene; seen: Promise<void>; end(): void } | null = null
 
+  /** What the scenes were made from, for the tools. */
+  readonly sources = new WeakMap<Scene, SceneSource>()
   /** A scene of this game that is not shown, for one scene that runs another. */
-  make(next: SceneClass): Scene {
+  make(next: SceneSource): Scene {
     born.input = this.input
-    try { return new next() } finally { born.input = null }
+    try {
+      const scene = sceneOf(next)
+      this.sources.set(scene, next)
+      return scene
+    } finally { born.input = null }
   }
 
-  private async introduce(next: SceneClass): Promise<void> {
+  private async introduce(next: SceneSource): Promise<void> {
     const scene = this.make(next)
     let end!: () => void
     const seen = new Promise<void>((resolve) => { end = resolve })
@@ -309,10 +314,10 @@ export class Game {
   private going: Promise<void> | null = null
 
   /**
-   * Switch to another scene. The current one keeps running until the new one's assets are loaded.
+   * Switch to another scene: `go(Level)`, `go(new Level(3))`, or `go((scene) => ({ step(dt) { … } }))`. The current one keeps running until the new one's assets are loaded.
    * With a transition such as `fade()`, the picture closes in the meantime, and then opens on the new scene.
    */
-  go(next: SceneClass, how?: Transition): Promise<void> { return (this.going = this.open(next, how ?? null)) }
+  go(next: SceneSource, how?: Transition): Promise<void> { return (this.going = this.open(next, how ?? null)) }
 
   /** What covers the picture, how much of it, and what waits for that. */
   private curtain: { how: Transition; covered: number; opening: boolean; closed: (() => void) | null } | null = null
@@ -330,7 +335,7 @@ export class Game {
     return covered < 1 ? new Promise((resolve) => { next.closed = resolve }) : null
   }
 
-  private async open(next: SceneClass, how: Transition | null): Promise<void> {
+  private async open(next: SceneSource, how: Transition | null): Promise<void> {
     const scene = this.make(next)
     const turn = ++this.turn
     const first = !this.scene || this.scene === this.intro?.scene
@@ -559,7 +564,7 @@ export class Game {
       if (this.scene === scene && this.visible) {
         const blend = Math.min(1, this.behind / step)
         scene.frame(dt)
-        scene.camera.update(dt, (entity) => scene.placeOf(entity, blend))
+        scene.camera.update(dt, (thing) => scene.placeOf(thing, blend))
       }
     }
     if (scene === this.intro?.scene && !scene.playing) this.intro.end()
@@ -634,8 +639,8 @@ export class Game {
     const { dpr, pixelWidth: width, pixelHeight: height } = this.host
     const { camera } = scene
     const stage: Stage = { width, height, dpr, toScreen: (at) => {
-      const { x, y, level = 0, up = 0 }: Point = 'alive' in at ? scene.placeOf(at, blend) : at
-      const on = camera.toScreen(x, y, level, up)
+      const { x, y, floor, up } = scene.placeOf(at, blend)
+      const on = camera.toScreen(x, y, floor, up)
       // From the middle, because the size of the canvas is rounded.
       return { x: width / 2 + (on.x - camera.width / 2) * dpr, y: height / 2 + (on.y - camera.height / 2) * dpr }
     } }

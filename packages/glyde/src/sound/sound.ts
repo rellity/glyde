@@ -1,5 +1,4 @@
-import { worldPlace } from '../components'
-import type { Entity } from '../ecs/world'
+import { placeOf, present, type At } from '../thing'
 import { platform } from '../platform'
 import { Channel } from './effects'
 
@@ -63,8 +62,8 @@ export interface PlayOptions {
   keep?: boolean
   /** With the volume and the effects of this channel. */
   through?: Channel
-  /** Where in the world it comes from. It gets quieter further away from the middle of the camera, comes from its side, and follows an entity. */
-  at?: Entity | { x: number; y: number } | null
+  /** Where in the world it comes from. It gets quieter further away from the middle of the camera, comes from its side, and follows it if it moves. */
+  at?: At | null
   /** From this far away it cannot be heard any more. For `at`. */
   reach?: number
 }
@@ -187,7 +186,7 @@ class Placed implements Voice {
   private x = 0
   private y = 0
   ending = false
-  constructor(private at: Entity | { x: number; y: number }, private reach: number, private volume: number, private pan: number) {}
+  constructor(private at: At, private reach: number, private volume: number, private pan: number) {}
   get done(): boolean { return this.voice.done }
   get time(): number { return this.voice.time }
   seek(seconds: number): void { this.voice.seek(seconds) }
@@ -199,8 +198,8 @@ class Placed implements Voice {
   stop(fade?: number): void { this.ending = true; this.voice.stop(fade) }
   hear(ear: Audio['ear']): { volume: number; pan: number } {
     const { at } = this
-    // After its entity is gone, it still comes from where that was.
-    if (!('alive' in at)) { this.x = at.x; this.y = at.y } else if (at.alive) { const place = worldPlace(at); this.x = place.x; this.y = place.y }
+    // After its thing is gone, it still comes from where that was.
+    if (present(at)) { const place = placeOf(at); this.x = place.x; this.y = place.y }
     const { far, side } = ear.hear(this.x, this.y)
     const pan = Math.max(-0.9, Math.min(0.9, this.pan + side / this.reach * 1.5))
     return { volume: this.volume * loudness(far / this.reach), pan }

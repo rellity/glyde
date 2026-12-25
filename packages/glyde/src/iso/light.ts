@@ -1,20 +1,36 @@
 // Daylight, lamps, and what somebody can see, for each tile of a land. All of
 // it stops at walls. Pictures blend it from corner to corner.
 
-import { channels, color, rgb, type Color } from '../core/color'
+import { channels, color, rgb, type Color, type ColorInput } from '../core/color'
 import { clamp, noise, smoothstep } from '../core/math'
-import { Transform } from '../components'
-import { Component, type Entity, type World } from '../ecs/world'
+import { everything, Group, present, type At, type GroupOptions, type Place } from '../thing'
 import { GROUND, KIND, NORTH, OBJECT, OPEN, PARTS, SOLID, STEP, WEST, type Land } from './land'
 
-/** Gives light, on the floor where its Transform is. With `spread` below a whole turn it is a beam along `angle`. */
-export const Light = new Component({ radius: 160, color: 0xffffffff, strength: 1, angle: 0, spread: Math.PI * 2 })
-/** Only drawn where it can be seen from the `sight` of the land. `much` is how well at the moment. */
-export const Seen = new Component({ much: 0 })
+export interface LightOptions extends GroupOptions {
+  radius?: number
+  color?: ColorInput
+  strength?: number
+  /** With a `spread` below a whole turn it is a beam along `angle`. */
+  angle?: number
+  spread?: number
+}
+/** Gives light to a land, on the floor where it is. */
+export class Light extends Group {
+  radius: number
+  color: ColorInput
+  strength: number
+  angle: number
+  spread: number
+  constructor(options: LightOptions = {}) {
+    super(options)
+    const { radius = 160, color = 0xffffffff, strength = 1, angle = 0, spread = Math.PI * 2 } = options
+    this.radius = radius; this.color = color; this.strength = strength; this.angle = angle; this.spread = spread
+  }
+}
 
 export interface Sight {
   /** Whose eyes. */
-  from: Entity
+  from: At
   /** Direction, and how wide the view is, both in radians. */
   looks: number
   spread?: number
@@ -66,7 +82,7 @@ class Rays {
   }
 }
 
-interface Lamp { x: number; y: number; level: number; radius: number; angle: number; spread: number; version: number; at: number[]; much: number[]; used: number }
+interface Lamp { x: number; y: number; floor: number; radius: number; angle: number; spread: number; version: number; at: number[]; much: number[]; used: number }
 
 /** Points of a tile that are not in its walls. */
 const POINTS = [0.4, 0.85]
@@ -87,38 +103,36 @@ export class Lighting {
   private lit: Float32Array[] = []
   private open: Uint8Array[] = []
   private patches = new Float32Array(0)
-  private lamps = new Map<number, Lamp>()
+  private lamps = new Map<Light, Lamp>()
   private rays = new Rays()
   private eyes = new Rays()
   private frame = 0
   /** Is there anything to do? Otherwise pictures are as they were drawn. */
   on = false
-  private looking: { x: number; y: number; level: number; sight: Sight } | null = null
+  private looking: { x: number; y: number; floor: number; sight: Sight } | null = null
   private unseen: [number, number, number] = [1, 1, 1]
 
   /** Work out this moment. `past` are the seconds since the last picture. */
-  update(world: World, past: number, placeOf: (e: Entity) => { x: number; y: number; level: number; up: number }): void {
+  update(things: Group, past: number, placeOf: (thing: At) => Place): void {
     const { land } = this, { window: w } = land
-    const lamps = world.query([Transform, Light])
+    const lamps = everything(things).filter((t) => t instanceof Light)
     const daylight = color(land.sky)
-    this.on = w.version >= 0 && (lamps.count > 0 || (daylight & 0xffffff) !== 0xffffff || land.sight !== null || land.kinds.some((k) => k.patchy))
+    this.on = w.version >= 0 && (lamps.length > 0 || (daylight & 0xffffff) !== 0xffffff || land.sight !== null || land.kinds.some((k) => k.patchy))
     if (!this.on) return
     this.frame++
     if (this.version !== land.version || this.column !== w.column || this.row !== w.row || this.columns !== w.columns) this.learn()
     const n = this.columns * this.rows
     const [sr, sg, sb] = channels(daylight).map((v) => v / 255)
-    for (let level = 0; level <= land.top; level++) {
-      const lit = this.lit[level], sky = this.sky[level]
+    for (let floor = 0; floor <= land.top; floor++) {
+      const lit = this.lit[floor], sky = this.sky[floor]
       for (let i = 0; i < n; i++) { const s = sky[i]; lit[i * 3] = sr * s; lit[i * 3 + 1] = sg * s; lit[i * 3 + 2] = sb * s }
     }
-    const l = world.store(Light)
-    for (let i = 0; i < lamps.count; i++) {
-      const e = lamps.entities[i]
-      const at = placeOf(world.entity(e)), strength = l.strength[e]
-      const level = Math.floor(at.level + (at.up > 0 ? 0.5 : 0))
-      if (level < 0 || level > land.top || strength <= 0) continue
-      const lamp = this.lamp(e, at.x, at.y, level, l.radius[e], l.angle[e], l.spread[e])
-      const [r, g, b] = channels(l.color[e]), lit = this.lit[level]
+    for (const light of lamps) {
+      const at = placeOf(light), { strength } = light
+      const floor = Math.floor(at.floor + (at.up > 0 ? 0.5 : 0))
+      if (floor < 0 || floor > land.top || strength <= 0 || !light.visible) continue
+      const lamp = this.lamp(light, at.x, at.y, floor, light.radius, light.angle, light.spread)
+      const [r, g, b] = channels(color(light.color)), lit = this.lit[floor]
       for (let k = 0; k < lamp.at.length; k++) {
         const o = lamp.at[k] * 3, much = lamp.much[k] * strength / 255
         lit[o] += r * much; lit[o + 1] += g * much; lit[o + 2] += b * much
@@ -130,18 +144,18 @@ export class Lighting {
     this.look(past, placeOf)
   }
 
-  private lamp(row: number, x: number, y: number, level: number, radius: number, angle: number, spread: number): Lamp {
+  private lamp(light: Light, x: number, y: number, floor: number, radius: number, angle: number, spread: number): Lamp {
     const { land } = this
-    let lamp = this.lamps.get(row)
+    let lamp = this.lamps.get(light)
     const whole = spread >= Math.PI * 2 - 1e-6
-    if (lamp && lamp.version === this.version && lamp.level === level && Math.hypot(lamp.x - x, lamp.y - y) < 1 && lamp.radius === radius && lamp.spread === spread && (whole || lamp.angle === angle)) {
+    if (lamp && lamp.version === this.version && lamp.floor === floor && Math.hypot(lamp.x - x, lamp.y - y) < 1 && lamp.radius === radius && lamp.spread === spread && (whole || lamp.angle === angle)) {
       lamp.used = this.frame
       return lamp
     }
-    lamp = { x, y, level, radius, angle, spread, version: this.version, at: [], much: [], used: this.frame }
-    this.lamps.set(row, lamp)
+    lamp = { x, y, floor, radius, angle, spread, version: this.version, at: [], much: [], used: this.frame }
+    this.lamps.set(light, lamp)
     const { tile } = land
-    this.cast(this.rays, level, x, y, radius)
+    this.cast(this.rays, floor, x, y, radius)
     this.around(x, y, radius, (c, r, i) => {
       let sum = 0
       for (const v of POINTS) for (const u of POINTS) {
@@ -155,9 +169,9 @@ export class Lighting {
     })
     return lamp
   }
-  private cast(rays: Rays, level: number, x: number, y: number, reach: number): void {
+  private cast(rays: Rays, floor: number, x: number, y: number, reach: number): void {
     const { tile, window: w } = this.land
-    rays.cast(w.levels[level].cells, w.columns * PARTS, w.rows * PARTS, tile / PARTS, w.column * tile, w.row * tile, x, y, reach)
+    rays.cast(w.floors[floor].cells, w.columns * PARTS, w.rows * PARTS, tile / PARTS, w.column * tile, w.row * tile, x, y, reach)
   }
   private around(x: number, y: number, reach: number, visit: (column: number, row: number, i: number) => void): void {
     const { tile } = this.land
@@ -167,22 +181,22 @@ export class Lighting {
   }
 
   private target = new Float32Array(0)
-  private look(past: number, placeOf: (e: Entity) => { x: number; y: number; level: number; up: number }): void {
+  private look(past: number, placeOf: (thing: At) => Place): void {
     const { land, target } = this, { sight, tile } = land
-    if (!sight?.from.alive) { this.looking = null; return }
+    if (!sight || !present(sight.from)) { this.looking = null; return }
     const at = placeOf(sight.from)
-    const level = Math.max(0, Math.min(land.top, Math.round(at.level + (at.up / (land.view?.level ?? 48)))))
-    this.looking = { x: at.x, y: at.y, level, sight }
+    const floor = Math.max(0, Math.min(land.top, Math.round(at.floor + (at.up / (land.view?.level ?? 48)))))
+    this.looking = { x: at.x, y: at.y, floor, sight }
     const { reach = 480 } = sight
-    this.cast(this.eyes, level, at.x, at.y, reach)
+    this.cast(this.eyes, floor, at.x, at.y, reach)
     const soft = 1 - Math.exp(-past * 9)
     for (let l = 0; l <= land.top; l++) {
       target.fill(0)
       this.around(at.x, at.y, reach, (c, r, i) => {
         // From a high place one looks down, but not through a floor. From below, only houses can be seen, not into them.
-        if (l < level && covered(land, c, r, l, level)) return
+        if (l < floor && covered(land, c, r, l, floor)) return
         let sum = 0
-        for (const v of POINTS) for (const u of POINTS) sum += this.view((c + u) * tile, (r + v) * tile, l > level)
+        for (const v of POINTS) for (const u of POINTS) sum += this.view((c + u) * tile, (r + v) * tile, l > floor)
         target[i] = sum / 4
       })
       const seen = this.seen[l]
@@ -198,13 +212,13 @@ export class Lighting {
     return much && (through ? much : much * this.eyes.reaches(x, y, 3))
   }
   /** Can the `sight` of the land see this place? From 0 to 1. Without a sight everything is seen. */
-  sees(x: number, y: number, level: number): number {
+  sees(x: number, y: number, floor: number): number {
     const { land, looking } = this
     if (!land.sight) return 1
     if (!looking) return 0
-    if (level > looking.level) return 0
+    if (floor > looking.floor) return 0
     const { column, row } = land.at(x, y)
-    if (level < looking.level && covered(land, column, row, level, looking.level)) return 0
+    if (floor < looking.floor && covered(land, column, row, floor, looking.floor)) return 0
     return this.view(x, y, false)
   }
 
@@ -217,8 +231,8 @@ export class Lighting {
     this.version = land.version
     this.column = w.column; this.row = w.row; this.columns = w.columns; this.rows = w.rows
     if (this.target.length !== n) this.target = new Float32Array(n)
-    if (moved || this.seen.length < land.levels) {
-      this.seen = Array.from({ length: land.levels }, () => new Float32Array(n))
+    if (moved || this.seen.length < land.floors) {
+      this.seen = Array.from({ length: land.floors }, () => new Float32Array(n))
       // What was seen stays seen while the part moves.
       old.seen.forEach((from, l) => {
         for (let r = 0; r < old.rows; r++) for (let c = 0; c < old.columns; c++) {
@@ -236,11 +250,11 @@ export class Lighting {
       }
     }
     const { columns, rows, column, row } = this
-    for (let level = 0; level <= land.top; level++) {
-      const open = this.open[level], sky = this.sky[level]
+    for (let floor = 0; floor <= land.top; floor++) {
+      const open = this.open[floor], sky = this.sky[floor]
       /** Nothing at all between two tiles, or at least something that lets light through. */
       const free = (c: number, r: number, way: number, light: boolean): boolean => {
-        const code = way === 0 ? land.read(c, r, level, NORTH) : way === 1 ? land.read(c + 1, r, level, WEST) : way === 2 ? land.read(c, r + 1, level, NORTH) : land.read(c, r, level, WEST)
+        const code = way === 0 ? land.read(c, r, floor, NORTH) : way === 1 ? land.read(c + 1, r, floor, WEST) : way === 2 ? land.read(c, r + 1, floor, NORTH) : land.read(c, r, floor, WEST)
         return !code || (code & OPEN) !== 0 || (light && land.kinds[(code & KIND) - 1].clear === true)
       }
       const queue: number[] = []
@@ -255,7 +269,7 @@ export class Lighting {
           if ((mask >> a & 1 && free(x + ax, y + ay, b, false)) || (mask >> b & 1 && free(x + bx, y + by, a, false))) mask |= 16 << k
         }
         open[i] = mask
-        const roofed = covered(land, x, y, level, land.top + 1)
+        const roofed = covered(land, x, y, floor, land.top + 1)
         sky[i] = roofed ? 0 : 1
         if (!roofed) queue.push(i)
       }
@@ -276,16 +290,16 @@ export class Lighting {
 
   private corners = new Float32Array(12)
   /** The light in the corners of a tile: back, right, front, left, with three colors each. Only good until the next call. */
-  tile(c: number, r: number, level: number, patchy = 0): Float32Array {
+  tile(c: number, r: number, floor: number, patchy = 0): Float32Array {
     const out = this.corners, { columns, rows, unseen } = this
     const x = c - this.column, y = r - this.row
-    if (x < 0 || y < 0 || x >= columns || y >= rows || level >= this.lit.length) {
+    if (x < 0 || y < 0 || x >= columns || y >= rows || floor >= this.lit.length) {
       const [sr, sg, sb] = channels(color(this.land.sky))
       for (let k = 0; k < 4; k++) { out[k * 3] = sr / 255 * (this.looking ? unseen[0] : 1); out[k * 3 + 1] = sg / 255 * (this.looking ? unseen[1] : 1); out[k * 3 + 2] = sb / 255 * (this.looking ? unseen[2] : 1) }
       return out
     }
-    const lit = this.lit[level], seen = this.looking ? this.seen[level] : null
-    const i = y * columns + x, mask = this.open[level][i]
+    const lit = this.lit[floor], seen = this.looking ? this.seen[floor] : null
+    const i = y * columns + x, mask = this.open[floor][i]
     for (let k = 0; k < 4; k++) {
       const a = (k + 3) % 4, b = k
       const [ax, ay] = STEP[a], [bx, by] = STEP[b]
@@ -309,18 +323,18 @@ export class Lighting {
     return out
   }
   /** The light at a place, as a color. */
-  at(x: number, y: number, level: number): Color {
+  at(x: number, y: number, floor: number): Color {
     const { tile } = this.land
     const c = Math.floor(x / tile), r = Math.floor(y / tile), u = x / tile - c, v = y / tile - r
-    const k = this.tile(c, r, level)
+    const k = this.tile(c, r, floor)
     const mix = (i: number) => ((k[i] * (1 - u) + k[i + 3] * u) * (1 - v) + (k[i + 9] * (1 - u) + k[i + 6] * u) * v) * 255
     return rgb(mix(0), mix(1), mix(2))
   }
 }
 
 /** Is there anything above a tile, below the floor `until`? */
-const covered = (land: Land, column: number, row: number, level: number, until: number): boolean => {
-  for (let l = level + 1; l <= Math.min(land.top, until); l++) if (land.read(column, row, l, GROUND) || land.read(column, row, l, OBJECT)) return true
+const covered = (land: Land, column: number, row: number, floor: number, until: number): boolean => {
+  for (let l = floor + 1; l <= Math.min(land.top, until); l++) if (land.read(column, row, l, GROUND) || land.read(column, row, l, OBJECT)) return true
   return false
 }
 /** 1 inside of an angle, with a soft edge. */

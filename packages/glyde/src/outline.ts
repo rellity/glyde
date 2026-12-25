@@ -5,7 +5,7 @@
 /** Most corners of a shape. */
 export const CORNERS = 8
 
-/** A convex shape, seen from its Transform. */
+/** A convex shape, seen from its middle. */
 export interface Outline {
   /** Around in the order in which x turns to y, so clockwise on screen. */
   readonly x: Float64Array

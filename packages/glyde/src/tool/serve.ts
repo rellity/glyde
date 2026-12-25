@@ -72,7 +72,7 @@ export async function serve(path: string, port: number): Promise<Bun.Server<Peer
   }
   watch(root, { recursive: true }, changed(false))
   // Not the part that only builds: it runs already.
-  for (const folder of ['.', 'core', 'dev', 'ecs', 'gpu', 'iso', 'sound', 'ui', 'web']) watch(join(ENGINE, folder), changed(true))
+  for (const folder of ['.', 'core', 'dev', 'gpu', 'iso', 'sound', 'ui', 'web']) watch(join(ENGINE, folder), changed(true))
 
   const html = { 'Content-Type': 'text/html' }
   const link = makeLink()

@@ -1,18 +1,19 @@
 // Puts an isometric picture together: what is further back comes first, floor by floor.
 
-import { place, Body, Label, Shape, Sprite, Transform, type Place } from '../components'
-import { Backdrop, drawBackdrop } from '../backdrop'
-import type { Component } from '../ecs/world'
+import { Backdrop } from '../backdrop'
 import type { Atlas } from '../gpu/atlas'
 import { GLOW, KIND as QUAD, NO_CLIP, Quads, STRIDE } from '../gpu/quads'
 import type { Shader } from '../gpu/shader'
-import { drawMesh, Mesh } from '../mesh'
-import { Drawn } from '../pen'
+import { Mesh } from '../mesh'
+import { Particles } from '../particles'
+import { Drawing } from '../pen'
 import type { Sheet } from '../gpu/sheet'
-import { drawLine, drawTrail, Line, Trail } from '../line'
+import { Line, Trail } from '../line'
+import { Label, PAINT, place, present, type Group, type Painting, type Place } from '../thing'
+import { Tiles } from '../tiles'
 import type { Scene } from '../scene'
 import { GROUND, KIND, NORTH, OBJECT, OPEN, sizeOf, lengthOf, STEP, WEST, type Land } from './land'
-import { multiply, pack, pack24, Seen } from './light'
+import { multiply, pack, pack24 } from './light'
 import type { Isometric } from './view'
 
 /** Quads that can be taken one by one, in any order. */
@@ -68,9 +69,6 @@ interface House { id: number; tiles: Set<number>; top: number }
 const FADED = 0.3
 /** How fast houses open and trees fade, in parts per second. */
 const QUICK = 5
-const [SHAPE, SPRITE, LABEL, LINE, TRAIL, BACKDROP] = [0, 1, 2, 3, 4, 5]
-const TYPES = [Shape, Sprite, Label, Line, Trail, Backdrop]
-
 export class Painter {
   constructor(private view: Isometric) {}
   private loose = new Loose()
@@ -79,119 +77,105 @@ export class Painter {
   private time = -1
 
   paint(scene: Scene, out: Quads, blend: number, atlas: Atlas | null, dpr: number): boolean {
-    const { world, camera, land } = scene
+    const { camera, land } = scene
     const { view, loose } = this
     const bounds = camera.bounds, zoom = camera.zoom * dpr
     const { middleX, middleY } = scene.pixels(dpr)
     loose.clear()
     loose.sheets.length = loose.shaders.length = 0
     this.used = 0
-    const ago = (1 - blend) / scene.stepRate
     const now = (scene.steps + blend - 1) / scene.stepRate
     // At first, everything is as it should be.
     const past = this.time < 0 ? Infinity : Math.max(0, now - this.time)
     this.time = now
     const floors = land ? land.top : 0
-    let fits = true
 
-    const middle = land?.follow?.alive ? scene.placeOf(land.follow, blend) : null
+    const middle = land && present(land.follow) ? scene.placeOf(land.follow, blend) : null
     const light = land?.lighting
-    light?.update(world, past, (e) => scene.placeOf(e, blend))
-    const seen = land?.sight ? world.store(Seen) : null
+    light?.update(scene.things, past, (thing) => scene.placeOf(thing, blend))
 
     // ---- what is in the world
-    const body = world.store(Body)
     /** On the ground of a floor, in front of everything, or behind it. */
-    const flat: { z: number; row: number; floor: number; first: number; count: number }[] = []
+    const flat: { z: number; floor: number; first: number; count: number }[] = []
     const over: typeof flat = [], back: typeof flat = []
+    const dust: { of: Particles; z: number }[] = [], last: Group[] = []
     const at = place(), foot = place()
-    TYPES.forEach((type, kind) => {
-      const { entities, count } = world.query([Transform, type as Component<any>])
-      const z = (world.store(type as Component<any>) as unknown as { z: ArrayLike<number> }).z
-      for (let i = 0; i < count; i++) {
-        const e = entities[i]
-        let root = e
-        while (world.parents[root] >= 0) root = world.parents[root]
-        const fixed = scene.isOverlay(root)
-        scene.drawnAt(e, blend, at)
-        const level = at.level + at.up / view.level
-        const from = loose.count
-        if (kind === BACKDROP) {
-          drawBackdrop(loose, world, e, at, { x: camera.viewX, y: camera.viewY }, bounds, now, { zoom, middleX, middleY })
-          ;(z[e] < 0 ? back : over).push({ z: z[e], row: e, floor: 0, first: from, count: loose.count - from })
-          continue
-        }
-        const { x, y, up } = at
-        if (!fixed) {
-          const p = view.project(x, y, at.level, up)
-          at.x = p.x; at.y = p.y
-        } else { at.x += camera.viewX; at.y += camera.viewY }
-        if (kind === LINE || kind === TRAIL) {
-          const lay = fixed ? undefined : (k: { x: number; y: number }) => { const p = view.project(k.x, k.y, at.level, up); k.x = p.x; k.y = p.y }
-          const start = fixed ? at : { ...at, x, y }
-          if (kind === LINE) drawLine(loose, world, e, start, lay)
-          else drawTrail(loose, world, e, start, ago, lay)
-        } else if (kind === LABEL) {
-          if (atlas && world.store(Label).text[e]) fits = scene.paintLabel(loose, atlas, dpr, e, at.x, at.y) && fits
-        } else scene.figure(loose, e, kind, at, bounds)
-        const added = loose.count - from
-        const only = !fixed && seen !== null && world.has(root, Seen)
-        if (only && root === e) {
-          const to = land!.sees({ x, y, level: Math.floor(level + 1e-6) }) > 0.35 ? 1 : 0
-          seen.much[e] += Math.max(-past * QUICK, Math.min(past * QUICK, to - seen.much[e]))
-        }
-        if (!added) continue
-        if (!fixed && land) {
-          const much = (only ? seen.much[root] : 1) * (middle && level >= Math.floor(middle.level + 1e-6) + 1 ? 1 - this.opened(land, ...tileOf(land, x, y)) : 1)
-          if (much <= 0.01) { loose.drop(from); continue }
-          const plain = kind === LABEL || !light!.on || loose.floats[from * STRIDE + 20] >= GLOW
-          if (!plain || much < 1) {
-            const tone = plain ? 0xffffffff : light!.at(x, y, Math.min(land.top, Math.floor(level + 1e-6)))
-            for (let k = from; k < loose.count; k++) loose.recolor(k, (c) => fadeTo(multiply(c, tone), much))
-          }
-        }
-        if (fixed) { over.push({ z: z[e], row: e, floor: 0, first: from, count: added }); continue }
-        const floor = Math.max(0, Math.min(floors, Math.floor(level + 1e-6)))
-        if (root === e && z[e] < 0) { flat.push({ z: z[e], row: e, floor, first: from, count: added }); continue }
-        // Children stay with their parent, whatever is around them.
-        if (root !== e) scene.drawnAt(root, blend, foot)
-        const fx = root === e ? x : foot.x, fy = root === e ? y : foot.y
-        const has = world.has(root, Body)
-        const box = has && body.width[root] > 0 && body.height[root] > 0
-        const hx = box ? body.width[root] / 2 : has ? body.radius[root] : 2, hy = box ? body.height[root] / 2 : hx
-        this.item(from, added, fx - hx, fy - hy, fx + hx, fy + hy, floor, false, (fx + fy) + z[e] * 1e-4, floors, at.y + level * view.level, 0)
+    const p: Painting = { ...scene.painting(loose, blend, atlas, dpr), now }
+    for (const { thing, z, root } of scene.ordered()) {
+      if (thing instanceof Particles) { dust.push({ of: thing, z }); continue }
+      if (thing instanceof Mesh || thing instanceof Drawing) { last.push(thing); continue }
+      if (thing instanceof Tiles) continue
+      const fixed = scene.isOverlay(root)
+      scene.drawnAt(thing, blend, at)
+      const level = at.floor + at.up / view.level
+      const from = loose.count
+      if (thing instanceof Backdrop) {
+        thing[PAINT](p, at)
+        ;(z < 0 ? back : over).push({ z, floor: 0, first: from, count: loose.count - from })
+        continue
       }
-    })
+      const { x, y, up } = at
+      if (!fixed) {
+        const q = view.project(x, y, at.floor, up)
+        at.x = q.x; at.y = q.y
+      } else { at.x += camera.viewX; at.y += camera.viewY }
+      if ((thing instanceof Line || thing instanceof Trail) && !fixed) {
+        // Each of its points goes to the picture on its own.
+        p.project = (k) => { const q = view.project(k.x, k.y, at.floor, up); k.x = q.x; k.y = q.y }
+        thing[PAINT](p, { ...at, x, y })
+        p.project = null
+      } else thing[PAINT]!(p, at)
+      const added = loose.count - from
+      const secret = fixed || !land?.sight ? undefined : land.secrets.get(root)
+      if (secret && root === thing) {
+        const to = land!.sees({ x, y, floor: Math.floor(level + 1e-6) }) > 0.35 ? 1 : 0
+        secret.much += Math.max(-past * QUICK, Math.min(past * QUICK, to - secret.much))
+      }
+      if (!added) continue
+      if (!fixed && land) {
+        const much = (secret ? secret.much : 1) * (middle && level >= Math.floor(middle.floor + 1e-6) + 1 ? 1 - this.opened(land, ...tileOf(land, x, y)) : 1)
+        if (much <= 0.01) { loose.drop(from); continue }
+        const plain = thing instanceof Label || !light!.on || loose.floats[from * STRIDE + 20] >= GLOW
+        if (!plain || much < 1) {
+          const tone = plain ? 0xffffffff : light!.at(x, y, Math.min(land.top, Math.floor(level + 1e-6)))
+          for (let k = from; k < loose.count; k++) loose.recolor(k, (c) => fadeTo(multiply(c, tone), much))
+        }
+      }
+      if (fixed) { over.push({ z, floor: 0, first: from, count: added }); continue }
+      const floor = Math.max(0, Math.min(floors, Math.floor(level + 1e-6)))
+      if (root === thing && z < 0) { flat.push({ z, floor, first: from, count: added }); continue }
+      // Children stay with their parent, whatever is around them.
+      if (root !== thing) scene.drawnAt(root, blend, foot)
+      const fx = root === thing ? x : foot.x, fy = root === thing ? y : foot.y
+      const body = land?.physics?.bodyOf(root)
+      const box = body && body.width > 0 && body.height > 0
+      const hx = box ? body.width / 2 : body ? body.radius : 2, hy = box ? body.height / 2 : hx
+      this.item(from, added, fx - hx, fy - hy, fx + hx, fy + hy, floor, false, (fx + fy) + z * 1e-4, floors, at.y + level * view.level, 0)
+    }
 
     // ---- the land
     if (land) this.uprights(land, bounds, zoom, middleX, middleY, middle, past)
 
     // ---- in order
-    const drawers = scene.systems.filter((r) => r.draw)
-    const take = (list: typeof flat) => { for (const f of list.sort((a, b) => a.z - b.z || a.row - b.row)) this.give(out, f.first, f.count) }
+    const take = (list: typeof flat) => { for (const f of list) this.give(out, f.first, f.count) }
+    const q: Painting = { ...p, quads: out, isometric: view }
     take(back)
     for (let floor = 0; floor <= floors; floor++) {
       if (land) this.grounds(land, out, floor, bounds, zoom, middleX, middleY, middle)
       take(flat.filter((f) => f.floor === floor))
-      for (const r of drawers) if ((r.z ?? 0) < 0 && (r.level ?? 0) === floor) r.draw!(out, bounds, ago, view)
+      for (const { of, z } of dust) if (z < 0 && of.floor === floor) of[PAINT](q)
       this.sorted(out, floor)
     }
-    for (const r of drawers.filter((r) => (r.z ?? 0) >= 0).sort((a, b) => (a.z ?? 0) - (b.z ?? 0))) r.draw!(out, bounds, ago, view)
+    for (const { of, z } of dust) if (z >= 0) of[PAINT](q)
     take(over)
     // By hand, over everything.
-    const pen = scene.penOn(out, blend, atlas, dpr)
-    const last: { row: number; z: number; mesh: boolean }[] = []
-    for (const type of [Mesh, Drawn] as Component<any>[]) {
-      const { entities, count } = world.query([Transform, type])
-      for (let i = 0; i < count; i++) last.push({ row: entities[i], z: world.store(type).z[entities[i]], mesh: type === Mesh })
+    const pen = (q.pen = scene.penOn(out, blend, atlas, dpr))
+    for (const thing of last) {
+      scene.drawnAt(thing, blend, at)
+      Object.assign(at, view.project(at.x, at.y, at.floor, at.up))
+      thing[PAINT]!(q, at)
     }
-    for (const { row, mesh } of last.sort((a, b) => a.z - b.z || a.row - b.row)) {
-      scene.drawnAt(row, blend, at)
-      Object.assign(at, view.project(at.x, at.y, at.level, at.up))
-      if (mesh) drawMesh(out, world, row, at)
-      else scene.drawnWith(pen, row, at)
-    }
-    return scene.drawLast(pen) && fits
+    return scene.drawLast(pen) && p.fits
   }
 
   // ---------------------------------------------------------------- items
@@ -330,14 +314,14 @@ export class Painter {
     const { tile } = land
     // Which houses are open: the one that they are in, or that hides them.
     const wanted = new Set<number>()
-    const onFloor = middle ? Math.max(0, Math.floor(middle.level + 1e-6)) : land.levels
+    const onFloor = middle ? Math.max(0, Math.floor(middle.floor + 1e-6)) : land.floors
     if (middle) {
       const { column, row } = land.at(middle.x, middle.y)
       const look = (c: number, r: number, far: number) => {
         const h = this.house(land, c, r)
         if (h && h.top >= onFloor && far * view.height < (h.top - onFloor + 1) * view.level + view.height / 2) wanted.add(h.id)
       }
-      for (let k = 0; k <= land.levels * 2; k++) { look(column + k, row + k, k); look(column + k + 1, row + k, k + 0.5); look(column + k, row + k + 1, k + 0.5) }
+      for (let k = 0; k <= land.floors * 2; k++) { look(column + k, row + k, k); look(column + k + 1, row + k, k + 0.5); look(column + k, row + k + 1, k + 0.5) }
     }
     for (const id of wanted) if (!houses.open.has(id)) houses.open.set(id, 0)
     for (const [id, much] of houses.open) {
@@ -347,15 +331,15 @@ export class Painter {
       else houses.open.set(id, next)
     }
 
-    const self = middle && view.project(middle.x, middle.y, middle.level, middle.up)
+    const self = middle && view.project(middle.x, middle.y, middle.floor, middle.up)
     const tall = Math.max(view.level + view.height, ...land.kinds.map((k, i) => (k.object !== undefined || k.wall || k.stairs ? land.sheets[i]?.frameHeight ?? 0 : 0)))
     const wide = Math.max(0, ...land.kinds.map((k, i) => (k.object !== undefined ? land.sheets[i]?.frameWidth ?? 0 : 0)))
-    for (let level = 0; level <= land.top; level++) {
-      const above = level > onFloor
-      each(view, land, bounds, level, wide / 2, tall, (c, r) => {
+    for (let floor = 0; floor <= land.top; floor++) {
+      const above = floor > onFloor
+      each(view, land, bounds, floor, wide / 2, tall, (c, r) => {
         const opened = this.opened(land, c, r)
         const show = above ? 1 - opened : 1
-        const north = land.read(c, r, level, NORTH), west = land.read(c, r, level, WEST), object = land.read(c, r, level, OBJECT)
+        const north = land.read(c, r, floor, NORTH), west = land.read(c, r, floor, WEST), object = land.read(c, r, floor, OBJECT)
         const x = c * tile, y = r * tile
         for (const [code, side] of [[north, 0], [west, 1]] as const) {
           if (!code) continue
@@ -365,20 +349,20 @@ export class Painter {
           const hides = side ? this.opened(land, c - 1, r) : this.opened(land, c, r - 1)
           const open = Math.max(hides, opened)
           const x1 = side ? x + tile / 4 : x + tile, y1 = side ? y + tile : y + tile / 4
-          if (above) { if (open < 1) this.frame(land, sheet, frames[side], c, r, 1, 1, level, x, y, x1, y1, 1 - open, false, bounds, side + 1); continue }
-          const cut = level === onFloor && kind.cut ? hides : 0
-          if (cut > 0) this.frame(land, sheet, (code & OPEN && kind.cutOpen ? kind.cutOpen : kind.cut!)[side], c, r, 1, 1, level, x, y, x1, y1, 1, false, bounds, side + 1)
-          if (cut < 1) this.frame(land, sheet, frames[side], c, r, 1, 1, level, x, y, x1, y1, 1 - cut, false, bounds, side + 1)
+          if (above) { if (open < 1) this.frame(land, sheet, frames[side], c, r, 1, 1, floor, x, y, x1, y1, 1 - open, false, bounds, side + 1); continue }
+          const cut = floor === onFloor && kind.cut ? hides : 0
+          if (cut > 0) this.frame(land, sheet, (code & OPEN && kind.cutOpen ? kind.cutOpen : kind.cut!)[side], c, r, 1, 1, floor, x, y, x1, y1, 1, false, bounds, side + 1)
+          if (cut < 1) this.frame(land, sheet, frames[side], c, r, 1, 1, floor, x, y, x1, y1, 1 - cut, false, bounds, side + 1)
         }
         if (!north && !west) {
-          const corner = land.corner(c, r, level), post = corner && land.kinds[(corner & KIND) - 1].post
+          const corner = land.corner(c, r, floor), post = corner && land.kinds[(corner & KIND) - 1].post
           if (post) {
             const open = this.opened(land, c - 1, r - 1), sheet = land.sheets[(corner & KIND) - 1]
-            if (above) { if (open < 1) this.frame(land, sheet, post[0], c, r, 1, 1, level, x, y, x + tile / 4, y + tile / 4, 1 - open, false, bounds, 3) }
+            if (above) { if (open < 1) this.frame(land, sheet, post[0], c, r, 1, 1, floor, x, y, x + tile / 4, y + tile / 4, 1 - open, false, bounds, 3) }
             else {
-              const cut = level === onFloor ? open : 0
-              if (cut > 0) this.frame(land, sheet, post[1], c, r, 1, 1, level, x, y, x + tile / 4, y + tile / 4, 1, false, bounds, 3)
-              if (cut < 1) this.frame(land, sheet, post[0], c, r, 1, 1, level, x, y, x + tile / 4, y + tile / 4, 1 - cut, false, bounds, 3)
+              const cut = floor === onFloor ? open : 0
+              if (cut > 0) this.frame(land, sheet, post[1], c, r, 1, 1, floor, x, y, x + tile / 4, y + tile / 4, 1, false, bounds, 3)
+              if (cut < 1) this.frame(land, sheet, post[0], c, r, 1, 1, floor, x, y, x + tile / 4, y + tile / 4, 1 - cut, false, bounds, 3)
             }
           }
         }
@@ -389,17 +373,17 @@ export class Painter {
           const [dx, dy] = STEP[which & 3], long = lengthOf(kind) - 1
           const c0 = Math.min(c, c + dx * long), r0 = Math.min(r, r + dy * long)
           const w = Math.abs(dx) * long + 1, h = Math.abs(dy) * long + 1
-          this.frame(land, sheet, kind.stairs[which & 3], c0, r0, w, h, level, c0 * tile, r0 * tile, (c0 + w) * tile, (r0 + h) * tile, show, dx + dy < 0, bounds, 4)
+          this.frame(land, sheet, kind.stairs[which & 3], c0, r0, w, h, floor, c0 * tile, r0 * tile, (c0 + w) * tile, (r0 + h) * tile, show, dx + dy < 0, bounds, 4)
           return
         }
         const [w, h] = sizeOf(kind)
         const frame = typeof kind.object === 'number' ? kind.object : kind.object![which]
         // A trunk does not reach as far as its crown.
         const least = typeof kind.solid === 'number' ? (1 - kind.solid) * tile / 2 : 0
-        const key = (r * land.columns + c) * land.levels + level
+        const key = (r * land.columns + c) * land.floors + floor
         let much = ghosts.get(key) ?? 1
         if (self && sheet) {
-          const front = view.project((c + w) * tile, (r + h) * tile, level)
+          const front = view.project((c + w) * tile, (r + h) * tile, floor)
           const [l, t, rt] = opaque(sheet, frame)
           const left = front.x - sheet.frameWidth / 2, top = front.y - sheet.frameHeight
           // Only what is high enough to hide somebody.
@@ -409,17 +393,17 @@ export class Painter {
           much += Math.max(-past * QUICK, Math.min(past * QUICK, to - much))
           if (much < 1) ghosts.set(key, much); else ghosts.delete(key)
         }
-        this.frame(land, sheet, frame, c, r, w, h, level, c * tile + least, r * tile + least, (c + w) * tile - least, (r + h) * tile - least, show * much, false, bounds, 0)
+        this.frame(land, sheet, frame, c, r, w, h, floor, c * tile + least, r * tile + least, (c + w) * tile - least, (r + h) * tile - least, show * much, false, bounds, 0)
       })
     }
   }
 
   /** One picture that stands on tiles, with the front corner of the last one at its bottom. */
-  private frame(land: Land, sheet: Sheet | null, frame: number, c: number, r: number, w: number, h: number, level: number,
+  private frame(land: Land, sheet: Sheet | null, frame: number, c: number, r: number, w: number, h: number, floor: number,
     x0: number, y0: number, x1: number, y1: number, much: number, under: boolean, bounds: { left: number; top: number; right: number; bottom: number }, face: number): void {
     if (!sheet) return
     const { view, loose } = this, { zoom, middleX, middleY } = this.grid
-    const front = view.project((c + w) * land.tile, (r + h) * land.tile, level)
+    const front = view.project((c + w) * land.tile, (r + h) * land.tile, floor)
     const [l, t, rt, b] = opaque(sheet, frame)
     if (rt <= l) return
     const left = front.x - sheet.frameWidth / 2, top = front.y - sheet.frameHeight
@@ -432,7 +416,7 @@ export class Painter {
     if (!lighting.on) loose.add(QUAD.sprite, (X0 + X1) / 2, (Y0 + Y1) / 2, (X1 - X0) / 2, (Y1 - Y0) / 2, white(much), NO_CLIP, 0, 0, 0, 0, 0, 0, sheet.smooth ? 1 : 0, [u + l, v + t, u + rt, v + b], null, sheet)
     else {
       // The face of a wall is in the tile that it belongs to. It goes from one corner to the other.
-      const k = lighting.tile(face === 4 ? c + w - 1 : c, face === 4 ? r + h - 1 : r, level)
+      const k = lighting.tile(face === 4 ? c + w - 1 : c, face === 4 ? r + h - 1 : r, floor)
       const one = face === 1 ? 0 : face === 2 ? 3 : -1
       const tone = one < 0 ? pack(mean(k), 0, much) : 0
       loose.add(QUAD.lit, (X0 + X1) / 2, (Y0 + Y1) / 2, (X1 - X0) / 2, (Y1 - Y0) / 2, one < 0 ? tone : pack(k, one, much), NO_CLIP, 0, 0, 0, 0, 0,
@@ -440,38 +424,38 @@ export class Painter {
     }
     // Only what is much higher than a floor is cut, such as a tree. Walls reach up to the next one and no further.
     const foot = view.project((x0 + x1) / 2, (y0 + y1) / 2)
-    this.item(from, 1, x0, y0, x1, y1, level, under, (x0 + x1 + y0 + y1) / 2, face ? 0 : land.top, foot.y, view.height)
+    this.item(from, 1, x0, y0, x1, y1, floor, under, (x0 + x1 + y0 + y1) / 2, face ? 0 : land.top, foot.y, view.height)
   }
 
-  private grounds(land: Land, out: Quads, level: number, bounds: { left: number; top: number; right: number; bottom: number }, zoom: number, middleX: number, middleY: number, middle: Place | null): void {
+  private grounds(land: Land, out: Quads, floor: number, bounds: { left: number; top: number; right: number; bottom: number }, zoom: number, middleX: number, middleY: number, middle: Place | null): void {
     const { view } = this
-    const above = middle !== null && level > Math.floor(middle.level + 1e-6)
+    const above = middle !== null && floor > Math.floor(middle.floor + 1e-6)
     const edges = land.kinds.some((k) => k.edge)
-    each(view, land, bounds, level, 0, 0, (c, r) => {
-      const code = land.read(c, r, level, GROUND)
+    each(view, land, bounds, floor, 0, 0, (c, r) => {
+      const code = land.read(c, r, floor, GROUND)
       if (!code) return
       const show = above ? 1 - this.opened(land, c, r) : 1
       if (show <= 0) return
       const id = (code & KIND) - 1, kind = land.kinds[id], sheet = land.sheets[id]
       if (!sheet) return
       const frame = typeof kind.ground === 'number' ? kind.ground : kind.ground![code >> 10 & 31]
-      const p = view.project(c * land.tile, r * land.tile, level)
+      const p = view.project(c * land.tile, r * land.tile, floor)
       const X0 = (Math.round((p.x - sheet.frameWidth / 2) * zoom + middleX) - middleX) / zoom, X1 = (Math.round((p.x + sheet.frameWidth / 2) * zoom + middleX) - middleX) / zoom
       const Y0 = (Math.round(p.y * zoom + middleY) - middleY) / zoom, Y1 = (Math.round((p.y + sheet.frameHeight) * zoom + middleY) - middleY) / zoom
       const { lighting } = land
       const draw = (sheet: Sheet, frame: number, patchy?: number) => {
         if (lighting.on) {
-          const k = lighting.tile(c, r, level, patchy)
+          const k = lighting.tile(c, r, floor, patchy)
           out.add(QUAD.lit, (X0 + X1) / 2, (Y0 + Y1) / 2, (X1 - X0) / 2, (Y1 - Y0) / 2, pack(k, 0, show), NO_CLIP, pack24(k, 3), pack(k, 2), view.height, 0, 0, pack(k, 1), sheet.smooth ? 1 : 0, sheet.rect(frame), null, sheet)
         } else out.add(QUAD.sprite, (X0 + X1) / 2, (Y0 + Y1) / 2, (X1 - X0) / 2, (Y1 - Y0) / 2, white(show), NO_CLIP, 0, 0, 0, 0, 0, 0, sheet.smooth ? 1 : 0, sheet.rect(frame), null, sheet)
       }
       draw(sheet, frame, kind.patchy)
       if (edges) for (let way = 0; way < 4; way++) {
-        const next = land.read(c + STEP[way][0], r + STEP[way][1], level, GROUND)
+        const next = land.read(c + STEP[way][0], r + STEP[way][1], floor, GROUND)
         if (!next || (next & KIND) - 1 === id) continue
         const other = land.kinds[(next & KIND) - 1]
         if (!other.edge || (other.rank ?? 0) <= (kind.rank ?? 0)) continue
-        if (way === 0 ? land.read(c, r, level, NORTH) : way === 1 ? land.read(c + 1, r, level, WEST) : way === 2 ? land.read(c, r + 1, level, NORTH) : land.read(c, r, level, WEST)) continue
+        if (way === 0 ? land.read(c, r, floor, NORTH) : way === 1 ? land.read(c + 1, r, floor, WEST) : way === 2 ? land.read(c, r + 1, floor, NORTH) : land.read(c, r, floor, WEST)) continue
         const from = land.sheets[(next & KIND) - 1]
         if (from) draw(from, other.edge[way], other.patchy)
       }
@@ -491,8 +475,8 @@ const roofed = (land: Land, column: number, row: number): boolean => {
 }
 
 /** Tiles of a floor that can be seen, from the back to the front. `wide` and `tall` are how far things on them reach to the sides and up. */
-function each(view: Isometric, land: Land, bounds: { left: number; top: number; right: number; bottom: number }, level: number, wide: number, tall: number, visit: (column: number, row: number) => void): void {
-  const halfX = view.width / 2, halfY = view.height / 2, high = level * view.level
+function each(view: Isometric, land: Land, bounds: { left: number; top: number; right: number; bottom: number }, floor: number, wide: number, tall: number, visit: (column: number, row: number) => void): void {
+  const halfX = view.width / 2, halfY = view.height / 2, high = floor * view.level
   const first = Math.max(0, Math.floor((bounds.top + high) / halfY) - 2), last = Math.min(land.columns + land.rows - 2, Math.ceil((bounds.bottom + high + tall) / halfY))
   const left = Math.floor((bounds.left - wide) / halfX) - 1, right = Math.ceil((bounds.right + wide) / halfX) + 1
   for (let s = first; s <= last; s++) {

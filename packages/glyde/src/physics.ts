@@ -1,7 +1,14 @@
-import { Body, Transform } from './components'
-import type { Component, Entity, Runner, World } from './ecs/world'
-import type { Joint } from './joints'
-import { LOW, SLOPE, Tiles, type TileMap } from './tiles'
+import { active } from './active'
+import { Body, type BodyOptions } from './body'
+import { Field, SPAN, type Solid } from './field'
+import { Ground, type GroundOptions } from './ground'
+import {
+  Gear, Hinge, Pulley, Rope, Slider, Spring, Weld, Wheel,
+  type AnyJoint, type GearOptions, type HingeOptions, type Joint, type PulleyOptions, type RopeOptions, type SliderOptions, type SpringOptions, type WeldOptions, type WheelOptions,
+} from './joints'
+import { ray, type Point, type RayHit, type RayOptions } from './ray'
+import { endsWith, endsWithout, type At } from './thing'
+import { END, LOW, ROW, SLOPE, TileMap, Tiles } from './tiles'
 import { needsTurning, turner } from './turning'
 
 export interface Bounds { left: number; top: number; right: number; bottom: number }
@@ -15,10 +22,22 @@ export interface PhysicsOptions {
 
 /** Which way the first of two bodies is pushed: `y` is -1 when it is on top. */
 export interface Normal { x: number; y: number }
-type Tag = Component<any>
-type Touch = (a: Entity, b: Entity, normal: Normal) => void
-interface Rule { a: Tag; b: Tag; touch: Touch | null; part: ((a: Entity, b: Entity) => void) | null }
-interface Pair { a: Entity; b: Entity; x: number; y: number; stamp: number }
+/** Which things: all of a class, those for which a function says yes, or only this one. */
+export type Which<T> = (abstract new (...args: any) => T) | ((thing: any) => boolean) | T
+type Test = (thing: unknown) => boolean
+type Tell = (a: any, b: any, normal: Normal) => void
+interface Rule { a: Test; b: Test; touch: Tell | null; part: Tell | null }
+interface Pair { a: Solid; b: Solid; x: number; y: number; stamp: number }
+
+function test(which: unknown): Test {
+  if (typeof which !== 'function') return (o) => o === which
+  // The prototype of a class cannot be replaced, and that of other functions can.
+  const own = Object.getOwnPropertyDescriptor(which, 'prototype')
+  return own && !own.writable ? (o) => o instanceof which : which as Test
+}
+/** What the game knows of it. */
+const thingOf = (o: Solid): object => (o instanceof Tiles ? o : o.at)
+const lives = (o: Solid): boolean => (o instanceof Tiles ? o[ROW] >= 0 : o.row >= 0)
 
 /** How fast overlapping bodies may be pushed apart, so that spawning into a pile does not explode. */
 const MAX_PUSH = 300
@@ -131,13 +150,13 @@ function around(out: Extent, points: readonly number[] | null, turn: number): vo
 }
 
 /** Reads a body into an extent. One that is turned is as large as the upright box around it. */
-export function extentOf(world: World, e: number, out: Extent): Extent {
-  const t = world.store(Transform), b = world.store(Body)
-  out.x = t.x[e]; out.y = t.y[e]
-  out.round = !(b.width[e] > 0 && b.height[e] > 0)
-  out.ex = out.round ? b.radius[e] : b.width[e] / 2
-  out.ey = out.round ? b.radius[e] : b.height[e] / 2
-  if (b.points[e] || (b.turns[e] && !out.round)) around(out, b.points[e], t.rotation[e])
+export function extentOf(b: Body, out: Extent): Extent {
+  const { at } = b
+  out.x = at.x; out.y = at.y
+  out.round = !(b.width > 0 && b.height > 0)
+  out.ex = out.round ? b.radius : b.width / 2
+  out.ey = out.round ? b.radius : b.height / 2
+  if (b.points || (b.turns && !out.round)) around(out, b.points, at.rotation ?? 0)
   return out
 }
 const extent = (): Extent => ({ x: 0, y: 0, ex: 0, ey: 0, round: false })
@@ -155,18 +174,22 @@ export function eachTile(map: TileMap, x: number, y: number, scale: number, area
 }
 
 /**
- * Moves bodies, and keeps them out of each other.
+ * Moves things, and keeps them out of each other. `add` anything that has an `x` and a `y`, and call `step` once in each step
+ * of the game, where it fits.
  * Circles and upright boxes: move, push overlaps apart, then derive the
  * velocity from how far each body really moved. Many small substeps keep that stable.
- * As soon as a body `turns`, or there are joints or a `Ground`, all of them are handled in turning.ts instead.
+ * As soon as a body `turns`, or there are joints or a `ground`, all of them are handled in turning.ts instead.
  */
-export class Physics implements Runner {
+export class Physics {
   private rules: Rule[] = []
   private pairs = new Map<number, Pair>()
   private stamp = 0
-  private solve: (world: World, dt: number, note: Note | null) => void
+  private solve: (field: Field, dt: number, note: Note | null) => void
   private turn: ReturnType<typeof turner>
-  private breaks: { type: Joint; fn: (entity: Entity) => void }[] = []
+  private breaks: ((joint: AnyJoint) => void)[] = []
+  private known = new Map<object, Body>()
+  /** For the engine. */
+  readonly field = new Field()
   /** Change it at any time, for example for a world on its head. */
   readonly gravity: { x: number; y: number }
   constructor({ gravity = { x: 0, y: 980 }, ...options }: PhysicsOptions = {}) {
@@ -176,47 +199,147 @@ export class Physics implements Runner {
     this.turn = turner(all)
   }
 
-  /**
-   * Call `fn` when something with the first component starts to touch something
-   * with the second: `physics.touch(Hero, Coin, (hero, coin) => coin.destroy())`.
-   */
-  touch(first: Tag, second: Tag, fn: Touch): this { this.rules.push({ a: first, b: second, touch: fn, part: null }); return this }
-  /** Call `fn` when they no longer touch. Not when one of them was destroyed. */
-  part(first: Tag, second: Tag, fn: (a: Entity, b: Entity) => void): this { this.rules.push({ a: first, b: second, touch: null, part: fn }); return this }
-  /** Call `fn` when a joint of this kind had to hold more than its `breaks`. It is removed from the entity already. */
-  broke(joint: Joint, fn: (entity: Entity) => void): this { this.breaks.push({ type: joint, fn }); return this }
+  // ------------------------------------------------------- what is in it
 
-  run(world: World, dt: number): void {
-    if (!needsTurning(world)) { this.advance(world, dt, this.solve); return }
-    const broken: { type: Joint; entity: Entity }[] = []
-    this.advance(world, dt, (w, d, note) => this.turn(w, d, note, (type, e) => broken.push({ type, entity: w.entity(e) })))
-    for (const { type, entity } of broken) for (const b of this.breaks) if (b.type === type && entity.alive) b.fn(entity)
+  /** Give a thing a body: a `Sprite`, an object of yours, or just `{ x, y }`. Physics moves its `x` and `y`, and its `rotation` if it `turns`. Not for what is in something else. */
+  add(thing: At, options: BodyOptions = {}): Body {
+    if (this.known.has(thing)) throw new Error('This thing has a body already. `physics.bodyOf(thing)` finds it.')
+    const body = new Body(this, thing, options)
+    body.row = this.field.add(body, this.field.bodies)
+    this.known.set(thing, body)
+    endsWith(thing, body)
+    return body
+  }
+  /** The body of a thing, if it has one. */
+  bodyOf(thing: object): Body | undefined { return this.known.get(thing) }
+  /** All of them. */
+  get bodies(): Body[] { return this.field.bodies.entities.map((row) => this.field.things[row] as Body) }
+  /** Forget a thing, a ground or a map. What was made with `scene.add` is forgotten by itself when it is removed. */
+  remove(thing: object): void {
+    if (thing instanceof Tiles) { endsWithout(thing, this.forget(thing)); this.drop(thing) }
+    else if (thing instanceof Ground) thing.remove()
+    else this.known.get(thing)?.remove()
+  }
+  private forget(tiles: Tiles): { remove(): void } { return (tiles[END] ??= { remove: () => this.drop(tiles) }) }
+
+  /** Ground along a line: hills, or a whole cave with `closed`. */
+  ground(points: readonly number[], options?: GroundOptions): Ground {
+    const ground = new Ground(this, points, options)
+    ground.row = this.field.add(ground, this.field.hills)
+    endsWith(ground.at, ground)
+    return ground
+  }
+  /** Lets bodies collide with a map, by the kinds of its tiles. A map alone has its corner at 0, 0. */
+  tiles(map: TileMap | Tiles, layer?: number): Tiles {
+    const tiles = map instanceof TileMap ? new Tiles(map) : map
+    if (layer !== undefined) tiles.layer = layer
+    if (tiles[ROW] >= 0) throw new Error('These tiles are in physics already')
+    tiles[ROW] = this.field.add(tiles, this.field.maps)
+    endsWith(tiles, this.forget(tiles))
+    return tiles
+  }
+  /** For the engine: is it still in here? */
+  has(o: Solid): boolean { return lives(o) }
+  /** For the engine: `remove` of a body, a ground or tiles ends here. */
+  drop(o: Solid): void {
+    const { field } = this
+    if (o instanceof Tiles) { if (o[ROW] >= 0) field.drop(o[ROW], field.maps); o[ROW] = -1; return }
+    if (o.row < 0) return
+    field.drop(o.row, o instanceof Body ? field.bodies : field.hills)
+    if (o instanceof Body) this.known.delete(o.at)
+    o.row = -1
   }
 
-  private advance(world: World, dt: number, solve: (world: World, dt: number, note: Note | null) => void): void {
-    if (!this.rules.length) { solve(world, dt, null); return }
+  // -------------------------------------------------------------- joints
+
+  private find(thing: object): Body {
+    const body = thing instanceof Body ? thing : this.known.get(thing)
+    if (!body) throw new Error('A joint holds bodies. Give this thing one first, with `physics.add(thing)`.')
+    return body
+  }
+  private join<J extends Joint, O>(Kind: new (physics: Physics, body: Body, to: Body | null, options?: O) => J, thing: object, to: object | null, options?: O): J {
+    const joint = new Kind(this, this.find(thing), to && this.find(to), options)
+    this.field.joints[joint.kind].push(joint)
+    return joint
+  }
+  /** For the engine: `joint.remove()` ends here. */
+  loosen(joint: Joint): void {
+    const list = this.field.joints[joint.kind], at = list.indexOf(joint)
+    joint.alive = false
+    if (at < 0) return
+    const last = list.pop()!
+    if (last !== joint) list[at] = last
+  }
+  /** A pin through two bodies, around which they turn: a door, a flail. With a `torque` a motor. Without `to` it hangs on the world. */
+  hinge(thing: object, to: object | null = null, options?: HingeOptions): Hinge { return this.join(Hinge, thing, to, options) }
+  /** A wheel with a spring, on the body of a car. */
+  wheel(thing: object, to: object | null = null, options?: WheelOptions): Wheel { return this.join(Wheel, thing, to, options) }
+  /** Keeps two points from getting further apart than its `length`. */
+  rope(thing: object, to: object | null = null, options?: RopeOptions): Rope { return this.join(Rope, thing, to, options) }
+  /** Pulls and pushes until two points are `length` apart. */
+  spring(thing: object, to: object | null = null, options?: SpringOptions): Spring { return this.join(Spring, thing, to, options) }
+  /** Holds two bodies together as if they were one. */
+  weld(thing: object, to: object | null = null, options?: WeldOptions): Weld { return this.join(Weld, thing, to, options) }
+  /** Slides along a line: a lift, a drawer, a piston. */
+  slider(thing: object, to: object | null = null, options?: SliderOptions): Slider { return this.join(Slider, thing, to, options) }
+  /** A rope over two rolls: one goes down, the other up. */
+  pulley(thing: object, to: object, options?: PulleyOptions): Pulley { return this.join(Pulley, thing, to, options) }
+  /** Teeth: both turn together. */
+  gear(thing: object, to: object, options?: GearOptions): Gear { return this.join(Gear, thing, to, options) }
+
+  // ------------------------------------------------------------ what happens
+
+  /**
+   * Call `fn` when one of the first starts to touch one of the second: `physics.touch(Hero, Coin, (hero, coin) => coin.remove())`.
+   * Each is a class, a function that says yes or no, or a single thing.
+   */
+  touch<A, B>(first: Which<A>, second: Which<B>, fn: (a: A, b: B, normal: Normal) => void): this { this.rules.push({ a: test(first), b: test(second), touch: fn, part: null }); return this }
+  /** Call `fn` when they no longer touch. Not when one of them was removed. */
+  part<A, B>(first: Which<A>, second: Which<B>, fn: (a: A, b: B) => void): this { this.rules.push({ a: test(first), b: test(second), touch: null, part: fn }); return this }
+  /** Call `fn` when a joint had to hold more than its `breaks`. It is gone already. */
+  broke(fn: (joint: AnyJoint) => void): this { this.breaks.push(fn); return this }
+  /** The first thing on a straight way: can they see each other, how far is the wall? */
+  ray(from: Point, to: Point, options?: RayOptions): RayHit | null { active.add(this); return ray(this.field, from, to, options) }
+
+  /** Move everything on by `dt` seconds. */
+  step(dt: number): void {
+    const { field } = this
+    active.add(this)
+    if (!needsTurning(field)) { this.advance(dt, this.solve); return }
+    const broken: Joint[] = []
+    this.advance(dt, (f, d, note) => this.turn(f, d, note, (joint) => { this.loosen(joint); broken.push(joint) }, (joint) => this.loosen(joint)))
+    for (const joint of broken) for (const fn of this.breaks) if (joint.body.alive) fn(joint as AnyJoint)
+  }
+
+  private advance(dt: number, solve: (field: Field, dt: number, note: Note | null) => void): void {
+    const { rules, pairs, field } = this
+    field.read()
+    if (!rules.length) { solve(field, dt, null); field.write(); return }
     const stamp = ++this.stamp
-    const { rules, pairs } = this
+    const { things } = field
     const fresh: Pair[] = []
-    solve(world, dt, (a, b, x, y) => {
-      if (!rules.some((r) => (world.has(a, r.a) && world.has(b, r.b)) || (world.has(b, r.a) && world.has(a, r.b)))) return
+    solve(field, dt, (a, b, x, y) => {
       if (a > b) { [a, b] = [b, a]; x = -x; y = -y }
-      const key = a * world.capacity + b
+      const key = a * SPAN + b, one = things[a]!, two = things[b]!
       const old = pairs.get(key)
-      if (old && old.a.alive && old.b.alive) { old.stamp = stamp; return }
-      const pair = { a: world.entity(a), b: world.entity(b), x, y, stamp }
+      if (old && old.a === one && old.b === two) { old.stamp = stamp; return }
+      const c = thingOf(one), d = thingOf(two)
+      if (!rules.some((r) => (r.a(c) && r.b(d)) || (r.a(d) && r.b(c)))) return
+      const pair = { a: one, b: two, x, y, stamp }
       pairs.set(key, pair)
       fresh.push(pair)
     })
+    field.write()
     const gone: Pair[] = []
     for (const [key, p] of pairs) if (p.stamp !== stamp) { pairs.delete(key); gone.push(p) }
     // Only now, so that what is called can change the world in any way.
     const tell = ({ a, b, x, y }: Pair, kind: 'touch' | 'part') => {
+      const c = thingOf(a), d = thingOf(b)
       for (const r of rules) {
         const fn = r[kind]
-        if (!fn) continue
-        if (a.alive && b.alive && a.has(r.a) && b.has(r.b)) fn(a, b, { x, y })
-        else if (a.alive && b.alive && b.has(r.a) && a.has(r.b)) fn(b, a, { x: -x, y: -y })
+        if (!fn || !lives(a) || !lives(b)) continue
+        if (r.a(c) && r.b(d)) fn(c, d, { x, y })
+        else if (r.a(d) && r.b(c)) fn(d, c, { x: -x, y: -y })
       }
     }
     for (const p of gone) tell(p, 'part')
@@ -227,9 +350,7 @@ export class Physics implements Runner {
 /** Two rows touch, with the direction from the second to the first. */
 export type Note = (a: number, b: number, nx: number, ny: number) => void
 
-// Pairs of entities need random access, so this works on the arrays directly
-// instead of being a System.
-function solver(options: PhysicsOptions): (world: World, dt: number, note: Note | null) => void {
+function solver(options: PhysicsOptions): (field: Field, dt: number, note: Note | null) => void {
   const { gravity = { x: 0, y: 980 }, substeps = 4 } = options
   // Per body: position before the substep, half sizes, and whether it is a circle.
   let px = new Float64Array(0), py = px, ex = px, ey = px
@@ -241,14 +362,13 @@ function solver(options: PhysicsOptions): (world: World, dt: number, note: Note 
   const A = extent(), B = extent()
   const hit: Hit = { nx: 0, ny: 0, depth: 0 }
 
-  return (world, dt, note) => {
-    const { entities, count } = world.query([Transform, Body])
+  return (field, dt, note) => {
+    const { entities, count } = field.bodies
     if (!count) return
-    const { x, y, level } = world.store(Transform)
-    const { vx, vy, radius, width, height, mass, bounce, friction, gravity: pull, sensor, oneWay, layer, hits, shock } = world.store(Body)
+    const { x, y, floor } = field.place
+    const { vx, vy, radius, width, height, mass, bounce, friction, gravity: pull, sensor, oneWay, layer, hits, shock } = field.body
     const bounds = typeof options.bounds === 'function' ? options.bounds() : options.bounds
-    const maps = world.query([Transform, Tiles])
-    const tiles = world.store(Tiles), place = world.store(Transform)
+    const { maps, place, things } = field
     const h = dt / substeps
     if (px.length < count) {
       const n = count * 2
@@ -287,7 +407,7 @@ function solver(options: PhysicsOptions): (world: World, dt: number, note: Note 
 
     const read = (k: number, out: Extent) => { const e = entities[k]; out.x = x[e]; out.y = y[e]; out.ex = ex[k]; out.ey = ey[k]; out.round = round[k] === 1 }
     /** Do they take part in each other at all? */
-    const related = (a: number, b: number) => (hits[a] & layer[b]) !== 0 && (hits[b] & layer[a]) !== 0 && level[a] === level[b]
+    const related = (a: number, b: number) => (hits[a] & layer[b]) !== 0 && (hits[b] & layer[a]) !== 0 && floor[a] === floor[b]
     const contact = (a: number, b: number, nx: number, ny: number, push: number) => {
       ca.push(a); cb.push(b); cx.push(nx); cy.push(ny); cp.push(push)
       cv.push((vx[a] - (b < 0 ? 0 : vx[b])) * nx + (vy[a] - (b < 0 ? 0 : vy[b])) * ny)
@@ -331,8 +451,8 @@ function solver(options: PhysicsOptions): (world: World, dt: number, note: Note 
       const e = entities[k]
       for (let m = 0; m < maps.count; m++) {
         const at = maps.entities[m]
-        const map = tiles.map[at]
-        if (!map || level[at] !== level[e] || !(hits[e] & tiles.layer[at])) continue
+        const { map, layer } = things[at] as Tiles
+        if (!map || floor[at] !== floor[e] || !(hits[e] & layer)) continue
         const area = { left: x[e] - ex[k] - TOUCH, top: y[e] - ey[k] - TOUCH, right: x[e] + ex[k] + TOUCH, bottom: y[e] + ey[k] + TOUCH }
         eachTile(map, place.x[at], place.y[at], place.scale[at], area, (kind, column, row, tile) => {
           read(k, A)
@@ -401,8 +521,8 @@ function solver(options: PhysicsOptions): (world: World, dt: number, note: Note 
       }
       for (let m = 0; m < maps.count; m++) {
         const at = maps.entities[m]
-        const map = tiles.map[at]
-        if (!map || level[at] !== level[e] || !(hits[e] & tiles.layer[at])) continue
+        const { map, layer } = things[at] as Tiles
+        if (!map || floor[at] !== floor[e] || !(hits[e] & layer)) continue
         const scale = place.scale[at]
         const t = look(Math.min(map.tileWidth, map.tileHeight) * scale / 2, () => {
           let inside = false

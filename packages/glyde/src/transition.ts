@@ -2,18 +2,17 @@
 
 import { alpha, color, type Color, type ColorInput } from './core/color'
 import { clamp, fract, smoothstep } from './core/math'
-import type { Entity } from './ecs/world'
 import { KIND, NO_CLIP, type Quads } from './gpu/quads'
 import { shader, type Shader } from './gpu/shader'
+import { present, type At } from './thing'
 
-export interface Point { x: number; y: number; level?: number; up?: number }
 /** What a transition has to cover, in device pixels. */
 export interface Stage {
   width: number
   height: number
   dpr: number
   /** Where a place in the world is on screen. */
-  toScreen(at: Entity | Point): { x: number; y: number }
+  toScreen(at: At): { x: number; y: number }
 }
 
 export interface TransitionOptions {
@@ -64,12 +63,12 @@ export const wipe = (angle = 0, { seconds = 0.8, color: fill = '#000' }: Transit
 const hole = /* @__PURE__ */ shader(({ x, y, width, height, color, value }) =>
   alpha(color, smoothstep(value - 1, value + 1, Math.hypot((x - 0.5) * width, (y - 0.5) * height))))
 /** A round hole that closes on the middle, or on something in the world. It opens from the middle. */
-export const iris = ({ seconds = 1, color: fill = '#000', at }: TransitionOptions & { at?: Entity | Point } = {}): Transition => {
-  // It stays where it was if that is destroyed.
+export const iris = ({ seconds = 1, color: fill = '#000', at }: TransitionOptions & { at?: At } = {}): Transition => {
+  // It stays where it was if that is removed.
   let to: { x: number; y: number } | null = null
   return new Transition(seconds, (quads, covered, opening, stage) => {
     const { width, height, toScreen } = stage
-    if (at && !opening && (!('alive' in at) || at.alive)) to = toScreen(at)
+    if (at && !opening && present(at)) to = toScreen(at)
     const { x, y } = (!opening && to) || { x: width / 2, y: height / 2 }
     // So large that it covers the screen from any point on it.
     const far = Math.hypot(Math.max(x, width - x), Math.max(y, height - y))

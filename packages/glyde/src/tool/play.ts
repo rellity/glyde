@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { setPlatform } from '../platform'
+import { sceneOf } from '../scene'
 import type { Window } from '../game'
 import { channels, color } from '../core/color'
 import { flush } from '../core/signal'
@@ -31,8 +32,8 @@ export async function play(load: () => Promise<{ default: new () => Window }>): 
   })
   const { default: Main } = await load()
   const Splash = new Main().splash?.()
-  if (typeof Splash !== 'function') throw new Error('`splash()` returned something else this time')
-  const scene = new Splash()
+  if (!Splash || typeof Splash === 'string' || Splash === true) throw new Error('`splash()` returned something else this time')
+  const scene = sceneOf(Splash)
   const result: Played = { ground: '#000000', html: null, missing: [], fonts: [] }
   if (isMarked(scene.ui)) {
     // In the order of the game, so that it looks the same when that takes over.

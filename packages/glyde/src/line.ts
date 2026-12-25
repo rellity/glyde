@@ -1,53 +1,8 @@
 // Lines, and the trails that things leave behind them.
 
 import { color, mix, type Color, type ColorInput } from './core/color'
-import { compose, Transform, type Place } from './components'
-import { Component, System, type Part, type World } from './ecs/world'
 import { GLOW, KIND, NO_CLIP, type Quads } from './gpu/quads'
-
-/** A line through `points`, which are x, y, x, y and so on, seen from the Transform. Usually made with `line()`. */
-export const Line = new Component({ points: [] as readonly number[], width: 2, color: 0xffffffff, closed: false, glow: false, z: 0 })
-
-export interface LineOptions { width?: number; closed?: boolean; glow?: boolean; z?: number }
-export const line = (points: readonly number[], fill: ColorInput, options: LineOptions = {}): Part =>
-  Line.with({ points, color: color(fill), ...options })
-
-/**
- * The way that an entity came, for the last `seconds`. It gets thinner and
- * turns into `colorTo`. Needs `trails` in the scene's systems, after what moves
- * it. Empty `points` after a jump to another place.
- */
-export const Trail = new Component({
-  seconds: 0.3, width: 6, widthTo: 0, color: 0xffffffff, colorTo: 0x00ffffff, glow: false, z: -1,
-  /** x, y and time, from old to new. */
-  points: [] as number[], time: 0,
-})
-
-/** Shorter steps than this are left out, in units of the world. */
-const NEAR = 1.5
-
-/** Where a row is in the world. */
-function place(world: World, row: number): Place {
-  const t = world.store(Transform)
-  const at = { x: t.x[row], y: t.y[row], rotation: t.rotation[row], scale: t.scale[row], level: 0, up: 0 }
-  for (let p = world.parents[row]; p >= 0; p = world.parents[p]) {
-    if (world.has(p, Transform)) compose(at, { x: t.x[p], y: t.y[p], rotation: t.rotation[p], scale: t.scale[p], level: 0, up: 0 })
-  }
-  return at
-}
-
-export const trails = new System([Transform, Trail], (_, trail, { dt, world, index }) => {
-  const { points } = trail
-  const now = (trail.time += dt)
-  const { x, y } = place(world, index)
-  const last = points.length - 3
-  if (last < 0 || Math.hypot(x - points[last], y - points[last + 1]) >= NEAR) points.push(x, y, now)
-  // Standing still, the newest one stays young, or the trail would let go of its entity.
-  else if (last === 0) points[2] = now
-  let old = 0
-  while (old + 3 < points.length && points[old + 5] < now - trail.seconds) old += 3
-  if (old) points.splice(0, old)
-})
+import { Group, MOVES, PAINT, placeOf, STEP, type GroupOptions, type Painting, type Place } from './thing'
 
 /** A point of a line that is ready to be drawn. */
 interface Knot { x: number; y: number; half: number; color: Color }
@@ -87,43 +42,94 @@ export function stroke(quads: Quads, knots: readonly Knot[], closed: boolean, gl
   }
 }
 
-/** Moves points from the world to where they are drawn. */
-export type Project = (at: { x: number; y: number }) => void
+export interface LineOptions extends GroupOptions { width?: number; closed?: boolean; /** Adds its light to what is behind it. */ glow?: boolean }
 
-/** Draws the Line of a row, which is at `at`. */
-export function drawLine(quads: Quads, world: World, row: number, at: Place, project?: Project): void {
-  const l = world.store(Line)
-  const c = Math.cos(at.rotation) * at.scale, s = Math.sin(at.rotation) * at.scale
-  const points = l.points[row], knots: Knot[] = []
-  for (let i = 0; i + 1 < points.length; i += 2) {
-    knots.push({ x: at.x + points[i] * c - points[i + 1] * s, y: at.y + points[i] * s + points[i + 1] * c, half: l.width[row] * at.scale / 2, color: l.color[row] })
+/** A line through `points`, which are x, y, x, y and so on, seen from its place. */
+export class Line extends Group {
+  width: number
+  closed: boolean
+  glow: boolean
+  constructor(public points: readonly number[], public color: ColorInput = '#fff', options: LineOptions = {}) {
+    super(options)
+    this.width = options.width ?? 2; this.closed = options.closed ?? false; this.glow = options.glow ?? false
   }
-  if (project) knots.forEach(project)
-  stroke(quads, knots, l.closed[row] === 1, l.glow[row] === 1)
+  [PAINT]({ quads, project }: Painting, at: Place): void {
+    const c = Math.cos(at.rotation) * at.scale, s = Math.sin(at.rotation) * at.scale
+    const { points } = this, knots: Knot[] = [], shade = color(this.color)
+    for (let i = 0; i + 1 < points.length; i += 2) {
+      knots.push({ x: at.x + points[i] * c - points[i + 1] * s, y: at.y + points[i] * s + points[i + 1] * c, half: this.width * at.scale / 2, color: shade })
+    }
+    if (project) knots.forEach(project)
+    stroke(quads, knots, this.closed, this.glow)
+  }
 }
 
-/** Draws the Trail of a row, up to where the entity is drawn. `ago` is how long before the last step that is. */
-export function drawTrail(quads: Quads, world: World, row: number, at: Place, ago: number, project?: Project): void {
-  const t = world.store(Trail)
-  const points = t.points[row]
-  if (points.length < 3) return
-  const now = t.time[row] - ago
-  const knots: Knot[] = []
-  const add = (x: number, y: number, age: number) => {
-    const k = Math.max(0, Math.min(1, age / t.seconds[row]))
-    knots.push({ x, y, half: (t.width[row] + (t.widthTo[row] - t.width[row]) * k) / 2, color: mix(t.color[row], t.colorTo[row], k) })
+/** Shorter steps than this are left out, in units of the world. */
+const NEAR = 1.5
+
+export interface TrailOptions extends GroupOptions {
+  /** How long it stays. */
+  seconds?: number
+  width?: number
+  /** At its end. */
+  widthTo?: number
+  color?: ColorInput
+  colorTo?: ColorInput
+  glow?: boolean
+}
+/** The way that it came, for the last `seconds`. Put it in what moves: `ship.add(new Trail({ color: '#ff0' }))`. Call `cut()` after a jump to another place. */
+export class Trail extends Group {
+  seconds: number
+  width: number
+  widthTo: number
+  color: ColorInput
+  colorTo: ColorInput
+  glow: boolean
+  /** x, y and time, from old to new. */
+  points: number[] = []
+  private clock = 0
+  constructor(options: TrailOptions = {}) {
+    super({ z: -1, ...options })
+    const { seconds = 0.3, width = 6, widthTo = 0, color: shade = 0xffffffff, colorTo = 0x00ffffff, glow = false } = options
+    this.seconds = seconds; this.width = width; this.widthTo = widthTo; this.color = shade; this.colorTo = colorTo; this.glow = glow
   }
-  // The newest point may be ahead of the picture, which is between two steps.
-  const count = points.length / 3
-  for (let i = 0; i < count && points[i * 3 + 2] < now; i++) {
-    const [x, y, time] = [points[i * 3], points[i * 3 + 1], points[i * 3 + 2]]
-    const old = now - time - t.seconds[row]
-    if (old <= 0 || i + 1 >= count) { add(x, y, now - time); continue }
-    // The oldest piece gets shorter bit by bit, not all at once.
-    const next = i * 3 + 3, part = Math.min(1, old / Math.max(1e-6, points[next + 2] - time))
-    add(x + (points[next] - x) * part, y + (points[next + 1] - y) * part, t.seconds[row])
+  /** Forget the way so far. */
+  cut(): void { this.points.length = 0 }
+  get [MOVES](): boolean { return true }
+  [STEP](dt: number): void {
+    const { points } = this
+    const now = (this.clock += dt)
+    const { x, y } = placeOf(this)
+    const last = points.length - 3
+    if (last < 0 || Math.hypot(x - points[last], y - points[last + 1]) >= NEAR) points.push(x, y, now)
+    // Standing still, the newest one stays young, or the trail would let go of what it follows.
+    else if (last === 0) points[2] = now
+    let old = 0
+    while (old + 3 < points.length && points[old + 5] < now - this.seconds) old += 3
+    if (old) points.splice(0, old)
   }
-  add(at.x, at.y, 0)
-  if (project) knots.forEach(project)
-  if (knots.length > 1) stroke(quads, knots, false, t.glow[row] === 1)
+  /** Up to where it is drawn. */
+  [PAINT]({ quads, ago, project }: Painting, at: Place): void {
+    const { points, seconds } = this
+    if (points.length < 3) return
+    const now = this.clock - ago, from = color(this.color), to = color(this.colorTo)
+    const knots: Knot[] = []
+    const add = (x: number, y: number, age: number) => {
+      const k = Math.max(0, Math.min(1, age / seconds))
+      knots.push({ x, y, half: (this.width + (this.widthTo - this.width) * k) / 2, color: mix(from, to, k) })
+    }
+    // The newest point may be ahead of the picture, which is between two steps.
+    const count = points.length / 3
+    for (let i = 0; i < count && points[i * 3 + 2] < now; i++) {
+      const [x, y, time] = [points[i * 3], points[i * 3 + 1], points[i * 3 + 2]]
+      const old = now - time - seconds
+      if (old <= 0 || i + 1 >= count) { add(x, y, now - time); continue }
+      // The oldest piece gets shorter bit by bit, not all at once.
+      const next = i * 3 + 3, part = Math.min(1, old / Math.max(1e-6, points[next + 2] - time))
+      add(x + (points[next] - x) * part, y + (points[next + 1] - y) * part, seconds)
+    }
+    add(at.x, at.y, 0)
+    if (project) knots.forEach(project)
+    if (knots.length > 1) stroke(quads, knots, false, this.glow)
+  }
 }

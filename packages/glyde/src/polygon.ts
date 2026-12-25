@@ -1,25 +1,29 @@
 // Filled shapes with any number of corners, and the ground of hills.
 
 import { color, type ColorInput } from './core/color'
-import type { Place } from './components'
-import { Component, type Part, type World } from './ecs/world'
 import { GLOW, KIND, NO_CLIP, type Quads } from './gpu/quads'
 import type { Bounds } from './physics'
+import { Group, PAINT, type GroupOptions, type Painting, type Place } from './thing'
 
-/** A filled shape through `points`, seen from the Transform. Usually made with `polygon()`. */
-export const Polygon = new Component({ points: [] as readonly number[], fill: 0xffffffff, fillTo: 0xffffffff, deep: 0, glow: false, z: 0 })
-
-export interface PolygonOptions {
+export interface PolygonOptions extends GroupOptions {
   /** Turns into this color, from top to bottom. */
   to?: ColorInput
   /** The points are a line, from left to right, and what is under it is filled, this far down. */
   deep?: number
   glow?: boolean
-  z?: number
 }
-/** A filled shape. `points` are x, y, x, y and so on, around it in any direction. It can have dents, but must not cross itself. */
-export const polygon = (points: readonly number[], fill: ColorInput, { to, ...options }: PolygonOptions = {}): Part =>
-  Polygon.with({ points, fill: color(fill), fillTo: color(to ?? fill), ...options })
+/** A filled shape. `points` are x, y, x, y and so on, around it in any direction, seen from its place. It can have dents, but must not cross itself. */
+export class Polygon extends Group {
+  /** Like `fill`, if it is null. */
+  to: ColorInput | null
+  deep: number
+  glow: boolean
+  constructor(public points: readonly number[], public fill: ColorInput = '#fff', options: PolygonOptions = {}) {
+    super(options)
+    this.to = options.to ?? null; this.deep = options.deep ?? 0; this.glow = options.glow ?? false
+  }
+  [PAINT]({ quads, view }: Painting, at: Place): void { fillPolygon(quads, this.points, this.deep, color(this.fill), color(this.to ?? this.fill), this.glow, at, view) }
+}
 
 /** Three corners for each triangle, and whether the sides after each of them are on the outside. */
 interface Cut { corners: Int32Array; outside: Uint8Array; top: number; bottom: number; left: number; right: number }
@@ -62,12 +66,6 @@ export function triangles(points: readonly number[]): Cut {
 }
 
 const known = new WeakMap<object, Cut>()
-
-/** Draws the Polygon of a row, which is at `at`. */
-export function drawPolygon(quads: Quads, world: World, row: number, at: Place, view: Bounds): void {
-  const p = world.store(Polygon)
-  fillPolygon(quads, p.points[row], p.deep[row], p.fill[row], p.fillTo[row], p.glow[row] === 1, at, view)
-}
 
 /** Draws what can be seen of it from `view`, or all. */
 export function fillPolygon(quads: Quads, points: readonly number[], deep: number, fill: number, to: number, glow: boolean, at: Place, view: Bounds | null): void {

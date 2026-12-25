@@ -32,7 +32,7 @@ let started = false
 /**
  * Makes a function that runs on another thread, so that the game goes on meanwhile. Call it at the top of a file, not inside
  * of anything. What goes in and comes out is copied: numbers, text, lists, objects and arrays such as Float32Array, but no
- * functions or entities. It cannot see what changes in the game, only what it is given.
+ * functions or things on screen. It cannot see what changes in the game, only what it is given.
  *
  *     const makeCave = background((seed: number) => { … return cells })
  *     const cells = await makeCave(5)
