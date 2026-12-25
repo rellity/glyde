@@ -4,5 +4,5 @@
     "lib": ["ES2023", "DOM", "DOM.Iterable"], "types": ["bun", "@webgpu/types"],
     "strict": true, "noEmit": true, "skipLibCheck": true, "allowImportingTsExtensions": true, "resolveJsonModule": true
   },
-  "include": ["packages", "demo", "battle", "lastlight", "platformer", "nightshift", "firstsnow", "overland", "site", "tests"], "exclude": ["tests/out", "**/node_modules", "**/dist"]
+  "include": ["packages", "demo", "battle", "lastlight", "platformer", "nightshift", "firstsnow", "overland", "spill", "site", "tests"], "exclude": ["tests/out", "**/node_modules", "**/dist"]
 }

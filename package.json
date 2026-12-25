@@ -11,6 +11,7 @@
     "nightshift",
     "firstsnow",
     "overland",
+    "spill",
     "site"
   ],
   "scripts": {
@@ -21,6 +22,7 @@
     "nightshift": "glyde web nightshift",
     "firstsnow": "glyde web firstsnow",
     "overland": "glyde web overland",
+    "spill": "glyde web spill",
     "build:web": "glyde build web battle",
     "build:native": "glyde build native battle",
     "test": "bun test tests",
