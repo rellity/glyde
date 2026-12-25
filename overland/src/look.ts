@@ -1,4 +1,4 @@
-import { Component, hash, polygon, Scene, Transform, circle, type Entity } from 'glyde'
+import { Circle, hash, Polygon, type Scene } from 'glyde'
 
 export type Hex = `#${string}`
 export const INK: Hex = '#2b2338', PAPER: Hex = '#fdf3e0', RED: Hex = '#dc4b3e', GOLD: Hex = '#ffc648', DIM: Hex = '#7b6f86'
@@ -13,23 +13,23 @@ export const MOODS = {
   sunset: { sky: ['#4a3a78', '#ff9a6b'], sun: '#ffd98a', ridges: ['#b8628a', '#8a4a80', '#5f3a70'], ground: ['#5a3a5c', '#2a1f3a'], top: '#c9705f', leaf: ['#4a3a68', '#3d305a'], trunk: '#33264a', stone: '#6f4a6c' },
 } satisfies Record<string, Mood>
 
-/** How far a row of mountains is moved with the camera, and after what way it repeats. */
-const Ridge = new Component({ follow: 0.1, low: 0 })
+/** After what way a row of mountains repeats. */
 const LONG = 2400
 
 /** Sky, sun and mountains, on the overlay of a scene. */
 export class Far {
-  private rows: Entity[] = []
-  private sky: Entity
-  private sun: Entity
+  /** `follow` is how far they move with the camera. */
+  private rows: { ridge: Polygon; follow: number; low: number }[]
+  private sky: Polygon
+  private sun: Circle
   private size = ''
   constructor(private scene: Scene, private mood: Mood) {
     const { overlay } = scene
-    this.sky = overlay.spawn(Transform, polygon([-10, -10, 10, -10], mood.sky[0], { to: mood.sky[1], deep: 20, z: -100 }))
-    this.sun = overlay.spawn(Transform, circle(46, mood.sun, { z: -99 }))
-    this.sun.spawn(Transform, circle(90, `${mood.sun}30`, { z: -99 }))
-    this.sun.spawn(Transform, circle(150, `${mood.sun}20`, { z: -99 }))
-    mood.ridges.forEach((fill, i) => {
+    this.sky = overlay.add(new Polygon([-10, -10, 10, -10], mood.sky[0], { to: mood.sky[1], deep: 20, z: -100 }))
+    this.sun = overlay.add(new Circle(46, mood.sun, { z: -99 }))
+    this.sun.add(new Circle(90, `${mood.sun}30`))
+    this.sun.add(new Circle(150, `${mood.sun}20`))
+    this.rows = mood.ridges.map((fill, i) => {
       const points: number[] = []
       const high = [150, 90, 50][i], sharp = [0.75, 0.5, 0.25][i]
       for (let x = 0; x <= LONG * 3; x += 20) {
@@ -38,7 +38,8 @@ export class Far {
         const peak = (n: number, k: number) => 1 - Math.abs(wave(n, k)) * 2
         points.push(x, -high * (wave(3, 1) * 0.35 + wave(7, 2) * 0.25 * (1 - sharp) + peak(4 + i, 3) * 0.4 * sharp + peak(11 + i, 4) * 0.2 * sharp + wave(17, 5) * 0.06))
       }
-      this.rows.push(overlay.spawn(Transform, polygon(points, fill, { to: i < 2 ? mood.ridges[i + 1] : mood.ridges[2], deep: 420, z: -98 + i }), Ridge.with({ follow: [0.05, 0.12, 0.24][i], low: [-50, 0, 60][i] })))
+      const ridge = overlay.add(new Polygon(points, fill, { to: i < 2 ? mood.ridges[i + 1] : mood.ridges[2], deep: 420, z: -98 + i }))
+      return { ridge, follow: [0.05, 0.12, 0.24][i], low: [-50, 0, 60][i] }
     })
   }
   /** In every step, before it is drawn. */
@@ -48,21 +49,21 @@ export class Far {
     const size = `${w},${h}`
     if (size !== this.size) {
       this.size = size
-      this.sky.add(polygon([-w, -h, w, -h], this.mood.sky[0], { to: this.mood.sky[1], deep: h * 2, z: -100 }))
-      Object.assign(this.sun.get(Transform), { x: w * 0.45, y: -h * 0.42 })
+      this.sky.points = [-w, -h, w, -h]
+      this.sky.deep = h * 2
+      Object.assign(this.sun, { x: w * 0.45, y: -h * 0.42 })
     }
-    for (const row of this.rows) {
-      const { follow, low } = row.get(Ridge), at = row.get(Transform)
-      at.x = -w - (((camera.x * follow) % LONG) + LONG) % LONG
-      at.y = h * 0.05 + low - Math.max(-120, Math.min(120, camera.y * follow * 0.5))
+    for (const { ridge, follow, low } of this.rows) {
+      ridge.x = -w - (((camera.x * follow) % LONG) + LONG) % LONG
+      ridge.y = h * 0.05 + low - Math.max(-120, Math.min(120, camera.y * follow * 0.5))
     }
   }
 }
 
-/** A fir, or a round tree. Its foot is where the Transform is. */
+/** A fir, or a round tree. Its foot is at x and y. */
 export function tree(scene: Scene, x: number, y: number, seed: number, mood: Mood, z = -5): void {
   const scale = 0.8 + hash(seed, 1) * 0.7, dark = mood.leaf[seed % 2]
-  const e = scene.world.spawn(Transform.with({ x, y: y + 4, scale }), polygon([-5, 0, -3, -40, 3, -40, 5, 0], mood.trunk, { z }))
-  if (hash(seed, 2) < 0.65) for (const [w, low, high] of [[34, -22, -70], [27, -52, -98], [19, -82, -124]]) e.spawn(Transform, polygon([-w, low, 0, high, w, low, 0, low + 5], dark, { z }))
-  else for (const [dx, dy, r] of [[-14, -52, 20], [15, -56, 19], [0, -74, 25]]) e.spawn(Transform.with({ x: dx, y: dy }), circle(r, dark, { z }))
+  const trunk = scene.add(new Polygon([-5, 0, -3, -40, 3, -40, 5, 0], mood.trunk, { x, y: y + 4, scale, z }))
+  if (hash(seed, 2) < 0.65) for (const [w, low, high] of [[34, -22, -70], [27, -52, -98], [19, -82, -124]]) trunk.add(new Polygon([-w, low, 0, high, w, low, 0, low + 5], dark))
+  else for (const [dx, dy, r] of [[-14, -52, 20], [15, -56, 19], [0, -74, 25]]) trunk.add(new Circle(r, dark, { x: dx, y: dy }))
 }

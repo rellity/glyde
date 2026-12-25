@@ -214,6 +214,7 @@ export class Physics {
   bodyOf(thing: object): Body | undefined { return this.known.get(thing) }
   /** All of them. */
   get bodies(): Body[] { return this.field.bodies.entities.map((row) => this.field.things[row] as Body) }
+  get joints(): AnyJoint[] { return this.field.joints.flat() as AnyJoint[] }
   /** Forget a thing, a ground or a map. What was made with `scene.add` is forgotten by itself when it is removed. */
   remove(thing: object): void {
     if (thing instanceof Tiles) { endsWithout(thing, this.forget(thing)); this.drop(thing) }

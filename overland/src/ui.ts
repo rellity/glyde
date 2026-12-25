@@ -1,4 +1,4 @@
-import { box, button, column, fade, heading, live, row, signal, stack, style, swap, text, when, type Child, type Game, type SceneClass } from 'glyde'
+import { box, button, column, fade, heading, live, row, signal, stack, style, swap, text, when, type Child, type Game, type SceneSource } from 'glyde'
 import { GOODS } from './cargo'
 import type { Drive } from './drive'
 import { DIM, GOLD, INK, PAPER, RED } from './look'
@@ -51,7 +51,7 @@ const Pedals = (game: Drive): Child => {
 }
 
 /** The menu puts itself here. It is a road too, so this file cannot import it. */
-export const home: { menu: SceneClass | null } = { menu: null }
+export const home: { menu: SceneSource | null } = { menu: null }
 const toMenu = (game: Drive) => { if (home.menu) void game.game?.go(home.menu, fade({ color: INK, seconds: 0.5 })) }
 
 const Pause = (game: Drive): Child => {

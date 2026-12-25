@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { Body, flush, Hinge, Transform } from 'glyde'
+import { flush } from 'glyde'
 import { Cargo } from '../overland/src/cargo'
 import { Drive } from '../overland/src/drive'
 import { ROADS } from '../overland/src/roads'
@@ -69,18 +69,18 @@ test('water, tipping over and losing everything end it', () => {
   const wet = new Drive(1, NEW)
   for (let i = 0; i < 60; i++) wet.tick()
   const water = wet.way.things.find((t) => t.type === 'water')!
-  for (const e of [wet.lorry.body, ...wet.lorry.wheels, ...wet.lorry.parts]) { const at = e.get(Transform); at.x += water.x + 130; at.y += water.y + 60 }
+  for (const e of [wet.lorry.frame, ...wet.lorry.wheels, ...wet.lorry.parts]) { e.x += water.x + 130; e.y += water.y + 60 }
   wet.tick()
   expect([wet.state.peek(), wet.why.peek()]).toEqual(['failed', 'The truck went for a swim.'])
 
   const over = new Drive(0, NEW)
-  for (const c of over.cargo) c.get(Body).mass = 0
-  for (const e of [over.lorry.body, ...over.lorry.wheels, ...over.lorry.parts]) { const at = e.get(Transform); Object.assign(at, { x: -at.x, y: -90 - at.y, rotation: Math.PI }) }
+  for (const c of over.cargo) c.body.mass = 0
+  for (const e of [over.lorry.frame, ...over.lorry.wheels, ...over.lorry.parts]) Object.assign(e, { x: -e.x, y: -90 - e.y, rotation: Math.PI })
   for (let i = 0; i < 480 && over.state.peek() !== 'failed'; i++) over.tick()
   expect(over.why.peek()).toBe('The truck tipped over.')
 
   const empty = new Drive(0, NEW)
-  for (const c of empty.cargo) Object.assign(c.get(Transform), { x: -500 + c.index % 7 * 30, y: -40 })
+  empty.cargo.forEach((c, i) => Object.assign(c, { x: -500 + i % 7 * 30, y: -40 }))
   for (let i = 0; i < 240; i++) empty.tick()
   expect(empty.why.peek()).toBe('Nothing is left to deliver.')
 })
@@ -90,23 +90,23 @@ test('eggs crack from a hard fall, crates do not', () => {
     d.touch.value = 1
     for (let i = 0; i < 60; i++) d.tick()
     const c = d.cargo[0]
-    Object.assign(c.get(Transform), { x: -500, y: -200 }); Object.assign(c.get(Body), { vx: 0, vy: 300 })
+    Object.assign(c, { x: -500, y: -200 }); Object.assign(c.body, { vx: 0, vy: 300 })
     for (let i = 0; i < 90; i++) d.tick()
-    return c.get(Cargo).broken
+    return c.broken
   }
   expect([after(3), after(0)]).toEqual([true, false])
 })
 test('the old bridge comes down behind the piano, not before', () => {
   const d = new Drive(4, NEW), bridge = d.way.things.find((t) => t.type === 'bridge')!
-  const before = d.world.query([Hinge]).count
+  const before = d.physics.joints.length
   let there = 0
   for (let i = 0; i < 60 * 120 && d.lorry.x < bridge.x + 900; i++) {
     d.touch.value = d.lorry.speed < 220 ? 1 : 0
     d.tick()
-    if (d.lorry.x < bridge.x + 330) there = d.world.query([Hinge]).count
+    if (d.lorry.x < bridge.x + 330) there = d.physics.joints.length
   }
   expect(there).toBe(before)
-  expect(d.world.query([Hinge]).count).toBeLessThan(before - 4)
+  expect(d.physics.joints.length).toBeLessThan(before - 4)
   expect(d.aboard.peek()).toBe(1)
 }, 20_000)
 test('and under it, for those who stop there', () => {

@@ -1,16 +1,19 @@
-import { Body, Component, computed, effect, Ground, hash, Hinge, Label, line, Particles, Physics, polygon, rect, Rope, Scene, signal, Transform, type Entity, type Script, type Voice } from 'glyde'
-import { Cargo, GOODS, shatter } from './cargo'
+import { computed, effect, Group, hash, Label, Line, Particles, Physics, Polygon, random, Rect, Scene, signal, type Body, type Joint, type Script, type Voice } from 'glyde'
+import { Cargo, GOODS } from './cargo'
 import { Far, INK, PAPER, tree, type Hex } from './look'
 import { ROADS, Way, type Road, type Thing } from './roads'
 import { allSounds, playMusic, sound, sounds } from './sounds'
 import { actions, chosen, money, results, settings, truck, type Truck } from './store'
-import { Floor, Lorry, Tire, Trailer, seenFrom } from './truck'
+import { Lorry, outside, seenFrom, Tire, Trailer } from './truck'
 import { Screen } from './ui'
 
 const BRICKS: Hex[] = ['#c98a5e', '#bb7c52', '#d49a6d']
 
 /** A block of a wall. Once it was knocked over, it crumbles after `left` seconds, or the truck would push a growing heap. */
-const Brick = new Component({ left: Infinity })
+class Brick extends Rect {
+  left = Infinity
+  body!: Body
+}
 
 export interface Result { cargo: number; stars: number; pay: number; time: number; record: boolean }
 
@@ -23,14 +26,17 @@ export class Drive extends Scene {
   dust: Particles
   private bits = new Particles({ life: [0.4, 0.9], speed: [40, 180], size: [2, 5], sizeTo: 1, gravity: { x: 0, y: 700 }, colors: ['#fff4e2', '#ffd98a'], round: 0, spin: [-2, 2], z: 9 })
   private rubble = new Particles({ life: [0.4, 0.8], speed: [30, 160], size: [3, 8], sizeTo: 2, gravity: { x: 0, y: 700 }, colors: ['#c98a5e', '#bb7c52'], round: 0, spin: [-6, 6], z: 9 })
-  private physics = new Physics({ gravity: { x: 0, y: 900 }, substeps: 6 })
-    .touch(Tire, Floor, (tire) => { tire.get(Tire).on++ })
-    .part(Tire, Floor, (tire) => { tire.get(Tire).on-- })
+  /** What a wheel can drive on, so that it is known whether it stands on something. */
+  private floors = new Set<object>()
+  readonly physics = new Physics({ gravity: { x: 0, y: 900 }, substeps: 6 })
+    .touch(Tire, (o) => this.floors.has(o), (tire) => { tire.on++ })
+    .part(Tire, (o) => this.floors.has(o), (tire) => { tire.on-- })
   lorry: Lorry
   trailer: Trailer | null = null
-  cargo: Entity[] = []
+  cargo: Cargo[] = []
+  private bricks = new Set<Brick>()
   private far: Far
-  private bridges: { from: number; to: number; pins: Entity[]; weak: boolean; time: number }[] = []
+  private bridges: { from: number; to: number; pins: Joint[]; weak: boolean; time: number }[] = []
 
   aboard = signal(0)
   time = 0
@@ -50,35 +56,36 @@ export class Drive extends Scene {
     super()
     this.road = ROADS[number]
     this.way = this.road.build(new Way())
-    const { mood } = this.road, { world } = this
+    const { mood } = this.road
     this.background = mood.sky[1]
     this.dust = new Particles({ life: [0.3, 0.7], speed: [10, 60], angle: -Math.PI * 0.7, spread: 1.2, size: [4, 8], sizeTo: [10, 18], drag: 2, colors: [`${mood.top}90`, `${mood.top}00`], z: 3 })
-    this.systems = [this.physics, this.dust, this.bits, this.rubble]
+    for (const p of [this.dust, this.bits, this.rubble]) this.add(p)
     this.far = new Far(this, mood)
     this.build()
-    this.lorry = new Lorry(world, 0, -RIDE, has)
+    this.lorry = new Lorry(this, this.physics, 0, -RIDE, has)
     if (this.road.trailer) {
-      this.trailer = new Trailer(world, -152, -26)
-      this.trailer.body.add(Rope.with({ to: this.lorry.body, x: 50, y: 0, toX: -60, toY: 3, length: 40 }))
-      this.string = world.spawn(Transform, line([0, 0, 1, 1], '#e8d9b8', { width: 2.5, z: 4 }))
+      this.trailer = new Trailer(this, this.physics, -152, -26)
+      this.physics.rope(this.trailer.bed, this.lorry.frame, { x: 50, y: 0, toX: -60, toY: 3, length: 40 })
+      this.string = this.add(new Line([0, 0, 1, 1], '#e8d9b8', { width: 2.5, z: 4 }))
     }
     this.load()
   }
-  private string: Entity | null = null
+  private dice = random()
+  private string: Line | null = null
 
   private build() {
-    const { world, way, road: { mood } } = this
+    const { way, road: { mood } } = this
     for (const { points, friction } of way.lines) {
       const icy = friction < 0.4
-      world.spawn(Transform, Ground.with({ points, friction }), Floor)
+      this.floors.add(this.physics.ground(points, { friction }))
       // Without the walls at both ends of a piece, which are drawn by its neighbour or by nothing.
       const top: number[] = []
       for (let i = 0; i < points.length; i += 2) if (!(points[i] === points[i - 2] || points[i] === points[i + 2]) || Math.abs(points[i + 1] - (points[i + 1 + 2] ?? points[i + 1])) < 300 && Math.abs(points[i + 1] - (points[i - 1] ?? points[i + 1])) < 300 || this.surface(points, i)) top.push(points[i], points[i + 1])
       // A little lower than what covers it, or its edge would shine through.
-      world.spawn(Transform.with({ y: 4 }), polygon(top, mood.ground[0], { to: mood.ground[1], deep: 420, z: 0 }))
-      world.spawn(Transform.with({ y: 415 }), polygon(top, mood.ground[1], { deep: 1600, z: 0 }))
-      world.spawn(Transform, polygon(top, icy ? '#bfe2f5' : mood.top, { deep: icy ? 9 : 13, z: 2 }))
-      if (icy) world.spawn(Transform, polygon(top, '#ffffff', { deep: 3, z: 2.1 }))
+      this.add(new Polygon(top, mood.ground[0], { to: mood.ground[1], deep: 420, y: 4 }))
+      this.add(new Polygon(top, mood.ground[1], { deep: 1600, y: 415 }))
+      this.add(new Polygon(top, icy ? '#bfe2f5' : mood.top, { deep: icy ? 9 : 13, z: 2 }))
+      if (icy) this.add(new Polygon(top, '#ffffff', { deep: 3, z: 2.1 }))
       this.grow(top)
     }
     for (const thing of way.things) this.put(thing)
@@ -101,68 +108,76 @@ export class Drive extends Scene {
         if (hash(seed, 7) < 0.2) tree(this, x, y, seed + 50_000, mood)
         else if (hash(seed, 8) < 0.12) {
           const r = 9 + hash(seed, 9) * 16, stone = [-r, 4, -r * 0.8, -r * 0.5, -r * 0.1, -r * 0.8, r * 0.7, -r * 0.4, r, 4]
-          this.world.spawn(Transform.with({ x, y: y + 2 }), polygon(stone, mood.stone, { z: -4 }))
+          this.add(new Polygon(stone, mood.stone, { x, y: y + 2, z: -4 }))
         }
         // Stones in the ground, so that one sees how fast it goes.
         if (hash(seed, 11) < 0.55) {
           const r = 4 + hash(seed, 12) * 11, down = 30 + hash(seed, 13) * 190
-          this.world.spawn(Transform.with({ x, y: y + down, rotation: hash(seed, 14) * 6 }), polygon([-r, -r * 0.3, 0, -r * 0.7, r, -r * 0.2, r * 0.6, r * 0.6, -r * 0.7, r * 0.5], `${mood.stone}58`, { z: 1 }))
+          this.add(new Polygon([-r, -r * 0.3, 0, -r * 0.7, r, -r * 0.2, r * 0.6, r * 0.6, -r * 0.7, r * 0.5], `${mood.stone}58`, { x, y: y + down, rotation: hash(seed, 14) * 6, z: 1 }))
         }
       }
     }
   }
 
   private depot(x: number, y: number, home = false) {
-    const { world } = this, wood = this.road.mood.stone
-    const e = world.spawn(Transform.with({ x: x + (home ? 0 : 230), y }), rect(0, 0, wood))
-    const add = (dx: number, dy: number, w: number, h: number, fill: Hex, z = -3) => e.spawn(Transform.with({ x: dx, y: dy }), rect(w, h, fill, { z }))
+    const wood = this.road.mood.stone
+    const house = this.add(new Group({ x: x + (home ? 0 : 230), y }))
+    const add = (dx: number, dy: number, w: number, h: number, fill: Hex, z = -3) => house.add(new Rect(w, h, fill, { x: dx, y: dy, z }))
     add(0, -62, 210, 124, wood)
     for (let i = -3; i <= 3; i++) add(i * 30, -62, 2, 124, '#2b233830')
-    e.spawn(Transform, polygon([-126, -122, 0, -178, 126, -122, 126, -112, -126, -112], INK, { z: -2.9 }))
+    house.add(new Polygon([-126, -122, 0, -178, 126, -122, 126, -112, -126, -112], INK, { z: -2.9 }))
     add(-32, -42, 92, 84, '#2b2338c0', -2.8)
     add(62, -66, 40, 34, '#ffd98a', -2.8); add(62, -66, 2, 34, INK, -2.7); add(62, -66, 40, 2, INK, -2.7)
-    e.spawn(Transform.with({ y: -134 }), Label.with({ text: home ? 'OVERLAND' : 'DEPOT', size: 17, weight: 800, color: 0xffe0f3fd, z: -2.6 }))
+    house.add(new Label(home ? 'OVERLAND' : 'DEPOT', { y: -134, size: 17, weight: 800, color: PAPER, z: -2.6 }))
     if (home) return
     for (const dx of [0, 300]) {
-      world.spawn(Transform.with({ x: x - 20 + dx, y: y - 34 }), rect(3, 68, INK, { z: -1 }))
-      for (let i = 0; i < 6; i++) world.spawn(Transform.with({ x: x - 13 + dx + (i % 3) * 10, y: y - 63 + Math.floor(i / 3) * 10 }), rect(10, 10, i % 2 ? PAPER : INK, { z: -1 }))
+      this.add(new Rect(3, 68, INK, { x: x - 20 + dx, y: y - 34, z: -1 }))
+      for (let i = 0; i < 6; i++) this.add(new Rect(10, 10, i % 2 ? PAPER : INK, { x: x - 13 + dx + (i % 3) * 10, y: y - 63 + Math.floor(i / 3) * 10, z: -1 }))
     }
   }
 
   private put(thing: Thing) {
-    const { world } = this, { x, y } = thing
+    const { physics, floors } = this, { x, y } = thing
     const wood = { turns: true, friction: 0.8, bounce: 0 }
     if (thing.type === 'bridge') {
-      const { planks, width } = thing, long = width / planks, pins: Entity[] = []
-      let last: Entity | null = null
+      const { planks, width } = thing, long = width / planks, pins: Joint[] = []
+      let last: Rect | null = null
       for (let i = 0; i < planks; i++) {
-        const plank: Entity = world.spawn(Transform.with({ x: x + (i + 0.5) * long, y: y + 5 }), Body.with({ width: long, height: 8, mass: 1.6, ...wood }), rect(long - 1, 8, i % 2 ? '#a8754a' : '#b98555', { radius: 2, z: 2.5 }), Hinge.with({ to: last, x: -long / 2 }), Floor)
-        pins.push(plank)
+        const plank: Rect = this.add(new Rect(long - 1, 8, i % 2 ? '#a8754a' : '#b98555', { x: x + (i + 0.5) * long, y: y + 5, radius: 2, z: 2.5 }))
+        physics.add(plank, { width: long, height: 8, mass: 1.6, ...wood })
+        pins.push(physics.hinge(plank, last, { x: -long / 2 }))
+        floors.add(plank)
         last = plank
       }
-      pins.push(world.spawn(Hinge.with({ from: last, x: long / 2 })))
+      pins.push(physics.hinge(last!, null, { x: long / 2 }))
       this.bridges.push({ from: x, to: x + width, pins, weak: thing.weak, time: 0 })
-      for (const px of [x - 8, x + width + 8]) world.spawn(Transform.with({ x: px, y: y - 16 }), rect(8, 46, '#7d5236', { radius: 2, z: -1 }))
+      for (const px of [x - 8, x + width + 8]) this.add(new Rect(8, 46, '#7d5236', { x: px, y: y - 16, radius: 2, z: -1 }))
     } else if (thing.type === 'water') {
-      world.spawn(Transform.with({ x: x + thing.width / 2, y: y + 140 }), rect(thing.width, 280, '#2f7f9ed0', { z: -0.5 }))
-      world.spawn(Transform.with({ x: x + thing.width / 2, y: y + 2 }), rect(thing.width, 4, '#bfeaf0', { z: -0.4 }))
+      this.add(new Rect(thing.width, 280, '#2f7f9ed0', { x: x + thing.width / 2, y: y + 140, z: -0.5 }))
+      this.add(new Rect(thing.width, 4, '#bfeaf0', { x: x + thing.width / 2, y: y + 2, z: -0.4 }))
     } else if (thing.type === 'seesaw') {
       const { long, high } = thing, lean = -Math.asin(high / (long / 2)), l = long / 2
       // Flat at its ends, or a slow wheel would stop there.
       const plank = [-l, 3, -l + 30, -3, l - 30, -3, l, 3]
-      world.spawn(Transform.with({ x, y }), polygon([-26, 2, 0, -high, 26, 2], INK, { z: 2.2 }))
+      this.add(new Polygon([-26, 2, 0, -high, 26, 2], INK, { x, y, z: 2.2 }))
       // Heavier on the left, so that it waits for them.
-      world.spawn(Transform.with({ x, y: y - high - 3, rotation: lean }), Body.with({ points: plank, mass: 3, centerX: -40, ...wood }), polygon(plank, '#b98555', { z: 2.5 }), Hinge.with({ torque: 9000 }), Floor)
+      const board = this.add(new Polygon(plank, '#b98555', { x, y: y - high - 3, rotation: lean, z: 2.5 }))
+      physics.add(board, { points: plank, mass: 3, centerX: -40, ...wood })
+      physics.hinge(board, null, { torque: 9000 })
+      floors.add(board)
     } else if (thing.type === 'wall') {
       for (let r = 0; r < thing.rows; r++) for (let c = 0; c < thing.columns; c++) {
-        const e = world.spawn(Transform.with({ x: x + 40 + c * 25, y: y - 12 - r * 24 }), Body.with({ width: 24, height: 24, mass: 0.22, ...wood, friction: 0.5 }), rect(24, 24, BRICKS[(r + c * 2) % 3], { radius: 2, border: '#7d4a36', borderWidth: 1.5, z: 3 }), Floor, Brick)
-        e.spawn(Transform, rect(10, 2, '#7d4a3680', { z: 3 }))
+        const brick = this.add(new Brick(24, 24, BRICKS[(r + c * 2) % 3], { x: x + 40 + c * 25, y: y - 12 - r * 24, radius: 2, border: '#7d4a36', borderWidth: 1.5, z: 3 }))
+        brick.body = physics.add(brick, { width: 24, height: 24, mass: 0.22, ...wood, friction: 0.5 })
+        brick.add(new Rect(10, 2, '#7d4a3680'))
+        floors.add(brick)
+        this.bricks.add(brick)
       }
     }
   }
 
   private load() {
-    const { cargo, count } = this.road, { make } = GOODS[cargo]
+    const { cargo, count } = this.road
     for (let i = 0; i < count; i++) {
       let x: number, y: number
       if (this.trailer) { x = -152; y = -52 }
@@ -176,14 +191,14 @@ export class Drive extends Scene {
         x = 18.5 - (at + 0.5 + (heap ? r / 2 : 0)) * wide
         y = -RIDE - 7 - tall / 2 - r * tall * (heap ? 0.87 : 1)
       }
-      this.cargo.push(make(this.world, x, y, i))
+      this.cargo.push(this.add(new Cargo(this.physics, cargo, x, y, i)))
     }
     this.aboard.value = count
   }
 
   enter() {
     this.camera.shiftY = -0.08
-    this.camera.follow(this.lorry.body, { smooth: 0.12, ahead: 0.55 })
+    this.camera.follow(this.lorry.frame, { smooth: 0.12, ahead: 0.55 })
     this.done = effect(() => { settings.value.music; playMusic(this.audio, 'road') })
     if (settings.peek().sound > 0) this.motor = this.audio.play(sounds.motor, { loop: true, volume: 0 })
   }
@@ -191,6 +206,7 @@ export class Drive extends Scene {
 
   step(dt: number) {
     const { lorry, input, state } = this
+    this.physics.step(dt)
     const s = state.peek()
     const free = s === 'ready' || s === 'driving'
     lorry.pedal = free ? Math.max(-1, Math.min(1, input.axis('brake', 'gas') + this.touch.peek())) : s === 'arriving' || s === 'done' ? (lorry.speed > 12 ? -0.7 : 0) : 0
@@ -210,7 +226,7 @@ export class Drive extends Scene {
       if (this.still > 0.5) this.arrive()
     }
     if (free) {
-      const lean = Math.abs(Math.atan2(Math.sin(lorry.body.get(Transform).rotation), Math.cos(lorry.body.get(Transform).rotation)))
+      const lean = Math.abs(Math.atan2(Math.sin(lorry.frame.rotation), Math.cos(lorry.frame.rotation)))
       this.tipped = lean > 1.35 && Math.abs(lorry.speed) < 60 ? this.tipped + dt : 0
       const water = this.way.things.find((w) => w.type === 'water' && lorry.x > w.x && lorry.x < w.x + w.width && lorry.y > w.y)
       if (water) { this.fail('The truck went for a swim.'); this.noise('splash'); this.bits.burst(lorry.x, water.y, 40, { angle: -Math.PI / 2, spread: 1.6, speed: [100, 420] }) }
@@ -221,33 +237,32 @@ export class Drive extends Scene {
     for (const b of this.bridges) if (b.weak && lorry.x > b.from) {
       b.time += dt
       // Behind them, or under them if they take their time.
-      if (Math.min(lorry.x, this.trailer?.body.get(Transform).x ?? Infinity) < b.to + 70 && b.time < (b.to - b.from + 170) / 100) continue
+      if (Math.min(lorry.x, this.trailer?.bed.x ?? Infinity) < b.to + 70 && b.time < (b.to - b.from + 170) / 100) continue
       b.weak = false
       this.play(this.fall(b.pins))
     }
   }
 
   private crumble(dt: number) {
-    const { entities, count } = this.world.query([Brick])
-    // From the end, because a query closes up when something leaves it.
-    for (let i = count - 1; i >= 0; i--) {
-      const e = this.world.entity(entities[i]), brick = e.get(Brick), { vx, vy } = e.get(Body)
-      if (brick.left === Infinity) { if (this.time > 0.5 && Math.hypot(vx, vy) > 60) brick.left = 0.5 + this.world.random() * 0.8; continue }
+    // From the last one, as they fall from the top.
+    for (const brick of [...this.bricks].reverse()) {
+      const { x, y, body: { vx, vy } } = brick
+      if (brick.left === Infinity) { if (this.time > 0.5 && Math.hypot(vx, vy) > 60) brick.left = 0.5 + this.dice() * 0.8; continue }
       if ((brick.left -= dt) > 0) continue
-      const { x, y } = e.get(Transform)
       this.rubble.burst(x, y, 7)
       if (Math.random() < 0.4) this.noise('knock', { volume: 0.4, rate: 0.7 })
-      e.destroy()
+      brick.remove()
+      this.bricks.delete(brick)
     }
   }
 
   /** An old bridge comes down, from its middle. */
-  private *fall(pins: Entity[]): Script {
+  private *fall(pins: Joint[]): Script {
     this.noise('creak')
     yield 0.3
     const middle = pins.length / 2
     for (const pin of [...pins].sort((a, b) => Math.abs(pins.indexOf(a) - middle) - Math.abs(pins.indexOf(b) - middle)).filter((_, i) => i % 2 === 0)) {
-      pin.remove(Hinge)
+      pin.remove()
       this.noise('snap', { volume: 0.4, rate: 0.8 + Math.random() * 0.5 })
       yield 0.07
     }
@@ -256,17 +271,16 @@ export class Drive extends Scene {
   private count(dt: number) {
     const { lorry, trailer } = this
     let aboard = 0, loudest = 0
-    for (const e of this.cargo) {
-      const item = e.get(Cargo), at = e.get(Transform), body = e.get(Body)
-      const on = trailer ? seenFrom(trailer.body, at.x, at.y) : lorry.inside(at.x, at.y)
+    for (const item of this.cargo) {
+      const { x, y, body } = item, on = trailer ? seenFrom(trailer.bed, item) : lorry.inside(item)
       const held = trailer ? Math.abs(on.x) < 58 && on.y < 0 && on.y > -70 : on.x > -70 && on.x < 30 && on.y < 0 && on.y > -110
       // What jumps up for a moment is not lost yet.
       item.lost = !held && (item.lost || Math.abs(on.x) > 160 || on.y > 14)
       if (!item.lost && !item.broken) aboard++
       item.quiet -= dt
       if (body.shock > item.hard && !item.broken && this.time > 0.2) {
-        shatter(e)
-        this.bits.burst(at.x, at.y, 14)
+        item.shatter()
+        this.bits.burst(x, y, 14)
         this.noise('crack')
       } else if (body.shock > 70 && item.quiet <= 0) { loudest = Math.max(loudest, body.shock); item.quiet = 0.16 }
     }
@@ -281,9 +295,9 @@ export class Drive extends Scene {
     const { lorry } = this
     let fastest = 0, hit = 0
     for (const w of lorry.wheels) {
-      const { spin, vx, shock } = w.get(Body), at = w.get(Transform)
+      const { spin, vx, shock } = w.body
       fastest = Math.max(fastest, Math.abs(spin)); hit = Math.max(hit, shock)
-      if (w.get(Tire).on > 0 && (Math.abs(spin * 15 - vx) > 60 ? this.steps % 4 === 0 : Math.abs(vx) > 120 && this.steps % 14 === 0)) this.dust.burst(at.x - Math.sign(spin) * 6, at.y + 13, 1)
+      if (w.on > 0 && (Math.abs(spin * 15 - vx) > 60 ? this.steps % 4 === 0 : Math.abs(vx) > 120 && this.steps % 14 === 0)) this.dust.burst(w.x - Math.sign(spin) * 6, w.y + 13, 1)
     }
     if (hit > 220 && this.steps > 90) {
       this.camera.shake(Math.min(7, hit / 90), 0.25)
@@ -295,12 +309,11 @@ export class Drive extends Scene {
       this.motor.setVolume(settings.peek().sound * (0.1 + Math.max(0, lorry.pedal) * 0.14) * (this.state.peek() === 'failed' ? 0 : 1), 0.1)
     }
     if (this.string && this.trailer) {
-      const place = (e: Entity, x: number, y: number) => { const at = e.get(Transform), c = Math.cos(at.rotation), s = Math.sin(at.rotation); return { x: at.x + x * c - y * s, y: at.y + x * s + y * c } }
-      const a = place(this.trailer.body, 50, 0), b = place(lorry.body, -60, 3), far = Math.hypot(b.x - a.x, b.y - a.y), slack = Math.sqrt(Math.max(0, 40 * 40 - far * far)) * 0.45
-      Object.assign(this.string.get(Transform), a)
+      const a = outside(this.trailer.bed, 50, 0), b = outside(lorry.frame, -60, 3), far = Math.hypot(b.x - a.x, b.y - a.y), slack = Math.sqrt(Math.max(0, 40 * 40 - far * far)) * 0.45
+      Object.assign(this.string, a)
       const points: number[] = []
       for (let i = 0; i <= 8; i++) { const t = i / 8; points.push((b.x - a.x) * t, (b.y - a.y) * t + slack * 4 * t * (1 - t)) }
-      this.string.add(line(points, '#e8d9b8', { width: 2.5, z: 4 }))
+      this.string.points = points
     }
   }
 

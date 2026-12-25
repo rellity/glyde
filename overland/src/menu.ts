@@ -13,7 +13,7 @@ export class Menu extends Drive {
   constructor() { super(0) }
 
   enter() {
-    this.camera.follow(this.lorry.body, { smooth: 0.2, ahead: 0.4 })
+    this.camera.follow(this.lorry.frame, { smooth: 0.2, ahead: 0.4 })
     this.quiet = effect(() => { settings.value.music; playMusic(this.audio, 'menu') })
   }
   exit() { this.quiet() }
