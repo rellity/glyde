@@ -75,6 +75,7 @@ export async function buildAndroid(options: AndroidOptions): Promise<{ report: s
   const { tools, platform } = findTools()
   const root = findProject(options.root), out = resolve(options.out), { dev = false } = options
   const [title = basename(root), turn, icon, main] = await Promise.all([field(root, 'title'), field(root, 'orientation'), iconOf(root), Bun.file(join(root, 'src/main.ts')).text()])
+  const internet = /\binternet\s*=\s*true/.test(main)
   const microphone = /\bmicrophone\s*=\s*true/.test(main)
   const pack = existsSync(join(root, 'package.json')) ? await Bun.file(join(root, 'package.json')).json() : {}
   const version = /^\d/.test(pack.version ?? '') ? pack.version as string : '1.0.0'
@@ -91,7 +92,7 @@ export async function buildAndroid(options: AndroidOptions): Promise<{ report: s
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="${id}" android:versionCode="${versionCode(version)}" android:versionName="${escape(version)}">
   <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
   <uses-feature android:name="android.hardware.gamepad" android:required="false"/>
-  <uses-permission android:name="android.permission.VIBRATE"/>${microphone ? '\n  <uses-permission android:name="android.permission.RECORD_AUDIO"/>\n  <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>\n  <uses-feature android:name="android.hardware.microphone" android:required="false"/>' : ''}
+  <uses-permission android:name="android.permission.VIBRATE"/>${internet ? '\n  <uses-permission android:name="android.permission.INTERNET"/>' : ''}${microphone ? '\n  <uses-permission android:name="android.permission.RECORD_AUDIO"/>\n  <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>\n  <uses-feature android:name="android.hardware.microphone" android:required="false"/>' : ''}
   <application android:label="${escape(title)}" android:icon="@drawable/icon" android:theme="@style/Game" android:appCategory="game" android:allowBackup="true"${dev ? ' android:debuggable="true"' : ''} android:hasCode="true">
     <activity android:name="glyde.Game" android:exported="true" android:launchMode="singleTask"
       android:screenOrientation="${turn === 'landscape' ? 'sensorLandscape' : turn === 'portrait' ? 'sensorPortrait' : 'fullUser'}"

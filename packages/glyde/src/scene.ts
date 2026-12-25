@@ -28,6 +28,11 @@ import type { Child } from './ui/node'
 
 const NONE = { entities: [] as number[], count: 0 }
 
+/** Kept outside, because games have methods of their own with such names. */
+const endings = new WeakMap<Scene, AbortController>()
+/** The game calls this after `exit`. */
+export function endScene(scene: Scene): void { endings.get(scene)?.abort(); endings.delete(scene) }
+
 /** One screen of the game: a menu, a level. Extend it and override what you need. */
 export class Scene {
   world = new World()
@@ -111,6 +116,13 @@ export class Scene {
   get playing(): boolean { return this.tasks.length > 0 }
   /** Ends all scripts. The game calls this when the scene ends. */
   stopScripts(): void { for (const t of this.tasks.splice(0)) t.stop() }
+
+  /** Tells what takes long that the scene is over: `fetch(url, { signal: this.untilExit })`. */
+  get untilExit(): AbortSignal {
+    let one = endings.get(this)
+    if (!one) endings.set(this, (one = new AbortController()))
+    return one.signal
+  }
 
   /** Tell the others about `view`. The game calls this before anybody needs it. */
   setView(): void {

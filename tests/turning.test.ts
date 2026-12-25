@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { Body, Ground, Hinge, Mover, Physics, push, ray, Rope, Spring, Tiles, TileMap, Transform, Weld, Wheel, World, type Entity } from 'glyde'
+import { Body, Gear, Ground, Hinge, Mover, Physics, Pulley, push, ray, Rope, Slider, Spring, Tiles, TileMap, Transform, Weld, Wheel, World, type Entity } from 'glyde'
 
 const dt = 1 / 120, none = { x: 0, y: 0 }
 const run = (w: World, p: Physics, seconds: number, each?: () => void) => { for (let i = Math.round(seconds / dt); i > 0; i--) { p.run(w, dt); each?.() } }
@@ -295,6 +295,72 @@ describe('joints', () => {
     expect(at(a).y).toBeCloseTo(50, 0)
     expect(a.get(Rope).load).toBeCloseTo(980, -2)
     expect(at(b).y).toBeCloseTo(980 / (2 * Math.PI * 2) ** 2, 0)
+  })
+  test('a lift goes up with its load, stays level, stops at the top, and holds', () => {
+    const w = new World(), p = new Physics()
+    const lift = box(w, 0, 0, 100, 10, { mass: 2 })
+    lift.add(Slider.with({ angle: -Math.PI / 2, min: 0, max: 120, speed: 60, force: 8000 }))
+    // Not in the middle, so it would tip over.
+    const load = box(w, 35, -16, 20, 20, { mass: 2, friction: 1 })
+    run(w, p, 1)
+    expect(at(lift).y).toBeCloseTo(-60, -1)
+    expect(Math.abs(at(lift).rotation)).toBeLessThan(0.02)
+    expect(Math.abs(at(lift).x)).toBeLessThan(0.5)
+    run(w, p, 2)
+    expect(at(lift).y).toBeCloseTo(-120, 0)
+    expect(at(load).y).toBeCloseTo(-135, -1)
+    lift.get(Slider).speed = 0
+    lift.get(Slider).max = Infinity
+    run(w, p, 1)
+    expect(at(lift).y).toBeCloseTo(-120, 0)
+    // Without strength it comes down, to the lower end.
+    lift.get(Slider).force = 0
+    run(w, p, 3)
+    expect(at(lift).y).toBeCloseTo(0, 0)
+  })
+  test('a drawer comes along with its chest, also when that is tilted', () => {
+    const w = new World(), p = new Physics({ gravity: none })
+    const chest = box(w, 0, 0, 40, 40, { mass: 5, spin: 1 }), drawer = box(w, 0, 0, 30, 8)
+    drawer.add(Slider.with({ to: chest, max: 30, min: 0, speed: 20, force: 3000 }))
+    run(w, p, 3)
+    const c = at(chest), d = at(drawer)
+    expect(c.rotation).toBeGreaterThan(1)
+    expect(d.rotation - c.rotation).toBeCloseTo(0, 1)
+    const x = d.x - c.x, y = d.y - c.y
+    expect(x * Math.cos(c.rotation) + y * Math.sin(c.rotation)).toBeCloseTo(30, 0)
+    expect(Math.abs(-x * Math.sin(c.rotation) + y * Math.cos(c.rotation))).toBeLessThan(0.5)
+  })
+  test('a pulley: the heavier one goes down, as fast as it should, and a ratio lifts double', () => {
+    const w = new World(), p = new Physics()
+    const two = (x: number, mass: number, mass2: number, ratio: number) => {
+      const a = box(w, x, 0, 10, 10, { mass }), b = box(w, x + 60, 0, 10, 10, { mass: mass2 })
+      a.add(Pulley.with({ to: b, rollX: x, rollY: -200, toRollX: x + 60, toRollY: -200, ratio }))
+      return [a, b]
+    }
+    const [a, b] = two(0, 2, 1, 1), [c, d] = two(300, 1, 2, 2)
+    run(w, p, 0.5)
+    // Three masses to move, and one more on this side.
+    expect(at(a).y).toBeCloseTo(980 / 3 * 0.5 ** 2 / 2, -1)
+    expect(at(b).y).toBeCloseTo(-at(a).y, 0)
+    expect([Math.abs(at(c).y) < 1, Math.abs(at(d).y) < 1]).toEqual([true, true])
+    // A rope does not push: with the end lifted, the other falls freely.
+    const before = body(d).vy
+    body(c).vy = -300
+    c.get(Body).gravity = 0
+    run(w, p, 0.1)
+    expect(body(d).vy - before).toBeCloseTo(98, -1)
+  })
+  test('gears turn in opposite ways, by their teeth', () => {
+    const w = new World(), p = new Physics()
+    const disc = (x: number, radius: number, more = {}) => w.spawn(Transform.with({ x }), Body.with({ radius, turns: true }), Hinge.with(more))
+    const big = disc(0, 40, { speed: 2, torque: 1e6 }), small = disc(60, 20), chain = disc(200, 20)
+    small.add(Gear.with({ to: big, ratio: 2 }))
+    chain.add(Gear.with({ to: big, ratio: -1 }))
+    run(w, p, 3)
+    expect(body(big).spin).toBeCloseTo(2, 1)
+    expect(body(small).spin).toBeCloseTo(-4, 1)
+    expect(body(chain).spin).toBeCloseTo(2, 1)
+    expect(at(small).rotation + 2 * at(big).rotation).toBeCloseTo(0, 1)
   })
   test('drags to a point', () => {
     const w = new World(), p = new Physics()

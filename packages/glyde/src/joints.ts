@@ -42,5 +42,25 @@ export const Spring = new Component({ ...common, toX: 0, toY: 0, length: NaN, bo
 /** Holds two bodies together as if they were one. */
 export const Weld = new Component({ ...common, toX: NaN, toY: NaN, rest: NaN })
 
-export const JOINTS = [Hinge, Wheel, Rope, Spring, Weld] as const
+/**
+ * Slides along a line and does not turn: a lift, a drawer, a piston. The line goes along `angle` on the other body, 0 is to
+ * the right. `min` and `max` are how far, counted from the start. With a `force` it is a motor that moves with `speed`,
+ * or holds if that is 0.
+ */
+export const Slider = new Component({ ...common, toX: NaN, toY: NaN, angle: 0, min: -Infinity, max: Infinity, speed: 0, force: 0, rest: NaN })
+
+/**
+ * A rope over two rolls that hang in the world, at `rollX`, `rollY` for this body and `toRollX`, `toRollY` for the other. If one
+ * goes down, the other goes up. With a `ratio` of 2, this one goes twice as far, and the other is lifted with twice the strength.
+ * `length` is that of the rope, and left out it is tight at the start.
+ */
+export const Pulley = new Component({ ...common, collide: true, toX: 0, toY: 0, rollX: 0, rollY: 0, toRollX: 0, toRollY: 0, ratio: 1, length: NaN })
+
+/**
+ * Teeth: both turn together, in opposite ways. With a `ratio` of 2 this one turns twice as fast as the other, as if that had
+ * twice as many teeth. Below 0 they turn the same way, like with a chain. Each still needs something that holds it, such as a `Hinge`.
+ */
+export const Gear = new Component({ ...common, toX: 0, toY: 0, ratio: 1, rest: NaN })
+
+export const JOINTS = [Hinge, Wheel, Rope, Spring, Weld, Slider, Pulley, Gear] as const
 export type Joint = (typeof JOINTS)[number]

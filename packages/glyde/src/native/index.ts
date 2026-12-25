@@ -3,6 +3,8 @@
 
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
+import { availableParallelism } from 'node:os'
+import type { Threads } from '../core/background'
 import type { Window } from '../game'
 import { shader } from '../gpu/shader'
 import { setPlatform, type CursorPixels, type Host, type HostEvents, type Screen, type SystemCursor } from '../platform'
@@ -18,6 +20,7 @@ import { Direct3D } from './d3d11'
 import { i32, library, P, wide } from './ffi'
 import { Pads, type DroppedFile } from '../input'
 import { XInput } from './xinput'
+import { HOME, windowsFiles } from './files'
 import { addFont, gdiMeasurer } from './gdi'
 import { readPng, writePng } from './png'
 import { recordSound, WaveOut } from './wave'
@@ -191,7 +194,7 @@ class WindowsHost implements Host {
 
 const load = async (path: string): Promise<Uint8Array> => new Uint8Array(await Bun.file(path).arrayBuffer())
 
-const fileOf = (name: string) => join(process.env.APPDATA ?? '.', 'glyde', `${name}.json`)
+const fileOf = (name: string) => join(HOME, `${name}.json`)
 
 setPlatform({
   clipboard,
@@ -204,6 +207,14 @@ setPlatform({
       writeFileSync(`${file}.new`, text)
       renameSync(`${file}.new`, file)
     },
+  },
+  files: windowsFiles,
+  threads: {
+    inside: !Bun.isMainThread,
+    answer: globalThis as unknown as Threads['answer'],
+    // This file has the whole game in it.
+    start: () => new Worker(import.meta.url),
+    most: Math.max(1, Math.min(4, availableParallelism() - 1)),
   },
   host: (config, events) => new WindowsHost(config, events),
   measurer: gdiMeasurer,

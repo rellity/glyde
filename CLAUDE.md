@@ -12,7 +12,7 @@ A 2D game engine for the web (WebGPU) and Windows (Direct3D 11). Read `README.md
   `spill`: Spill, a paint game for up to four, which uses `Canvas`, masks, `Mesh`, players and channels. `src/court.ts` has the rules without a screen: what counts is its grid of cells, and the canvas only shows it. In `tests/spill.test.ts` bots play every arena: run it after changing numbers or walls.
   `site`: the documentation, a glyde game that runs other scenes. `.github/workflows/site.yml` checks everything and deploys it.
 - A new export has to be listed on the reference page in `site/src/pages.ts`. Samples there are type-checked by `tests/site.test.ts`.
-- Checks: `bun test tests`, `bun run typecheck`, `node tests/browser.mjs [dpr ...]`. `node tests/battle.mjs [menu|wide|phone ...]`, `node tests/lastlight.mjs [wide|phone]`, `node tests/platformer.mjs [wide|phone|crash]`, `node tests/nightshift.mjs [wide|phone]`, `node tests/firstsnow.mjs [wide|forest|phone]`, `node tests/overland.mjs [wide|phone]`, `node tests/spill.mjs [wide|pad|phone]`, `node tests/web.mjs`, `node tests/shader.mjs`, `node tests/pen.mjs`, `node tests/splash.mjs`, `node tests/looks.mjs`, `node tests/assets.mjs`, `node tests/controls.mjs`, `node tests/sound.mjs`, `node tests/site.mjs [wide|phone]`.
+- Checks: `bun test tests`, `bun run typecheck`, `node tests/browser.mjs [dpr ...]`. `node tests/battle.mjs [menu|wide|phone ...]`, `node tests/lastlight.mjs [wide|phone]`, `node tests/platformer.mjs [wide|phone|crash]`, `node tests/nightshift.mjs [wide|phone]`, `node tests/firstsnow.mjs [wide|forest|phone]`, `node tests/overland.mjs [wide|phone]`, `node tests/spill.mjs [wide|pad|phone]`, `node tests/web.mjs`, `node tests/shader.mjs`, `node tests/pen.mjs`, `node tests/splash.mjs`, `node tests/looks.mjs`, `node tests/assets.mjs`, `node tests/controls.mjs`, `node tests/sound.mjs`, `node tests/threads.mjs`, `node tests/site.mjs [wide|phone]`.
   DPRs and parts can run in separate processes.
   Look at the screenshots in `tests/out`. Native builds have no automatic check beyond `tests/engine.test.ts`: run the .exe.
 
@@ -25,6 +25,7 @@ A 2D game engine for the web (WebGPU) and Windows (Direct3D 11). Read `README.md
 - The splash exists twice, as HTML in `tool/splash.ts` and drawn in `native/splash.ts`. Both take times and sizes from `splash.ts`. `tool/html.ts` writes the interface of a scene with `@web`: a new style or element has to be added there too.
 - `physics.ts` has the solver for upright bodies and picks `turning.ts` as soon as something turns, hangs on a joint or stands on `Ground`. Worlds without those have to stay the same, number for number.
 - Code in `physics.ts` and `turning.ts` runs for thousands of bodies: no new objects in its loops, and look at the time that `tests/world.test.ts` prints.
+- `background` in `core/background.ts` starts the whole program again in a worker, which stops in `launch`. So code at the top of a file runs there too, without `document`: `web/` may not touch it before the host is made.
 - `core`, `ecs`, `physics.ts`, `scene.ts` and `ui/layout.ts` must run without a browser.
 - TypeScript is strict. Comments explain why, not what.
 

@@ -3,7 +3,7 @@ import { Body, Transform } from './components'
 import type { Atlas } from './gpu/atlas'
 import { KIND, NO_CLIP, type Quads } from './gpu/quads'
 import { Ground } from './ground'
-import { Hinge, JOINTS } from './joints'
+import { Gear, Hinge, JOINTS, Pulley } from './joints'
 import { stroke } from './line'
 import { eachTile } from './physics'
 import type { Scene } from './scene'
@@ -127,8 +127,15 @@ export class DebugView {
         const ca = Math.cos(a.rotation), sa = Math.sin(a.rotation), cb = Math.cos(o.rotation), sb = Math.sin(o.rotation)
         const x1 = a.x + j.x[e] * ca - j.y[e] * sa, y1 = a.y + j.x[e] * sa + j.y[e] * ca
         const x2 = Number.isNaN(j.toX[e]) ? x1 : o.x + j.toX[e] * cb - j.toY[e] * sb, y2 = Number.isNaN(j.toY[e]) ? y1 : o.y + j.toX[e] * sb + j.toY[e] * cb
+        const wire = (x1: number, y1: number, x2: number, y2: number) => { if (Math.hypot(x2 - x1, y2 - y1) > line) quads.add(KIND.line, x1, y1, x2, y2, SENSOR, NO_CLIP, line, 0, line, 0, line) }
         quads.add(KIND.shape, x1, y1, line * 2, line * 2, SENSOR, NO_CLIP, line * 2)
-        if (Math.hypot(x2 - x1, y2 - y1) > line) quads.add(KIND.line, x1, y1, x2, y2, SENSOR, NO_CLIP, line, 0, line, 0, line)
+        // Teeth have no place, and a pulley goes over its rolls.
+        if ((type as unknown) === Gear) continue
+        if ((type as unknown) !== Pulley) { wire(x1, y1, x2, y2); continue }
+        const q = world.store(Pulley)
+        wire(x1, y1, q.rollX[e], q.rollY[e])
+        wire(q.rollX[e], q.rollY[e], q.toRollX[e], q.toRollY[e])
+        wire(q.toRollX[e], q.toRollY[e], x2, y2)
       }
     }
   }

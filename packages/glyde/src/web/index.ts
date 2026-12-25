@@ -1,5 +1,6 @@
 // Runs a game in a browser: WebGPU, Web Audio, and real DOM elements for the UI.
 
+import type { Threads } from '../core/background'
 import type { Window } from '../game'
 import { setPlatform, type CursorPixels, type Host, type HostEvents, type Pixels, type SystemCursor } from '../platform'
 import { Pads, type DroppedFile, type PadState } from '../input'
@@ -7,6 +8,7 @@ import type { InkInput } from '../ui/focus'
 import type { UINode } from '../ui/node'
 import { app, appPads, listenToApp } from './app'
 import { BrowserSound, decodeSound, recordSound } from './audio'
+import { browserFiles } from './files'
 import { Mirror } from './mirror'
 import { Ticker } from './ticker'
 import type { Splash } from '../splash'
@@ -287,6 +289,8 @@ async function read(url: string): Promise<Response> {
   return response
 }
 
+const inWorker = typeof document === 'undefined'
+
 setPlatform({
   host: (config, events) => new BrowserHost(config, events),
   measurer: browserMeasurer,
@@ -305,8 +309,17 @@ setPlatform({
     return null
   },
   memory: {
-    read: (name) => localStorage.getItem(`glyde:${name}`),
-    write: (name, text) => localStorage.setItem(`glyde:${name}`, text),
+    // Workers have none, and only the game itself saves.
+    read: (name) => (inWorker ? null : localStorage.getItem(`glyde:${name}`)),
+    write: (name, text) => { if (!inWorker) localStorage.setItem(`glyde:${name}`, text) },
+  },
+  files: browserFiles,
+  threads: {
+    inside: inWorker,
+    answer: globalThis as unknown as Threads['answer'],
+    // This file has the whole game in it.
+    start: () => new Worker(import.meta.url, { type: 'module' }),
+    most: Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1)),
   },
   clipboard: {
     write: async (text) => { try { await navigator.clipboard.writeText(text); return true } catch { return false } },

@@ -1,3 +1,4 @@
+import { works } from './core/background'
 import { color } from './core/color'
 import { effect, flush, pollLive, scope, signal } from './core/signal'
 import { DebugView } from './debug'
@@ -7,7 +8,7 @@ import { Picture } from './picture'
 import { Shader } from './gpu/shader'
 import { actionsOf, born, Input, type Pointer } from './input'
 import { platform, type Clipboard, type Host, type Screen, type SystemCursor } from './platform'
-import { Scene } from './scene'
+import { endScene, Scene } from './scene'
 import type { Sheet } from './gpu/sheet'
 import { Crash } from './crash'
 import { Audio } from './sound/sound'
@@ -38,6 +39,8 @@ export interface Window {
   orientation?: 'landscape' | 'portrait'
   /** Ask for the microphone when the game wants to `record`, for Android apps. The others ask anyway. */
   microphone?: boolean
+  /** The game uses `fetch` or `WebSocket`. Android apps are not allowed to without this. */
+  internet?: boolean
   /** How small the player can make the window, in native builds. */
   minSize?: { width: number; height: number }
   /** `false` keeps the window at its size, in native builds. */
@@ -65,6 +68,8 @@ export interface Window {
 /** Open the window of a game. Import this from glyde/web or glyde/native. */
 export async function launch(Main: new () => Window): Promise<Game> {
   if (typeof Main !== 'function') throw new Error('The entry file must have a class that implements Window as its default export')
+  // On another thread there is no window, only work.
+  if (works()) return new Promise(() => {})
   const window = new Main()
   if (typeof window.main !== 'function') throw new Error(`${Main.name || 'The window'} needs a method \`main(game)\` that shows the first scene`)
   const game = new Game(window)
@@ -465,6 +470,7 @@ export class Game {
     if (!this.scene) return
     this.scene.exit()
     this.scene.stopScripts()
+    endScene(this.scene)
     this.audio.endScene()
     this.scene.game = null as never
     this.disposeUI()

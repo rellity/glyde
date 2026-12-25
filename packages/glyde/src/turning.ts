@@ -5,7 +5,7 @@
 import { Body, Transform } from './components'
 import type { World } from './ecs/world'
 import { Ground, piecesOf, SIDE, sidesOf } from './ground'
-import { Hinge, JOINTS, Rope, Spring, Weld, Wheel, type Joint } from './joints'
+import { Gear, Hinge, JOINTS, Pulley, Rope, Slider, Spring, Weld, Wheel, type Joint } from './joints'
 import { circleEdge, circles, CORNERS, outlineOf, shapeCircle, shapeEdge, shapes, touch, type Edge } from './outline'
 import type { Note, PhysicsOptions } from './physics'
 import { Tiles } from './tiles'
@@ -233,7 +233,12 @@ export function turner(options: PhysicsOptions): (world: World, dt: number, note
         const bx = j.toX[e] - (b ? midX[b] : 0), by = j.toY[e] - (b ? midY[b] : 0)
         row.bx = bx * C[b] - by * S[b]; row.by = bx * S[b] + by * C[b]
         const type2 = type as unknown
-        if ((type2 === Hinge || type2 === Weld) && Number.isNaN(j.rest[e])) j.rest[e] = angle[a] - angle[b]
+        if ((type2 === Hinge || type2 === Weld || type2 === Slider) && Number.isNaN(j.rest[e])) j.rest[e] = angle[a] - angle[b]
+        if (type2 === Gear) { const g = world.store(Gear); if (Number.isNaN(g.rest[e])) g.rest[e] = angle[a] + g.ratio[e] * angle[b] }
+        if (type2 === Pulley) {
+          const p = world.store(Pulley)
+          if (Number.isNaN(p.length[e])) p.length[e] = Math.hypot(px - p.rollX[e], py - p.rollY[e]) + p.ratio[e] * Math.hypot(X[b] + row.bx - p.toRollX[e], Y[b] + row.by - p.toRollY[e])
+        }
         if (type2 === Rope || type2 === Spring) {
           const r = world.store(Rope)
           if (Number.isNaN(r.length[e])) r.length[e] = Math.hypot(X[b] + row.bx - px, Y[b] + row.by - py)
@@ -490,6 +495,7 @@ export function turner(options: PhysicsOptions): (world: World, dt: number, note
     }
 
     const hinge = world.store(Hinge), wheel = world.store(Wheel), rope = world.store(Rope), spring = world.store(Spring), weld = world.store(Weld)
+    const slider = world.store(Slider), pulley = world.store(Pulley), gear = world.store(Gear)
     /** Two directions at once: brings the points of both together. */
     const pin = (r: Row, ax: number, ay: number, bx: number, by: number, dx: number, dy: number) => {
       const { a, b } = r, m = light[a] + light[b], ia = easy[a], ib = easy[b]
@@ -585,6 +591,78 @@ export function turner(options: PhysicsOptions): (world: World, dt: number, note
         d = -firm * sideMass * (aside + rate * off) - loose * r.px
         r.px += d
         give(px, py, d)
+        return
+      }
+      if (r.kind === 5) {
+        // Like a wheel without its spring, along the line instead of down, and it cannot turn.
+        const way = angle[b] + slider.angle[e], ux = Math.cos(way), uy = Math.sin(way), px = -uy, py = ux
+        const s = -(dx * ux + dy * uy), off = -(dx * px + dy * py), ox = bx - dx, oy = by - dy
+        const m = light[a] + light[b]
+        const ua = ax * uy - ay * ux, ub = ox * uy - oy * ux, pa = ax * py - ay * px, pb = ox * py - oy * px
+        const alongMass = 1 / (m + ia * ua * ua + ib * ub * ub), sideMass = 1 / (m + ia * pa * pa + ib * pb * pb)
+        const give = (x: number, y: number, amount: number) => hit(b, a, ox, oy, ax, ay, x * amount, y * amount)
+        if (warm) {
+          give(ux, uy, r.motor + r.low - r.high)
+          give(px, py, r.px)
+          W[a] += r.angle * ia; W[b] -= r.angle * ib
+          return
+        }
+        const along = () => (VX[a] - W[a] * ay - VX[b] + W[b] * oy) * ux + (VY[a] + W[a] * ax - VY[b] - W[b] * ox) * uy
+        if (slider.force[e] > 0) {
+          const most = slider.force[e] * h, old = r.motor
+          r.motor = Math.max(-most, Math.min(most, old - alongMass * (along() - slider.speed[e])))
+          give(ux, uy, r.motor - old)
+        } else r.motor = 0
+        const limit = (gap: number, old: number, sign: number): number => {
+          let bias = 0
+          jointSoft()
+          if (gap > 0) { bias = gap / h; firm = 1; loose = 0 } else bias = rate * gap
+          const next = Math.max(0, old - firm * alongMass * (along() * sign + bias) - loose * old)
+          give(ux, uy, (next - old) * sign)
+          return next
+        }
+        r.low = slider.min[e] > -Infinity ? limit(s - slider.min[e], r.low, 1) : 0
+        r.high = slider.max[e] < Infinity ? limit(slider.max[e] - s, r.high, -1) : 0
+        jointSoft()
+        let d = -firm * turn * (W[a] - W[b] + rate * (angle[a] - angle[b] - slider.rest[e])) - loose * r.angle
+        r.angle += d; W[a] += d * ia; W[b] -= d * ib
+        const aside = (VX[a] - W[a] * ay - VX[b] + W[b] * oy) * px + (VY[a] + W[a] * ax - VY[b] - W[b] * ox) * py
+        d = -firm * sideMass * (aside + rate * off) - loose * r.px
+        r.px += d
+        give(px, py, d)
+        return
+      }
+      if (r.kind === 6) {
+        const ratio = pulley.ratio[e]
+        // From the rolls to both ends.
+        const qx = X[a] + ax - pulley.rollX[e], qy = Y[a] + ay - pulley.rollY[e], wx = X[b] + bx - pulley.toRollX[e], wy = Y[b] + by - pulley.toRollY[e]
+        const far = Math.hypot(qx, qy), far2 = Math.hypot(wx, wy)
+        const ux = far > 1e-9 ? qx / far : 0, uy = far > 1e-9 ? qy / far : 1, vx = far2 > 1e-9 ? wx / far2 : 0, vy = far2 > 1e-9 ? wy / far2 : 1
+        const ca = ax * uy - ay * ux, cb = bx * vy - by * vx
+        const tug = (amount: number) => {
+          VX[a] -= ux * amount * light[a]; VY[a] -= uy * amount * light[a]; W[a] -= ca * amount * ia
+          VX[b] -= vx * amount * ratio * light[b]; VY[b] -= vy * amount * ratio * light[b]; W[b] -= cb * amount * ratio * ib
+        }
+        if (warm) { tug(r.angle); return }
+        const m = 1 / (light[a] + ia * ca * ca + ratio * ratio * (light[b] + ib * cb * cb))
+        const slack = pulley.length[e] - far - ratio * far2
+        const speed = -(VX[a] - W[a] * ay) * ux - (VY[a] + W[a] * ax) * uy - ratio * ((VX[b] - W[b] * by) * vx + (VY[b] + W[b] * bx) * vy)
+        let bias: number
+        jointSoft()
+        if (slack > 0) { bias = slack / h; firm = 1; loose = 0 } else bias = rate * slack
+        const next = Math.max(0, r.angle - firm * m * (speed + bias) - loose * r.angle)
+        tug(next - r.angle)
+        r.angle = next
+        return
+      }
+      if (r.kind === 7) {
+        const ratio = gear.ratio[e], m = ia + ratio * ratio * ib
+        if (m === 0) return
+        if (warm) { W[a] += r.angle * ia; W[b] += r.angle * ratio * ib; return }
+        jointSoft()
+        const d = -firm / m * (W[a] + ratio * W[b] + rate * (angle[a] + ratio * angle[b] - gear.rest[e])) - loose * r.angle
+        r.angle += d
+        W[a] += d * ia; W[b] += d * ratio * ib
         return
       }
       const long = r.kind === 2 ? rope.length[e] : spring.length[e]
@@ -747,7 +825,7 @@ export function turner(options: PhysicsOptions): (world: World, dt: number, note
     }
     for (const r of joints.values()) {
       const type = JOINTS[r.kind], e = r.entity, j = world.store(type as typeof Hinge)
-      r.load = Math.hypot(r.px, r.py, r.kind === 4 ? 0 : r.angle, r.kind === 1 ? r.low - r.high : 0) / h
+      r.load = Math.hypot(r.px, r.py, r.kind === 4 ? 0 : r.angle, r.kind === 1 ? r.low - r.high : r.kind === 5 ? r.motor + r.low - r.high : 0) / h
       j.load[e] = r.load
       if (r.load > j.breaks[e]) gone.push(r)
     }

@@ -25,6 +25,8 @@ export async function play(load: () => Promise<{ default: new () => Window }>): 
     record: async () => null,
   clipboard: { write: async () => false, read: async () => null },
   memory: { read: () => null, write() {} },
+  files: { read: async () => null, write: async () => {}, remove: async () => {}, list: async () => [] },
+  threads: null,
   })
   const { default: Main } = await load()
   const Splash = new Main().splash?.()

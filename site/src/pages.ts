@@ -26,6 +26,8 @@ import { Players } from './demos/players'
 import { Paint } from './demos/paint'
 import { Tumble } from './demos/tumble'
 import { Car } from './demos/car'
+import { Machine } from './demos/machine'
+import { Cave } from './demos/cave'
 import balls from './demos/balls.ts?source'
 import boxes from './demos/boxes.ts?source'
 import buttons from './demos/buttons.ts?source'
@@ -53,6 +55,8 @@ import players from './demos/players.ts?source'
 import paint from './demos/paint.ts?source'
 import tumble from './demos/tumble.ts?source'
 import car from './demos/car.ts?source'
+import machine from './demos/machine.ts?source'
+import cave from './demos/cave.ts?source'
 
 export type Block = string | { links: [title: string, href: string, about: string][] } | { h: string } | { code: string } | { list: [name: string, about: string][]; /** The names are words, not code. */ plain?: boolean }
 interface Entry {
@@ -336,6 +340,25 @@ const entries: Entry[] = [
     demo: Car, hint: 'Left and right arrow keys, or hold a finger where you want to go.', note: 'Each plank of the bridge hangs on the one before.', source: [car],
   },
   {
+    id: 'machines', group: 'World', title: 'Lifts, pulleys and gears',
+    lead: 'Three more joints, for things that people build.',
+    body: [
+      { h: 'Slider' },
+      'Goes along a line and does not turn. `angle` is the way of the line, 0 is to the right. `min` and `max` count from where it starts:',
+      { code: "const lift = world.spawn(Transform, Body.with({ width: 100, height: 10, turns: true }))\nlift.add(Slider.with({ angle: -Math.PI / 2, min: 0, max: 200, speed: 60, force: 8000 }))\n\nlift.get(Slider).speed = 0         // it stays where it is\nlift.get(Slider).speed = -60       // and comes down" },
+      '`force` is how strong its motor is. Without one it slides freely, like a drawer. With `to` the line belongs to another body, and turns with it.',
+      { h: 'Pulley' },
+      'A rope over two rolls. The rolls are places in the world:',
+      { code: "const stone = world.spawn(Transform.with({ x: 100 }), Body.with({ width: 20, height: 20, mass: 3 }))\nconst bucket = world.spawn(Transform, Body.with({ width: 20, height: 20 }))\nbucket.add(Pulley.with({ to: stone, rollX: 0, rollY: -200, toRollX: 100, toRollY: -200 }))" },
+      'With `ratio: 2`, the bucket goes twice as far as the stone, and lifts it with twice its weight. The rope pulls, but it does not push. It is not drawn, so give it a line in `draw`.',
+      { h: 'Gear' },
+      'Two wheels with teeth. Each needs a `Hinge` that holds it:',
+      { code: "const big = world.spawn(Transform, Body.with({ radius: 40, turns: true }), Hinge.with({ speed: 2, torque: 1e6 }))\nconst small = world.spawn(Transform.with({ x: 60 }), Body.with({ radius: 20, turns: true }), Hinge)\nsmall.add(Gear.with({ to: big, ratio: 2 }))      // twice as fast, the other way around" },
+      'Below 0 both turn the same way, as with a chain. All three can break, like the other joints.',
+    ],
+    demo: Machine, hint: 'Hold the pointer down.', note: 'One motor turns the big wheel, another one moves the lift. The bucket only becomes heavier.', source: [machine],
+  },
+  {
     id: 'tiles', group: 'World', title: 'Tiles and characters',
     lead: 'Build a level from tiles, and let someone run and jump through it.',
     body: [
@@ -545,6 +568,26 @@ const entries: Entry[] = [
     demo: Steps, hint: 'Click somewhere to turn the sound on and send the walker there.', note: 'You are the white dot. Outside of the ring, you hear nothing.', source: [steps],
   },
   {
+    id: 'files', group: 'World', title: 'Files, threads and the web',
+    lead: 'Keep whole worlds, work on them without a pause, and ask a server for the best scores.',
+    body: [
+      { h: 'Files' },
+      'For settings and other small things, `saved` is all you need. Use `files` for more: slots for saved games, levels that players made, pictures.',
+      { code: "interface Slot { level: number; bag: string[] }\n\nclass Camp extends Scene {\n  async keep(level: number, bag: string[]) {\n    await files.write('my-game/slots/1.json', { level, bag })\n  }\n  async load() {\n    const slot = await files.json<Slot>('my-game/slots/1.json')     // null if it is not there\n    const all = await files.list('my-game/slots')                    // name, size, changed\n    console.log(slot?.level, all.length)\n  }\n}" },
+      '`write` keeps text and a `Uint8Array` as they are, and makes JSON of everything else. Read them with `text`, `bytes` or `json`, and delete with `remove`. On Windows they are real files in `%APPDATA%/glyde/files`. In browsers and Android apps they are in the storage of the page, which players can clear. A crash never leaves half a file.',
+      { h: 'Work on another thread' },
+      'If something takes longer than a frame, such as making a world, the game would stand still. `background` moves it away:',
+      { code: "// At the top of a file, not inside of anything.\nconst makeCave = background((seed: number) => {\n  const cells = new Uint8Array(1_000_000)\n  for (let i = 0; i < cells.length; i++) cells[i] = noise(i % 1000 / 20 + seed, i / 20_000) > 0.5 ? 1 : 0\n  return cells\n})\n\nclass Loading extends Scene {\n  async start() {\n    const cells = await makeCave(7)\n    console.log(cells.length)\n  }\n}" },
+      'What goes in and comes out is copied, so it can be numbers, text, lists and objects, but no functions and no entities. It cannot see what changes in the game, only what you give it. A mistake in there arrives where you wait for it. Up to four of them work at the same time, and more wait for their turn.',
+      'The other thread reads the files of your game from the start. So do not open windows or connections at the top of a file.',
+      { h: 'Ask a server' },
+      '`fetch` and `WebSocket` are there on Windows as well, so there is nothing new to learn. `untilExit` of a scene ends what still runs when the player leaves it:',
+      { code: "class Scores extends Scene {\n  best = signal('…')\n  enter() { void this.ask() }\n  async ask() {\n    try {\n      const answer = await fetch('https://example.com/best', { signal: AbortSignal.any([this.untilExit, AbortSignal.timeout(8000)]) })\n      if (!answer.ok) throw new Error(String(answer.status))\n      this.best.value = String((await answer.json()).score)\n    } catch {\n      if (!this.untilExit.aborted) this.best.value = 'not now'\n    }\n  }\n}" },
+      'In a browser, the server has to allow the page of your game (CORS). For an Android app, put `internet = true` into your `Window`, or every request fails.',
+    ],
+    demo: Cave, hint: 'Click for another cave, and reload the page.', note: 'The dot goes on while the other thread digs.', source: [cave],
+  },
+  {
     id: 'ui', group: 'Interface', title: 'Building an interface',
     lead: 'UI functions run once and return elements. Signals then change single things in place, so nothing is built twice.',
     body: [
@@ -750,7 +793,7 @@ const entries: Entry[] = [
     body: [
       { h: 'Game' },
       { list: [
-        ['Window', 'What your entry class implements: `main(game)`, `title`, `description`, `width`, `height`, `minSize`, `resizable`, `icon`, `orientation`, `microphone`, `parent`, `splash()`, `failed()`.'],
+        ['Window', 'What your entry class implements: `main(game)`, `title`, `description`, `width`, `height`, `minSize`, `resizable`, `icon`, `orientation`, `microphone`, `internet`, `parent`, `splash()`, `failed()`.'],
         ['Game', 'The running game: `scene`, `go()`, `picture()`, `cursor`, `lockPointer()`, `pointerLocked`, `clipboard`, `screens`, `toScreen()`, `make()` for a scene inside another, `stop()`, `quit()` and `canQuit` for programs and apps, `wake()`, `audio`, `input`, `debug`.'],
         ['web', 'From `glyde/web`. Put `@web` on the `ui()` of a splash scene, and web builds have it in the page as HTML. `@web(page)` gives browsers the interface that the function `page` returns.'],
         ['Scene, SceneClass, Camera, FollowOptions', 'One screen, its type, and what it looks at.'],
@@ -758,6 +801,8 @@ const entries: Entry[] = [
         ['Pointer, DroppedFile', 'What the mouse, fingers and dropped files bring.'],
         ['Cursor, SystemCursor, Clipboard, Screen', 'How the mouse looks, text for other programs, and the monitors.'],
         ['saved', 'A signal that is still there the next time the game starts.'],
+        ['files, FileInfo', 'Files that stay, and what `list` says about each.'],
+        ['background', 'Makes a function that runs on another thread.'],
         ['simulate', 'Runs a scene without a screen.'],
       ] },
       { h: 'World' },
@@ -771,7 +816,7 @@ const entries: Entry[] = [
         ['Physics, PhysicsOptions, Body, Bounds, Normal, layers, ALL', 'Things that collide, and who meets whom.'],
         ['push', 'Hits a body, which also turns it.'],
         ['Ground', 'Hills: a line to roll and stand on.'],
-        ['Hinge, Wheel, Rope, Spring, Weld, Joint', 'Connect bodies, and the type of all of these.'],
+        ['Hinge, Wheel, Rope, Spring, Weld, Slider, Pulley, Gear, Joint', 'Connect bodies, and the type of all of these.'],
         ['Mover, MoverOptions', 'A character that runs and jumps.'],
         ['TileMap, TileMapOptions, TileSign, TileKind, Slope, Tiles', 'Levels made of tiles.'],
         ['Font', 'A font from a file.'],

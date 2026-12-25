@@ -136,9 +136,21 @@ world.spawn(
 ```
 
 - With `turns` a body can be tilted, and `spin` is how fast. It is a circle, a box, or any shape with up to 8 `points` and no dents.
-- `Hinge`, `Wheel`, `Rope`, `Spring` and `Weld` are components of the body that hangs. `to` is the other one, or nothing for the world. Each can break, see `breaks` and `physics.broke()`.
+- `Hinge`, `Wheel`, `Rope`, `Spring`, `Weld`, `Slider`, `Pulley` and `Gear` are components of the body that hangs. `to` is the other one, or nothing for the world. Each can break, see `breaks` and `physics.broke()`.
 - `push(entity, { x, y }, at)` hits something at a point. `shock` of a `Body` says how hard it was hit in the last step.
 - Without any of these, a world has the simpler and older solver, with the same results as ever.
+
+## Files, threads and the web
+
+```ts
+await files.write('my-game/slots/1.json', { level: 3 })          // also text and bytes. `saved` is for small things
+const slot = await files.json<Slot>('my-game/slots/1.json')      // null if it is not there. Also text, bytes, list, remove
+
+const makeCave = background((seed: number) => cells)             // at the top of a file: runs on another thread
+const cave = await makeCave(7)
+
+await fetch(url, { signal: this.untilExit })                     // ends with the scene. Android apps need `internet = true` in the Window
+```
 
 ## Camera and particles
 

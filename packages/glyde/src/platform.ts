@@ -2,6 +2,8 @@
 // `glyde/native` each provide one, and nothing else knows where it is.
 
 import type { Color } from './core/color'
+import type { Threads } from './core/background'
+import type { FileStore } from './core/files'
 import type { Atlas } from './gpu/atlas'
 import type { Canvas } from './gpu/canvas'
 import type { Quads } from './gpu/quads'
@@ -148,6 +150,9 @@ export interface Platform {
   readonly clipboard: Clipboard
   /** Text that outlives the game, for `saved`. */
   readonly memory: { read(name: string): string | null; write(name: string, text: string): void }
+  readonly files: FileStore
+  /** For `background`. Null where there is only one. */
+  readonly threads: Threads | null
 }
 
 let current: Platform | null = null
