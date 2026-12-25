@@ -2,6 +2,9 @@ import { alpha, type Color, rgb } from './core/color'
 import { Body, Transform } from './components'
 import type { Atlas } from './gpu/atlas'
 import { KIND, NO_CLIP, type Quads } from './gpu/quads'
+import { Ground } from './ground'
+import { Hinge, JOINTS } from './joints'
+import { stroke } from './line'
 import { eachTile } from './physics'
 import type { Scene } from './scene'
 import { SLOPE, Tiles } from './tiles'
@@ -91,10 +94,42 @@ export class DebugView {
     const b = world.store(Body)
     for (let i = 0; i < bodies.count; i++) {
       const e = bodies.entities[i]
-      const { x, y } = scene.placeOf(world.entity(e), blend)
+      const { x, y, rotation } = scene.placeOf(world.entity(e), blend)
       const c = b.sensor[e] ? SENSOR : b.oneWay[e] ? ONE_WAY : b.mass[e] > 0 ? LOOSE : FIXED
-      if (b.width[e] > 0 && b.height[e] > 0) outline(x, y, b.width[e] / 2, b.height[e] / 2, c)
+      const box = b.width[e] > 0 && b.height[e] > 0
+      if (b.points[e] || b.turns[e]) {
+        const hx = b.width[e] / 2, hy = b.height[e] / 2, r = b.radius[e]
+        // For a circle, a line from its middle shows how it is turned.
+        const points = b.points[e] ?? (box ? [-hx, -hy, hx, -hy, hx, hy, -hx, hy] : [0, 0, r, 0])
+        const s = b.turns[e] ? Math.sin(rotation) : 0, k = b.turns[e] ? Math.cos(rotation) : 1
+        const knots = Array.from({ length: points.length / 2 }, (_, i) => ({ x: x + points[i * 2] * k - points[i * 2 + 1] * s, y: y + points[i * 2] * s + points[i * 2 + 1] * k, half: line / 2, color: c }))
+        if (knots.some((p) => p.x > view.left && p.x < view.right && p.y > view.top && p.y < view.bottom)) stroke(quads, knots, knots.length > 2, false)
+        if (knots.length > 2) continue
+      }
+      if (box) outline(x, y, b.width[e] / 2, b.height[e] / 2, c)
       else outline(x, y, b.radius[e], b.radius[e], c, b.radius[e])
+    }
+    const hills = world.query([Transform, Ground]), hill = world.store(Ground)
+    for (let i = 0; i < hills.count; i++) {
+      const e = hills.entities[i], { x, y } = scene.placeOf(world.entity(e), blend), points = hill.points[e], n = points.length / 2
+      for (let j = 0; j + 1 < n + hill.closed[e]; j++) {
+        const x1 = x + points[j * 2], y1 = y + points[j * 2 + 1], x2 = x + points[(j + 1) % n * 2], y2 = y + points[(j + 1) % n * 2 + 1]
+        if (Math.max(x1, x2) > view.left && Math.min(x1, x2) < view.right && Math.max(y1, y2) > view.top && Math.min(y1, y2) < view.bottom) quads.add(KIND.line, x1, y1, x2, y2, FIXED, NO_CLIP, line, 0, line, 0, line)
+      }
+    }
+    // Joints, from one point to the other.
+    for (const type of JOINTS) {
+      const list = world.query([type]), j = world.store(type as typeof Hinge)
+      for (let i = 0; i < list.count; i++) {
+        const e = list.entities[i], from = j.from[e] ?? world.entity(e), to = j.to[e]
+        if (!from.alive || !from.has(Transform) || (to && (!to.alive || !to.has(Transform)))) continue
+        const a = scene.placeOf(from, blend), o = to ? scene.placeOf(to, blend) : { x: 0, y: 0, rotation: 0 }
+        const ca = Math.cos(a.rotation), sa = Math.sin(a.rotation), cb = Math.cos(o.rotation), sb = Math.sin(o.rotation)
+        const x1 = a.x + j.x[e] * ca - j.y[e] * sa, y1 = a.y + j.x[e] * sa + j.y[e] * ca
+        const x2 = Number.isNaN(j.toX[e]) ? x1 : o.x + j.toX[e] * cb - j.toY[e] * sb, y2 = Number.isNaN(j.toY[e]) ? y1 : o.y + j.toX[e] * sb + j.toY[e] * cb
+        quads.add(KIND.shape, x1, y1, line * 2, line * 2, SENSOR, NO_CLIP, line * 2)
+        if (Math.hypot(x2 - x1, y2 - y1) > line) quads.add(KIND.line, x1, y1, x2, y2, SENSOR, NO_CLIP, line, 0, line, 0, line)
+      }
     }
   }
 

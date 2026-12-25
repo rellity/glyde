@@ -1,5 +1,7 @@
 import { Body, Transform } from './components'
 import type { Entity } from './ecs/world'
+import { Ground, piecesOf } from './ground'
+import type { Edge } from './outline'
 import { eachTile, extentOf } from './physics'
 import { SLOPE, Tiles } from './tiles'
 
@@ -14,6 +16,9 @@ export interface MoverOptions {
 }
 
 const FLAT = [0, 0] as const
+/** How thick hills are, for somebody who gets into them. */
+const THICK = 24
+const piece: Edge = { x0: 0, y0: 0, x1: 0, y1: 0, x2: 0, y2: 0, x3: 0, y3: 0, before: false, after: false }
 
 interface Block { x: number; y: number; ex: number; ey: number; row: number; oneWay: boolean; loose: boolean; /** Where the floor of a slope is at its left and right edge. */ sloped: boolean; left: number; right: number }
 
@@ -67,6 +72,21 @@ export class Mover {
       if (tiles && level[maps.entities[i]] === level[me] && body.hits & layer[maps.entities[i]]) steep = Math.max(steep, tiles.steepest * tiles.tileHeight / tiles.tileWidth)
     }
     const wide = Math.abs(this.vx * dt) + Math.abs(carryX)
+    const hills = world.query([Transform, Ground]), hill = world.store(Ground)
+    /** Calls `visit` for the pieces of hills that are near. Steeper than 2 to 1 they are walls. */
+    const near = (reachX: number, reachY: number, visit: (row: number, kind: 'floor' | 'wall' | 'ceiling') => void) => {
+      for (let i = 0; i < hills.count; i++) {
+        const e = hills.entities[i], points = hill.points[e]
+        if (level[e] !== level[me] || !(body.hits & hill.layer[e]) || points.length < 4) continue
+        const pieces = piecesOf(points, hill.closed[e] === 1), gx = x[e], gy = y[e]
+        pieces.each(at.x - reachX - gx, at.y - reachY - gy, at.x + reachX - gx, at.y + reachY - gy, (n) => {
+          pieces.read(n, gx, gy, piece)
+          const wx = piece.x2 - piece.x1, wy = piece.y2 - piece.y1
+          visit(e, Math.abs(wy) > Math.abs(wx) * 2 ? 'wall' : wx > 0 ? 'floor' : 'ceiling')
+        })
+      }
+    }
+    if (hills.count) near(ex + wide + 1, ey + Math.abs(this.vy * dt) + Math.abs(carryY) + wide * 2 + 1 + THICK, (_, kind) => { if (kind === 'floor') steep = Math.max(steep, Math.abs((piece.y2 - piece.y1) / (piece.x2 - piece.x1))) })
     const reachX = ex + wide + 1, reachY = ey + Math.abs(this.vy * dt) + Math.abs(carryY) + wide * steep + 1
     const blocks: Block[] = []
     const bodies = world.query([Transform, Body])
@@ -88,6 +108,16 @@ export class Mover {
           blocks.push({ x: t.x, y: t.y, ex: t.ex, ey: t.ey, row: e, oneWay: kind === 2, loose: false, sloped: kind >= SLOPE, left: low - left * tall, right: low - right * tall })
         })
     }
+
+    if (hills.count) near(reachX, reachY + THICK, (row, kind) => {
+      const { x1, y1, x2, y2 } = piece
+      let left = Math.min(x1, x2), right = Math.max(x1, x2), top = Math.min(y1, y2), bottom = Math.max(y1, y2)
+      if (kind === 'floor') bottom += THICK
+      else if (kind === 'ceiling') top -= THICK
+      else if (y2 < y1) right += THICK
+      else left -= THICK
+      blocks.push({ x: (left + right) / 2, y: (top + bottom) / 2, ex: (right - left) / 2, ey: (bottom - top) / 2, row, oneWay: false, loose: false, sloped: kind === 'floor', left: y1, right: y2 })
+    })
 
     const beside = (o: Block) => Math.abs(o.y - at.y) < ey + o.ey - NEAR
     const above = (o: Block) => Math.abs(o.x - at.x) < ex + o.ex - NEAR

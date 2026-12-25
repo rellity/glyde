@@ -1,7 +1,11 @@
 import { Body, Transform } from './components'
 import type { Entity, World } from './ecs/world'
+import { Ground, piecesOf } from './ground'
+import { outlineOf, type Edge } from './outline'
 import { extentOf, type Normal } from './physics'
 import { LOW, SLOPE, Tiles, type TileMap } from './tiles'
+
+const piece: Edge = { x0: 0, y0: 0, x1: 0, y1: 0, x2: 0, y2: 0, x3: 0, y3: 0, before: false, after: false }
 
 interface Point { x: number; y: number }
 export interface RayOptions {
@@ -17,7 +21,7 @@ export interface RayOptions {
   level?: number
 }
 export interface RayHit {
-  /** A body, or the map with the tile. */
+  /** A body, the map with the tile, or the `Ground`. */
   entity: Entity
   x: number
   y: number
@@ -47,6 +51,25 @@ export function ray(world: World, from: Point, to: Point, { hits = -1, ignore = 
   for (let i = 0; i < bodies.count; i++) {
     const e = bodies.entities[i]
     if (!(b.layer[e] & hits) || place.level[e] !== level || (b.sensor[e] && !sensors) || (ignore && ignore.alive && ignore.index === e)) continue
+    if (b.points[e] || (b.turns[e] && b.width[e] > 0 && b.height[e] > 0)) {
+      // Seen from the body, which then is upright.
+      const c = Math.cos(b.turns[e] ? place.rotation[e] : 0), s = Math.sin(b.turns[e] ? place.rotation[e] : 0)
+      const rx = from.x - place.x[e], ry = from.y - place.y[e], hx = b.width[e] / 2, hy = b.height[e] / 2
+      const f = outlineOf(b.points[e] ?? [-hx, -hy, hx, -hy, hx, hy, -hx, hy])
+      const x = rx * c + ry * s, y = ry * c - rx * s, wx = dx * c + dy * s, wy = dy * c - dx * s
+      let enter = -Infinity, leave = Infinity, side = -1
+      for (let k = 0; k < f.count; k++) {
+        const over = (x - f.x[k]) * f.nx[k] + (y - f.y[k]) * f.ny[k], to = wx * f.nx[k] + wy * f.ny[k]
+        if (Math.abs(to) < 1e-12) { if (over > 0) leave = -Infinity; continue }
+        const t = -over / to
+        if (to > 0) leave = Math.min(leave, t)
+        else if (t > enter) { enter = t; side = k }
+      }
+      if (side < 0 || enter >= leave) continue
+      const ox = f.nx[side] * c - f.ny[side] * s, oy = f.nx[side] * s + f.ny[side] * c
+      if (!b.oneWay[e] || oy < -0.5) found(enter, e, ox, oy)
+      continue
+    }
     extentOf(world, e, o)
     const x = from.x - o.x, y = from.y - o.y
     if (o.round) {
@@ -68,6 +91,24 @@ export function ray(world: World, from: Point, to: Point, { hits = -1, ignore = 
     const side = inX > inY
     if (b.oneWay[e] && (side || dy <= 0)) continue
     found(t, e, side ? -Math.sign(dx) : 0, side ? 0 : -Math.sign(dy))
+  }
+
+  const hills = world.query([Transform, Ground]), hill = world.store(Ground)
+  for (let i = 0; i < hills.count; i++) {
+    const e = hills.entities[i], points = hill.points[e]
+    if (place.level[e] !== level || !(hill.layer[e] & hits) || points.length < 4) continue
+    const pieces = piecesOf(points, hill.closed[e] === 1), gx = place.x[e], gy = place.y[e]
+    const x0 = from.x - gx, y0 = from.y - gy
+    pieces.each(Math.min(x0, x0 + dx), Math.min(y0, y0 + dy), Math.max(x0, x0 + dx), Math.max(y0, y0 + dy), (n) => {
+      pieces.read(n, 0, 0, piece)
+      const ex = piece.x2 - piece.x1, ey = piece.y2 - piece.y1, long = Math.hypot(ex, ey), ox = ey / long, oy = -ex / long
+      const to = dx * ox + dy * oy
+      // Only from the front.
+      if (to >= 0) return
+      const t = -((x0 - piece.x1) * ox + (y0 - piece.y1) * oy) / to
+      const along = ((x0 + dx * t - piece.x1) * ex + (y0 + dy * t - piece.y1) * ey) / long
+      if (along >= -1e-6 && along <= long + 1e-6) found(t, e, ox, oy)
+    })
   }
 
   const maps = world.query([Transform, Tiles])

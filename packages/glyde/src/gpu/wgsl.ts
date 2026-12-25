@@ -68,7 +68,34 @@ struct GlOut {
     out.frame = vec4f(in.rect.xy * scale + gl_view.offset, in.rect.zw * scale + gl_view.offset);
     out.border = in.uv;
   }
+  if (kind == 7) {
+    // The box around the four corners, which the fragments get in pixels.
+    let a = in.rect * scale + vec4f(gl_view.offset, gl_view.offset);
+    let b = in.uv * scale + vec4f(gl_view.offset, gl_view.offset);
+    let low = min(min(a.xy, a.zw), min(b.xy, b.zw)) - 1;
+    let high = max(max(a.xy, a.zw), max(b.xy, b.zw)) + 1;
+    let q = mix(low, high, corner * 0.5 + 0.5);
+    out.position = vec4f(q.x / gl_view.size.x * 2 - 1, 1 - q.y / gl_view.size.y * 2, 0, 1);
+    out.frame = a;
+    out.border = b;
+    out.shape = vec4f(in.shape.x / scale, in.shape.y / scale, in.shape.z, 0);
+  }
   return out;
+}
+
+// How much of a pixel is on the inner side of a polygon's side. At a seam both pieces do the same
+// sum, whichever way around they have it, so that the pixel belongs to exactly one of them.
+fn gl_side(at: vec2f, a: vec2f, b: vec2f, soft: bool) -> f32 {
+  if (all(a == b)) { return 1; }
+  if (soft) {
+    let way = normalize(b - a);
+    return clamp(0.5 + way.x * (at.y - a.y) - way.y * (at.x - a.x), 0, 1);
+  }
+  let turned = a.x > b.x || (a.x == b.x && a.y > b.y);
+  let p = select(a, b, turned);
+  let q = select(b, a, turned);
+  let inside = (q.x - p.x) * (at.y - p.y) - (q.y - p.y) * (at.x - p.x) >= 0;
+  return select(0.0, 1.0, inside != turned);
 }
 
 fn gl_distance(p: vec2f, half: vec2f, radius: f32) -> f32 {
@@ -134,6 +161,20 @@ fn gl_color(in: GlOut, kind: f32) -> vec4f {
     if (kind == 6) { return vec4f(texel.rgb * gl_light(in), texel.a) * in.fill.a * edge; }
     texel *= vec4f(in.fill.rgb, 1);
     return vec4f(mix(texel.rgb, in.fillTo.rgb * texel.a, in.fillTo.a), texel.a) * in.fill.a * edge;
+  }
+  if (kind == 7) {
+    let a = in.frame.xy;
+    let b = in.frame.zw;
+    let c = in.border.xy;
+    let d = in.border.zw;
+    let soft = u32(in.extra.x);
+    let area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+    // Around the other way when it is mirrored.
+    let inside = select(
+      min(min(gl_side(at, b, a, (soft & 1) != 0), gl_side(at, c, b, (soft & 2) != 0)), min(gl_side(at, d, c, (soft & 4) != 0), gl_side(at, a, d, (soft & 8) != 0))),
+      min(min(gl_side(at, a, b, (soft & 1) != 0), gl_side(at, b, c, (soft & 2) != 0)), min(gl_side(at, c, d, (soft & 4) != 0), gl_side(at, d, a, (soft & 8) != 0))), area > 0);
+    let far = at - (a + b + c + d) / 4;
+    return gl_premultiply(mix(in.fill, in.fillTo, clamp(in.shape.z + dot(far, in.shape.xy), 0, 1))) * inside;
   }
   if (kind == 3) { return textureLoad(gl_atlas, vec2i(in.uv), 0) * in.fill.a; }
   if (kind == 5) {

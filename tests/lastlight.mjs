@@ -92,8 +92,10 @@ if (parts.includes('wide')) {
   check(await page.evaluate(() => Math.cos(game.scene.angle) > 0.99), 'the beam follows the mouse')
   await page.evaluate(() => { game.scene.charge.value = 1; for (let i = 0; i < 5; i++) game.scene.spawnShade(i % 4, i) })
   await still(page, 4)
+  // On a slow computer the shades would otherwise win before the key arrives.
+  await page.evaluate(() => { game.scene.flames.value = 3 })
   await page.keyboard.press('Space')
-  check(await page.evaluate(() => game.scene.charge.peek() < 1), 'Space throws the flare')
+  check(await page.waitForFunction(() => game.scene.charge.peek() < 1, null, { timeout: 8000 }).then(() => true, () => false), 'Space throws the flare')
   await page.evaluate(() => { game.scene.speed = 0; for (let i = 0; i < 40; i++) game.scene.tick() })
   await shot(page, 'flare')
   // Those were not part of the night.

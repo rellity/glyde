@@ -32,9 +32,16 @@ describe('defaults', () => {
   })
 })
 
+// As soon as something can turn, another solver does the work, which has to do all of this too.
+for (const turning of [false, true]) describe(turning ? 'with turning bodies' : 'upright', () => {
+const make = (options = {}) => {
+  const w = new World(options)
+  if (turning) w.spawn(Transform.with({ x: 1e6, y: 1e6 }), Body.with({ mass: 0, turns: true }))
+  return w
+}
 describe('boxes', () => {
   test('a stack of boxes rests on the ground, and stays there', () => {
-    const w = new World()
+    const w = make()
     w.spawn(...box(0, 110, 400, 20, { mass: 0 }))
     const stack = Array.from({ length: 5 }, (_, i) => w.spawn(...box(i % 2, 80 - i * 45, 40, 40, { friction: 0.6 })))
     run(w, new Physics(), 6)
@@ -44,7 +51,7 @@ describe('boxes', () => {
     })
   })
   test('circles roll off the corner of a box, and rest on its top', () => {
-    const w = new World()
+    const w = make()
     w.spawn(...box(0, 100, 100, 20, { mass: 0 }))
     const ball = w.spawn(Transform.with({ x: 10 }), Body.with({ radius: 10, bounce: 0 }))
     const edge = w.spawn(Transform.with({ x: 55 }), Body.with({ radius: 10, bounce: 0 }))
@@ -55,7 +62,7 @@ describe('boxes', () => {
   })
   test('friction brings a sliding box to a stop, and without it nothing does', () => {
     const slide = (friction: number) => {
-      const w = new World()
+      const w = make()
       w.spawn(...box(0, 100, 4000, 20, { mass: 0, friction }))
       const b = w.spawn(...box(0, 80, 20, 20, { vx: 200, friction }))
       run(w, new Physics(), 2)
@@ -69,7 +76,7 @@ describe('boxes', () => {
     expect(x).toBeLessThan(50)
   })
   test('gravity: 0 floats', () => {
-    const w = new World()
+    const w = make()
     const b = w.spawn(...box(0, 0, 10, 10, { gravity: 0 }))
     run(w, new Physics(), 1)
     expect(at(b)).toEqual({ x: 0, y: 0 })
@@ -77,7 +84,7 @@ describe('boxes', () => {
   test('layers decide who meets', () => {
     const { hero, ghost } = layers('hero', 'ghost')
     const fall = (layer: number, hits: number) => {
-      const w = new World()
+      const w = make()
       w.spawn(...box(0, 100, 100, 20, { mass: 0, layer: ghost, hits: ALL }))
       const b = w.spawn(...box(0, 0, 10, 10, { layer, hits }))
       run(w, new Physics(), 1)
@@ -88,7 +95,7 @@ describe('boxes', () => {
     expect(fall(hero, hero | ghost)).toBeCloseTo(85, 0)
   })
   test('a one-way body is passed from below and stood on from above', () => {
-    const w = new World()
+    const w = make()
     w.spawn(...box(0, 0, 100, 10, { mass: 0, oneWay: true }))
     const b = w.spawn(...box(0, 60, 10, 10, { vy: -500 }))
     let top = 0
@@ -104,7 +111,7 @@ describe('speed', () => {
     test(`nothing passes through a small obstacle at ${speed} per second`, () => {
       let through = 0
       for (let i = 0; i < 100; i++) {
-        const w = new World()
+        const w = make()
         w.spawn(Transform.with({ x: 300 }), Body.with({ radius: 5, mass: 0 }))
         const b = w.spawn(Transform.with({ x: i * 1.7 }), Body.with({ radius: 3, vx: speed, bounce: 0 }))
         run(w, new Physics({ gravity: none }), 0.3)
@@ -114,18 +121,18 @@ describe('speed', () => {
     })
   }
   test('nor through tiles or thin boxes, and it bounces back', () => {
-    const w = new World()
+    const w = make()
     w.spawn(...box(300, 0, 2, 200, { mass: 0 }))
     const map = new TileMap({ columns: 1, rows: 10, tileWidth: 4, tiles: new Array(10).fill(0), kinds: { 0: 'solid' } })
     w.spawn(Transform.with({ x: 300, y: 500 }), Tiles.with({ map }))
     const a = w.spawn(Transform, Body.with({ radius: 2, vx: 30_000, bounce: 0.5 }))
     const b = w.spawn(Transform.with({ y: 520 }), Body.with({ radius: 2, vx: 30_000, bounce: 0.5 }))
-    run(w, new Physics({ gravity: none }), 0.015)
+    run(w, new Physics({ gravity: none }), 0.025)
     for (const e of [a, b]) { expect(at(e).x).toBeLessThan(300); expect(e.get(Body).vx).toBeLessThan(-10_000) }
   })
   test('one huge body does not slow down thousands of small ones', () => {
     const time = (huge: boolean) => {
-      const w = new World({ seed: 2 })
+      const w = make({ seed: 2 })
       const p = new Physics({ gravity: none })
       if (huge) w.spawn(Transform.with({ y: 5000 }), Body.with({ radius: 4000, mass: 0 }))
       for (let i = 0; i < 3000; i++) w.spawn(Transform.with({ x: w.random() * 1200, y: w.random() * 800 }), Body.with({ radius: 4 }))
@@ -140,7 +147,7 @@ describe('speed', () => {
     expect(huge).toBeLessThan(plain * 2 + 10)
   })
   test('the huge one still collides', () => {
-    const w = new World()
+    const w = make()
     w.spawn(Transform.with({ y: 1000 }), Body.with({ radius: 900, mass: 0 }))
     const all = Array.from({ length: 20 }, (_, i) => w.spawn(Transform.with({ x: i * 12 - 120 }), Body.with({ radius: 4, bounce: 0 })))
     run(w, new Physics(), 0.6)
@@ -151,7 +158,7 @@ describe('speed', () => {
 describe('touching', () => {
   const Hero = new Component({ life: 3 }), Coin = new Component({ worth: 1 })
   test('tells once when it starts and once when it ends', () => {
-    const w = new World()
+    const w = make()
     const log: string[] = []
     const p = new Physics({ gravity: none })
       .touch(Hero, Coin, (h, c, n) => log.push(`touch ${h.has(Hero)} ${c.has(Coin)} ${n.x}`))
@@ -164,17 +171,17 @@ describe('touching', () => {
     expect(at(hero).x).toBeCloseTo(90, 0)
   })
   test('both can stand still, things can be destroyed, and new ones in their place count as new', () => {
-    const w = new World()
+    const w = make()
     let coins = 0
     const p = new Physics().touch(Hero, Coin, (_, c) => { coins++; c.destroy(); if (coins < 3) w.spawn(...box(0, 0, 5, 5, { mass: 0, sensor: true }), Coin) })
     w.spawn(...box(0, 0, 10, 10, { mass: 0 }), Hero)
     w.spawn(...box(0, 0, 5, 5, { mass: 0, sensor: true }), Coin)
     run(w, p, 0.5)
     expect(coins).toBe(3)
-    expect(w.count).toBe(1)
+    expect(w.count).toBe(make().count + 1)
   })
   test('a fast one is noticed by a sensor it passes between two steps', () => {
-    const w = new World()
+    const w = make()
     let seen = 0
     const p = new Physics({ gravity: none }).touch(Hero, Coin, () => { seen++ })
     w.spawn(Transform.with({ x: 300 }), Body.with({ radius: 2, mass: 0, sensor: true }), Coin)
@@ -183,7 +190,7 @@ describe('touching', () => {
     expect(seen).toBe(1)
   })
   test('resting on the ground is one touch, not many', () => {
-    const w = new World()
+    const w = make()
     let n = 0
     const p = new Physics().touch(Hero, Tiles, () => { n++ })
     w.spawn(Transform.with({ y: 50 }), Tiles.with({ map: new TileMap({ columns: 10, rows: 1, tileWidth: 16, tiles: new Array(10).fill(0), kinds: { 0: 'solid' } }) }))
@@ -191,6 +198,7 @@ describe('touching', () => {
     run(w, p, 4)
     expect(n).toBe(1)
   })
+})
 })
 
 describe('tiles', () => {

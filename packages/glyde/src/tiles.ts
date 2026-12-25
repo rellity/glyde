@@ -47,6 +47,8 @@ export class TileMap {
   /** How much the steepest slope rises, in tiles. */
   steepest = 0
   private signs: readonly string[] = []
+  /** The open sides of tiles, for bodies that turn. Filled when they are needed. */
+  sides: (Float64Array | undefined)[] = []
 
   constructor({ columns, rows, tileWidth, tileHeight = tileWidth, tiles, sheet = null, kinds = {} }: TileMapOptions) {
     this.columns = columns; this.rows = rows; this.tileWidth = tileWidth; this.tileHeight = tileHeight; this.sheet = sheet
@@ -80,11 +82,13 @@ export class TileMap {
     if (!this.inside(column, row)) return
     this.tiles[row * this.columns + column] = tile
     this.flips[row * this.columns + column] = Number(flipX) + Number(flipY) * 2
+    if (this.sides.length) for (let r = Math.max(0, row - 2); r <= Math.min(this.rows - 1, row + 2); r++) for (let c = Math.max(0, column - 2); c <= Math.min(this.columns - 1, column + 2); c++) this.sides[r * this.columns + c] = undefined
   }
   /** All tiles at once, row by row. */
-  fill(tiles: ArrayLike<number>): void { this.tiles.set(tiles) }
+  fill(tiles: ArrayLike<number>): void { this.tiles.set(tiles); this.sides = [] }
   /** Decide what all tiles with this frame do. */
   setKind(tile: number, kind: TileKind): void {
+    this.sides = []
     if (typeof kind === 'string') { this.kinds.set(tile, KINDS.indexOf(kind)); return }
     const [left, right] = kind.slope
     if (!(left >= 0 && left <= 1 && right >= 0 && right <= 1)) throw new Error(`The slope of tile ${tile} needs two numbers from 0 to 1, not ${kind.slope}.`)

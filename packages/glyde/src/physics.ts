@@ -1,6 +1,8 @@
 import { Body, Transform } from './components'
 import type { Component, Entity, Runner, World } from './ecs/world'
+import type { Joint } from './joints'
 import { LOW, SLOPE, Tiles, type TileMap } from './tiles'
+import { needsTurning, turner } from './turning'
 
 export interface Bounds { left: number; top: number; right: number; bottom: number }
 export interface PhysicsOptions {
@@ -110,13 +112,32 @@ function meetTile(a: Extent, map: TileMap, code: number, column: number, row: nu
   meetSlope(a, tile, s[0], s[1], s[0] > 0 && !covers(map, column - 1, row, 1, s[0]), s[1] > 0 && !covers(map, column + 1, row, -1, s[1]), !covers(map, column, row + 1, -1, 1) || !covers(map, column, row + 1, 1, 1), out)
 }
 
-/** Reads a body into an extent. */
+/** The upright box around a shape that is turned. */
+function around(out: Extent, points: readonly number[] | null, turn: number): void {
+  const c = Math.cos(turn), s = Math.sin(turn)
+  out.round = false
+  if (!points) {
+    const { ex, ey } = out
+    out.ex = Math.abs(ex * c) + Math.abs(ey * s); out.ey = Math.abs(ex * s) + Math.abs(ey * c)
+    return
+  }
+  let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity
+  for (let i = 0; i < points.length; i += 2) {
+    const x = points[i] * c - points[i + 1] * s, y = points[i] * s + points[i + 1] * c
+    left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y)
+  }
+  out.x += (left + right) / 2; out.y += (top + bottom) / 2
+  out.ex = (right - left) / 2; out.ey = (bottom - top) / 2
+}
+
+/** Reads a body into an extent. One that is turned is as large as the upright box around it. */
 export function extentOf(world: World, e: number, out: Extent): Extent {
   const t = world.store(Transform), b = world.store(Body)
   out.x = t.x[e]; out.y = t.y[e]
   out.round = !(b.width[e] > 0 && b.height[e] > 0)
   out.ex = out.round ? b.radius[e] : b.width[e] / 2
   out.ey = out.round ? b.radius[e] : b.height[e] / 2
+  if (b.points[e] || (b.turns[e] && !out.round)) around(out, b.points[e], t.rotation[e])
   return out
 }
 const extent = (): Extent => ({ x: 0, y: 0, ex: 0, ey: 0, round: false })
@@ -134,15 +155,19 @@ export function eachTile(map: TileMap, x: number, y: number, scale: number, area
 }
 
 /**
+ * Moves bodies, and keeps them out of each other.
  * Circles and upright boxes: move, push overlaps apart, then derive the
  * velocity from how far each body really moved. Many small substeps keep that stable.
+ * As soon as a body `turns`, or there are joints or a `Ground`, all of them are handled in turning.ts instead.
  */
 export class Physics implements Runner {
   private rules: Rule[] = []
   private pairs = new Map<number, Pair>()
   private stamp = 0
   private solve: (world: World, dt: number, note: Note | null) => void
-  constructor(options: PhysicsOptions = {}) { this.solve = solver(options) }
+  private turn: ReturnType<typeof turner>
+  private breaks: { type: Joint; fn: (entity: Entity) => void }[] = []
+  constructor(options: PhysicsOptions = {}) { this.solve = solver(options); this.turn = turner(options) }
 
   /**
    * Call `fn` when something with the first component starts to touch something
@@ -151,13 +176,22 @@ export class Physics implements Runner {
   touch(first: Tag, second: Tag, fn: Touch): this { this.rules.push({ a: first, b: second, touch: fn, part: null }); return this }
   /** Call `fn` when they no longer touch. Not when one of them was destroyed. */
   part(first: Tag, second: Tag, fn: (a: Entity, b: Entity) => void): this { this.rules.push({ a: first, b: second, touch: null, part: fn }); return this }
+  /** Call `fn` when a joint of this kind had to hold more than its `breaks`. It is removed from the entity already. */
+  broke(joint: Joint, fn: (entity: Entity) => void): this { this.breaks.push({ type: joint, fn }); return this }
 
   run(world: World, dt: number): void {
-    if (!this.rules.length) { this.solve(world, dt, null); return }
+    if (!needsTurning(world)) { this.advance(world, dt, this.solve); return }
+    const broken: { type: Joint; entity: Entity }[] = []
+    this.advance(world, dt, (w, d, note) => this.turn(w, d, note, (type, e) => broken.push({ type, entity: w.entity(e) })))
+    for (const { type, entity } of broken) for (const b of this.breaks) if (b.type === type && entity.alive) b.fn(entity)
+  }
+
+  private advance(world: World, dt: number, solve: (world: World, dt: number, note: Note | null) => void): void {
+    if (!this.rules.length) { solve(world, dt, null); return }
     const stamp = ++this.stamp
     const { rules, pairs } = this
     const fresh: Pair[] = []
-    this.solve(world, dt, (a, b, x, y) => {
+    solve(world, dt, (a, b, x, y) => {
       if (!rules.some((r) => (world.has(a, r.a) && world.has(b, r.b)) || (world.has(b, r.a) && world.has(a, r.b)))) return
       if (a > b) { [a, b] = [b, a]; x = -x; y = -y }
       const key = a * world.capacity + b
@@ -184,7 +218,7 @@ export class Physics implements Runner {
 }
 
 /** Two rows touch, with the direction from the second to the first. */
-type Note = (a: number, b: number, nx: number, ny: number) => void
+export type Note = (a: number, b: number, nx: number, ny: number) => void
 
 // Pairs of entities need random access, so this works on the arrays directly
 // instead of being a System.
@@ -204,7 +238,7 @@ function solver(options: PhysicsOptions): (world: World, dt: number, note: Note 
     const { entities, count } = world.query([Transform, Body])
     if (!count) return
     const { x, y, level } = world.store(Transform)
-    const { vx, vy, radius, width, height, mass, bounce, friction, gravity: pull, sensor, oneWay, layer, hits } = world.store(Body)
+    const { vx, vy, radius, width, height, mass, bounce, friction, gravity: pull, sensor, oneWay, layer, hits, shock } = world.store(Body)
     const bounds = typeof options.bounds === 'function' ? options.bounds() : options.bounds
     const maps = world.query([Transform, Tiles])
     const tiles = world.store(Tiles), place = world.store(Transform)
@@ -227,6 +261,7 @@ function solver(options: PhysicsOptions): (world: World, dt: number, note: Note 
       round[k] = box ? 0 : 1
       ex[k] = box ? width[e] / 2 : radius[e]
       ey[k] = box ? height[e] / 2 : radius[e]
+      shock[e] = 0
       sum += Math.max(ex[k], ey[k])
     }
     // The grid has to fit the usual body. A few very large ones would make every
@@ -456,6 +491,9 @@ function solver(options: PhysicsOptions): (world: World, dt: number, note: Note 
           vy[a] += nx * change * wa
           if (wb) { vx[b] -= -ny * change * wb; vy[b] -= nx * change * wb }
         }
+        const jolt = -cv[c] / (wa + wb)
+        if (jolt * wa > shock[a]) shock[a] = jolt * wa
+        if (b >= 0 && jolt * wb > shock[b]) shock[b] = jolt * wb
         if (cv[c] > -rest) continue
         const now = (vx[a] - (b < 0 ? 0 : vx[b])) * nx + (vy[a] - (b < 0 ? 0 : vy[b])) * ny
         const e = b < 0 ? bounce[a] : Math.max(bounce[a], bounce[b])

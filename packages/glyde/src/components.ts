@@ -76,12 +76,14 @@ export const Label = new Component({ text: '', font: null as Font | string | nul
 /** Every layer. */
 export const ALL = 0xffffffff
 /**
- * A physics body: a circle, or a box if it has a `width` and `height`. Boxes stay upright. Not for entities with a parent.
+ * A physics body: a circle, or a box if it has a `width` and `height`, or any shape without dents through `points`, which are
+ * x, y, x, y and so on. It stays upright, unless it `turns`; then `spin` is how fast, in radians per second. Not for entities with a parent.
+ * `centerX` and `centerY` move its middle by weight. `shock` is how much the hardest hit of the last step changed its speed.
  * `mass: 0` is never pushed. A `sensor` notices what touches it and lets it pass. `oneWay` can be stood on, and passed from below.
  * Two bodies meet if each `hits` the `layer` of the other, see `layers()`. `gravity: 0` floats.
  */
 export const Body = new Component({
-  vx: 0, vy: 0, radius: 5, width: 0, height: 0, mass: 1, bounce: 0.3, friction: 0, gravity: 1, sensor: false, oneWay: false, layer: 1, hits: ALL,
+  vx: 0, vy: 0, spin: 0, radius: 5, width: 0, height: 0, points: null as readonly number[] | null, turns: false, centerX: 0, centerY: 0, shock: 0, mass: 1, bounce: 0.3, friction: 0, gravity: 1, sensor: false, oneWay: false, layer: 1, hits: ALL,
 })
 
 /** Names for layers: `const { hero, enemy } = layers('hero', 'enemy')`. Join them with `|`. Layer 1 is for everything without one. */

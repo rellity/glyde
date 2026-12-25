@@ -13,6 +13,7 @@ import { actionsOf, Input, type Actions, type Pointer } from './input'
 import { Camera } from './camera'
 import { Backdrop, drawBackdrop } from './backdrop'
 import { drawLine, drawTrail, Line, Trail } from './line'
+import { drawPolygon, Polygon } from './polygon'
 import { faceOf, type Font } from './font'
 import type { Bounds } from './physics'
 import type { Land } from './iso/land'
@@ -182,23 +183,23 @@ export class Scene {
     const p = world.store(Sprite)
     const l = world.store(Label)
     // By the number that they have below. 4 is for systems that draw.
-    const types = [Shape, Sprite, Label, Tiles, null, Line, Trail, Backdrop]
+    const types = [Shape, Sprite, Label, Tiles, null, Line, Trail, Backdrop, Polygon]
     const kinds = types.map((c) => (c ? world.query([Transform, c]) : NONE))
     const drawers = this.systems.filter((r) => r.draw)
     const g = world.store(Tiles)
-    const depths: ArrayLike<number>[] = [s.z, p.z, l.z, g.z, [], world.store(Line).z, world.store(Trail).z, world.store(Backdrop).z]
-    const depth = (item: number) => ((item & 7) === 4 ? drawers[(item >> 3) - world.capacity].z ?? 0 : depths[item & 7][item >> 3])
-    // An entity can have several of these. Each item is a row times 8, plus its kind.
+    const depths: ArrayLike<number>[] = [s.z, p.z, l.z, g.z, [], world.store(Line).z, world.store(Trail).z, world.store(Backdrop).z, world.store(Polygon).z]
+    const depth = (item: number) => ((item & 15) === 4 ? drawers[(item >> 4) - world.capacity].z ?? 0 : depths[item & 15][item >> 4])
+    // An entity can have several of these. Each item is a row times 16, plus its kind.
     const order: number[] = []
     let layered = false
     kinds.forEach(({ entities, count }, kind) => {
       for (let i = 0; i < count; i++) {
-        order.push(entities[i] * 8 + kind)
+        order.push(entities[i] * 16 + kind)
         layered ||= depths[kind][entities[i]] !== 0
       }
     })
     // Numbered after all entities, so that they are drawn later at the same depth.
-    drawers.forEach((r, i) => { order.push((world.capacity + i) * 8 + 4); layered ||= Boolean(r.z) })
+    drawers.forEach((r, i) => { order.push((world.capacity + i) * 16 + 4); layered ||= Boolean(r.z) })
     if (layered) order.sort((a, b) => depth(a) - depth(b) || a - b)
 
     const screen = this.screen?.alive ? this.screen.index : -1
@@ -207,8 +208,8 @@ export class Scene {
     const view = this.camera.bounds
     let fits = true
     for (const item of order) {
-      const e = item >> 3
-      const kind = item & 7
+      const e = item >> 4
+      const kind = item & 15
       if (kind === 4) {
         drawers[e - world.capacity].draw!(quads, view, (1 - blend) / this.stepRate)
         continue
@@ -217,6 +218,7 @@ export class Scene {
       if (kind > 4) {
         if (kind === 5) drawLine(quads, world, e, at)
         else if (kind === 6) drawTrail(quads, world, e, at, (1 - blend) / this.stepRate)
+        else if (kind === 8) drawPolygon(quads, world, e, at, view)
         else drawBackdrop(quads, world, e, at, { x: this.camera.viewX, y: this.camera.viewY }, view, (this.steps + blend - 1) / this.stepRate, { zoom: this.camera.zoom * dpr, ...this.pixels(dpr) })
         continue
       }
