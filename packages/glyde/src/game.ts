@@ -173,6 +173,7 @@ export class Game {
       takesFiles: () => this.scene.dropped !== Scene.prototype.dropped,
       dropped: (files, x, y) => { this.scene.dropped(files, this.point(1, x, y, -1, 0, 0)); this.wake() },
       locked: (on) => { this.pointerLocked.value = on },
+      felt: (x, y, shake) => { Object.assign(this.input.tilt, { x, y }); this.input.shake = shake },
       resized: () => { this.resize(); this.wake() },
       fullscreen: (on) => { this.fullscreen.value = on },
       repaint: () => { this.paintDirty = true; this.wake() },
@@ -216,6 +217,13 @@ export class Game {
    */
   async lockPointer(): Promise<boolean> { return (await this.host.lock?.(true)) ?? false }
   unlockPointer(): void { void this.host.lock?.(false) }
+
+  /**
+   * Feel how a phone is held, for `input.tilt` and `input.shake`. False where there is no sensor. iPhones ask the
+   * player, and want a touch just before, so call this in a button.
+   */
+  async feelMotion(): Promise<boolean> { return (await this.host.feel?.(true)) ?? false }
+  stopMotion(): void { void this.host.feel?.(false); Object.assign(this.input.tilt, { x: 0, y: 0 }); this.input.shake = 0 }
 
   /** Text for other programs, and from them. */
   get clipboard(): Clipboard { return platform().clipboard }

@@ -152,6 +152,22 @@ const cave = await makeCave(7)
 await fetch(url, { signal: this.untilExit })                     // ends with the scene. Android apps need `internet = true` in the Window
 ```
 
+## Playing together, and tilting
+
+```ts
+const room = await join<string, Place>('wss://play.example.com/k7x2', { name: 'Ada', signal: this.untilExit })
+room.share({ x, y })                             // in every step: where you are. The others see it move smoothly
+for (const { name, shared } of room.others) …
+room.send('boom')                                // once and in order. room.hear((message, from) => …)
+if (room.host.value) spawnEnemies()              // true for exactly one of them
+```
+
+The server for it is `glyde relay --port 8080`. With `local:k7x2`, two tabs of a browser can meet without one.
+
+```ts
+if (await this.game.feelMotion()) …              // in a button. Then `this.input.tilt` and `this.input.shake`
+```
+
 ## Camera and particles
 
 ```ts

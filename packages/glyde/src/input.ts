@@ -98,6 +98,13 @@ export class Input extends Keys {
   readonly keyboard: Keys
   private all: Player[] = []
   private list = signal<readonly Player[]>([])
+  /**
+   * How a phone is held, after `game.feelMotion()`: where down is on the screen. Held upright, `y` is 1. Flat on the table both are 0,
+   * and `x` is 1 with the right side down.
+   */
+  readonly tilt = { x: 0, y: 0 }
+  /** How hard the phone is shaken right now, in m/s². More than 15 is on purpose. */
+  shake = 0
   /** What shakes, set by the game. Without a player, it is whoever plays. */
   shaker: ((strength: number, seconds: number, player: number | null) => void) | null = null
 

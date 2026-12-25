@@ -1,9 +1,13 @@
 // Files that stay, work on other threads, and requests that end with their scene, in a real browser.
+import { spawn } from 'node:child_process'
 import { createServer } from 'node:http'
 import { chromium } from 'playwright-core'
 import { serve } from './server.mjs'
 
 const server = await serve('tests/threads')
+// The real server, in a program of its own.
+const relay = spawn('bun', ['packages/glyde/src/tool/cli.ts', 'relay', '--port', '8093'])
+await new Promise((r) => relay.stdout.once('data', r))
 const api = createServer((q, a) => {
   a.setHeader('Access-Control-Allow-Origin', '*')
   if (q.url === '/slow') return
@@ -51,11 +55,25 @@ try {
     return `${best} ${await never}`
   }, `http://localhost:${api.address().port}`)
   check(net === '7 AbortError', 'a request ends with its scene')
+  const second = await browser.newPage({ viewport: { width: 300, height: 200 } })
+  await second.goto(server.url)
+  await second.waitForFunction(() => globalThis.game?.scene?.steps > 2, null, { timeout: 20000 })
+  const enter = (p, name) => p.evaluate(async (name) => {
+    globalThis.heard = []
+    globalThis.room = await game.scene.tools.join('ws://localhost:8093/test', { name, signal: game.scene.untilExit })
+    room.hear((m, from) => heard.push(`${from.name}: ${m}`))
+  }, name)
+  await enter(page, 'Ada'); await enter(second, 'Bo')
+  await second.evaluate(() => { room.send('hello'); room.share({ x: 1 }); room.share({ x: 40 }) })
+  const met = await page.waitForFunction(() => room.others[0]?.shared?.x === 40 && heard.length && `${heard} ${room.host.value}`, null, { timeout: 5000 }).then((h) => h.jsonValue(), (e) => e.message)
+  check(met === 'Bo: hello true', `two pages meet over the server (${met})`)
+  await second.close()
+  check(await page.waitForFunction(() => room.others.length === 0, null, { timeout: 5000 }).then(() => true, () => false), 'and see each other leave')
   await open()
   check(await page.evaluate(async () => (await game.scene.tools.files.json('t/slots/1.json')).level) === 3, 'files are there after a reload')
   await page.evaluate(async () => { const { files } = game.scene.tools; for (const f of await files.list('t')) await files.remove(f.name) })
   check(await page.evaluate(async () => (await game.scene.tools.files.list('t')).length) === 0, 'and can be removed')
 } catch (e) { check(false, e.message) }
 check(errors.length === 0, errors.length ? errors.join('\n') : 'no errors')
-await browser.close(); server.close(); api.close(); api.closeAllConnections()
+await browser.close(); server.close(); relay.kill(); api.close(); api.closeAllConnections()
 process.exit(failed ? 1 : 0)

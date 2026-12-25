@@ -4,6 +4,7 @@ import { basename, join, relative, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { buildAndroid } from './android'
 import { build, findProject } from './build'
+import { relay } from './relay'
 import { serve } from './serve'
 
 const HELP = `glyde web <folder> [--port 5173]     serve the game, and reload when it changes
@@ -11,6 +12,7 @@ glyde native <folder>                open the game in a window (on Windows)
 glyde build web <folder> [--out dir]
 glyde build native <folder> [--out game.exe]     from any system
 glyde build android <folder> [--out game.apk] [--id com.example.game] [--key my.keystore]
+glyde relay [--port 8080]            the server for games that are played together
 
 The folder can be relative, and anywhere on the computer. Without one, it is the game you are in.`
 
@@ -44,6 +46,9 @@ try {
     const out = values.out ?? join(root, 'dist', `${basename(root)}.apk`)
     const { report } = await buildAndroid({ root, out, dev: values.dev, id: values.id, key: values.key })
     console.log(`${shortest(out)}\n  ${report}`)
+  } else if (command === 'relay') {
+    const { port } = relay({ port: Number(values.port ?? process.env.PORT ?? 8080) })
+    console.log(`Rooms are at ws://localhost:${port}/name-of-the-room`)
   } else {
     console.log(HELP)
     process.exit(command ? 1 : 0)

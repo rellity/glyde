@@ -10,6 +10,7 @@ import { app, appPads, listenToApp } from './app'
 import { BrowserSound, decodeSound, recordSound } from './audio'
 import { browserFiles } from './files'
 import { Mirror } from './mirror'
+import { feel } from './motion'
 import { Ticker } from './ticker'
 import type { Splash } from '../splash'
 import { pageSplash } from './splash'
@@ -233,6 +234,15 @@ class BrowserHost implements Host {
     return done
   }
 
+  private feeling: AbortController | null = null
+  async feel(on: boolean): Promise<boolean> {
+    this.feeling?.abort()
+    this.feeling = null
+    if (!on) return false
+    const mine = (this.feeling = new AbortController())
+    return feel((x, y, shake) => this.events.felt(x, y, shake), mine.signal)
+  }
+
   rumble(strength: number, seconds: number, player: number | null): void {
     const only = player === null ? null : this.pads?.idOf(player)
     if (only === undefined) return
@@ -266,6 +276,7 @@ class BrowserHost implements Host {
     this.wanted = false
     this.ticker.run(false)
     this.off.abort()
+    this.feeling?.abort()
     this.renderer.dispose()
     this.sound.dispose()
     this.mirror.dispose()

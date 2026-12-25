@@ -107,7 +107,7 @@ cursors.push(await cursor())
 check(cursors.join('|') === 'auto|none|url("data:image/png;base64', `the cursor (${cursors.join(' | ')})`)
 await page.evaluate(() => { game.cursor = 'default' })
 
-await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+await page.context().grantPermissions(['clipboard-read', 'clipboard-write', 'accelerometer', 'gyroscope'])
 const board = await page.evaluate(async () => [await game.clipboard.write('AB12 ü'), await game.clipboard.read()].join())
 check(board === 'true,AB12 ü', `the clipboard (${board})`)
 
@@ -134,6 +134,23 @@ const four = await page.evaluate(async () => {
   return all + ' ' + game.input.players.map((p) => p.number).join()
 })
 check(four === '0:1,1:-1 1', `two gamepads are two players (${four})`)
+
+// How a phone is held. The sensor feels what holds it, so upright is +9.81 along y.
+const tilt = await page.evaluate(async () => {
+  const none = await game.feelMotion()
+  const hold = (x, y, z, more = 0) => dispatchEvent(new DeviceMotionEvent('devicemotion', { accelerationIncludingGravity: { x: x + more, y, z }, acceleration: { x: more, y: 0, z: 0 } }))
+  const asked = game.feelMotion()
+  const sensor = setInterval(() => hold(-9.81, 0, 0), 16)
+  const there = await asked
+  clearInterval(sensor)
+  const { x, y } = game.input.tilt
+  hold(-9.81, 0, 0, 30)
+  const shake = game.input.shake
+  game.stopMotion()
+  hold(0, 9.81, 0)
+  return [none, there, x.toFixed(2), Math.abs(y).toFixed(2), Math.round(shake), game.input.tilt.x].join()
+})
+check(tilt === 'false,true,1.00,0.00,30,0', `a tilted phone (${tilt})`)
 
 const full = () => page.evaluate(() => [game.fullscreen.value, Boolean(document.fullscreenElement)].join())
 // To the browser, a script from here is like a click. The page is told that it was not.

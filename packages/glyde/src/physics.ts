@@ -167,7 +167,14 @@ export class Physics implements Runner {
   private solve: (world: World, dt: number, note: Note | null) => void
   private turn: ReturnType<typeof turner>
   private breaks: { type: Joint; fn: (entity: Entity) => void }[] = []
-  constructor(options: PhysicsOptions = {}) { this.solve = solver(options); this.turn = turner(options) }
+  /** Change it at any time, for example for a world on its head. */
+  readonly gravity: { x: number; y: number }
+  constructor({ gravity = { x: 0, y: 980 }, ...options }: PhysicsOptions = {}) {
+    this.gravity = { ...gravity }
+    const all = { ...options, gravity: this.gravity }
+    this.solve = solver(all)
+    this.turn = turner(all)
+  }
 
   /**
    * Call `fn` when something with the first component starts to touch something

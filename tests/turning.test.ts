@@ -362,6 +362,14 @@ describe('joints', () => {
     expect(body(chain).spin).toBeCloseTo(2, 1)
     expect(at(small).rotation + 2 * at(big).rotation).toBeCloseTo(0, 1)
   })
+  test('gravity can change, for upright and for turning things', () => {
+    for (const turns of [false, true]) {
+      const w = new World(), p = new Physics(), e = w.spawn(Transform, Body.with({ width: 10, height: 10, turns }))
+      Object.assign(p.gravity, { x: 500, y: 0 })
+      run(w, p, 1)
+      expect(body(e).vx).toBeCloseTo(500, 0); expect(body(e).vy).toBeCloseTo(0, 5)
+    }
+  })
   test('drags to a point', () => {
     const w = new World(), p = new Physics()
     const e = box(w, 0, 0, 20, 20, { gravity: 0 })

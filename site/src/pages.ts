@@ -28,6 +28,8 @@ import { Tumble } from './demos/tumble'
 import { Car } from './demos/car'
 import { Machine } from './demos/machine'
 import { Cave } from './demos/cave'
+import { Meet } from './demos/meet'
+import { Tilt } from './demos/tilt'
 import balls from './demos/balls.ts?source'
 import boxes from './demos/boxes.ts?source'
 import buttons from './demos/buttons.ts?source'
@@ -57,6 +59,8 @@ import tumble from './demos/tumble.ts?source'
 import car from './demos/car.ts?source'
 import machine from './demos/machine.ts?source'
 import cave from './demos/cave.ts?source'
+import meet from './demos/meet.ts?source'
+import tilt from './demos/tilt.ts?source'
 
 export type Block = string | { links: [title: string, href: string, about: string][] } | { h: string } | { code: string } | { list: [name: string, about: string][]; /** The names are words, not code. */ plain?: boolean }
 interface Entry {
@@ -191,6 +195,21 @@ const entries: Entry[] = [
       { code: "const Jump = (scene: Scene) =>\n  button({ width: 64, height: 64 }, () => {}, 'Jump').held((on) => {\n    if (on) scene.input.press('jump')\n    else scene.input.release('jump')\n  })" },
     ],
     demo: Players, hint: 'W A S D, the arrow keys, and gamepads. The wheel changes the size.', note: 'Connect a gamepad and press a button on it to get a ball.', source: [players],
+  },
+  {
+    id: 'motion', group: 'World', title: 'Tilting a phone',
+    lead: 'Roll a ball by holding the phone at an angle, or shake it.',
+    body: [
+      'Ask for it in a button, because iPhones ask the player and want a touch just before:',
+      { code: "class Maze extends Scene {\n  physics = new Physics({ gravity: { x: 0, y: 0 } })\n  systems = [this.physics]\n  async begin() {\n    if (!await this.game.feelMotion()) console.log('No sensor. Use the keys instead.')\n  }\n  step() {\n    const { x, y } = this.input.tilt\n    Object.assign(this.physics.gravity, { x: x * 900, y: y * 900 })\n    if (this.input.shake > 15) console.log('Shaken!')\n  }\n  exit() { this.game.stopMotion() }\n}" },
+      { list: [
+        ['input.tilt', 'Where down is on the screen. With the phone upright `y` is 1, with its right side down `x` is 1. Flat on a table both are 0.'],
+        ['input.shake', 'How hard it is shaken, in m/s². More than 15 is on purpose.'],
+      ] },
+      'It is right however the phone is turned. If your game should not turn with the phone, set `orientation` in your `Window`, which works for Android apps. Phones held in the hand are never quite flat, so take what `tilt` is at the start as the middle.',
+      'Windows games and most computers have no sensor, and then `feelMotion` gives false.',
+    ],
+    demo: Tilt, hint: 'Move the mouse, or press the button on a phone and tilt it.', note: 'Only the gravity changes.', source: [tilt],
   },
   {
     id: 'entities', group: 'World', title: 'Entities and systems',
@@ -588,6 +607,34 @@ const entries: Entry[] = [
     demo: Cave, hint: 'Click for another cave, and reload the page.', note: 'The dot goes on while the other thread digs.', source: [cave],
   },
   {
+    id: 'online', group: 'World', title: 'Playing together online',
+    lead: 'Meet in a room, show each other where you are, and tell what happens.',
+    body: [
+      { code: "type Place = { x: number; y: number; looks: string }\n\nclass Meadow extends Scene {\n  hero = this.world.spawn(Transform)\n  room: Room<string, Place> | null = null\n\n  async start(code: string) {\n    this.room = await join<string, Place>(`wss://play.example.com/${code}`, { name: 'Ada', signal: this.untilExit })\n    this.room.hear((message, from) => console.log(`${from.name}: ${message}`))\n    this.room.send('hello')\n  }\n  step() {\n    const { x, y } = this.hero.get(Transform)\n    this.room?.share({ x, y, looks: 'left' })\n  }\n  draw(g: Pen) {\n    for (const { shared } of this.room?.others ?? []) if (shared) g.circle(shared.x, shared.y, 10, '#ffd60a')\n  }\n}" },
+      'Everyone with the same address is in the same room. There are two ways to say something:',
+      { list: [
+        ['share(state)', 'How things are now, such as where you are. Call it in every step. It sends 20 times a second at most, and nothing if nothing changed.'],
+        ['send(message, to?)', 'What happened, such as a shot. It arrives once and in order, at everybody or at one guest.'],
+      ] },
+      'Numbers in `shared` move smoothly from one message to the next. That is why the others are shown a tenth of a second late. After a `share(state, { jump: true })` they do not see you fly to the new place.',
+      { h: 'Who decides?' },
+      'If every player spawned the enemies, there would be too many. `room.host.value` is true for exactly one player, the one who is there for the longest. Let that one do it, and share it. If they leave, it is somebody else, so everyone should know enough to go on.',
+      { h: 'The server' },
+      'Somebody has to pass the messages on. A small server for that comes with the engine:',
+      { code: "# glyde relay --port 8080" },
+      'It runs wherever Bun runs, and knows nothing about your game. A game on an `https` page can only use `wss`, so put it behind something that has a certificate, as most hosts do by themselves. Up to 16 can be in one room.',
+      'To try things out, use `local:` instead, as in `join(\'local:test\')`. Then the room is in this browser, and two tabs can meet without a server.',
+      { h: 'What to look out for' },
+      { list: [
+        ['Cheating', 'What others send comes from their computers, and they can send anything. Check it before you use it.'],
+        ['Lost connections', 'Phones close them when they sleep. `room.joined` is then false, and you can `join` again.'],
+        ['Fast games', 'There is no rewinding or guessing ahead. It is right for games with friends, and not for shooters where milliseconds count.'],
+        ['Android', 'An app needs `internet = true` in its `Window`.'],
+      ], plain: true },
+    ],
+    demo: Meet, hint: 'Open this page in a second window next to this one, and move in both.', note: 'The robot is in the room like anybody else.', source: [meet],
+  },
+  {
     id: 'ui', group: 'Interface', title: 'Building an interface',
     lead: 'UI functions run once and return elements. Signals then change single things in place, so nothing is built twice.',
     body: [
@@ -794,7 +841,7 @@ const entries: Entry[] = [
       { h: 'Game' },
       { list: [
         ['Window', 'What your entry class implements: `main(game)`, `title`, `description`, `width`, `height`, `minSize`, `resizable`, `icon`, `orientation`, `microphone`, `internet`, `parent`, `splash()`, `failed()`.'],
-        ['Game', 'The running game: `scene`, `go()`, `picture()`, `cursor`, `lockPointer()`, `pointerLocked`, `clipboard`, `screens`, `toScreen()`, `make()` for a scene inside another, `stop()`, `quit()` and `canQuit` for programs and apps, `wake()`, `audio`, `input`, `debug`.'],
+        ['Game', 'The running game: `scene`, `go()`, `picture()`, `cursor`, `lockPointer()`, `pointerLocked`, `feelMotion()`, `clipboard`, `screens`, `toScreen()`, `make()` for a scene inside another, `stop()`, `quit()` and `canQuit` for programs and apps, `wake()`, `audio`, `input`, `debug`.'],
         ['web', 'From `glyde/web`. Put `@web` on the `ui()` of a splash scene, and web builds have it in the page as HTML. `@web(page)` gives browsers the interface that the function `page` returns.'],
         ['Scene, SceneClass, Camera, FollowOptions', 'One screen, its type, and what it looks at.'],
         ['Input, Actions, Player, Keys', 'Keys and gamepads, names for them, one gamepad for itself, and the same keys with other names.'],
@@ -803,6 +850,7 @@ const entries: Entry[] = [
         ['saved', 'A signal that is still there the next time the game starts.'],
         ['files, FileInfo', 'Files that stay, and what `list` says about each.'],
         ['background', 'Makes a function that runs on another thread.'],
+        ['join, JoinOptions, Room, Guest', 'Playing together over the network.'],
         ['simulate', 'Runs a scene without a screen.'],
       ] },
       { h: 'World' },

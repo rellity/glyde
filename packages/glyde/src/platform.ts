@@ -76,6 +76,8 @@ export interface HostEvents {
   dropped(files: DroppedFile[], x: number, y: number): void
   /** The mouse belongs to the game now, or no longer. */
   locked(on: boolean): void
+  /** Where down is on the screen, and how hard the phone is shaken. */
+  felt(x: number, y: number, shake: number): void
   resized(): void
   /** It fills the screen now, or no longer. Players have their own ways to do that. */
   fullscreen(on: boolean): void
@@ -120,6 +122,8 @@ export interface Host {
   setCursor?(cursor: SystemCursor | CursorPixels): void
   /** Hide the mouse and keep it here. Says if that worked. */
   lock?(on: boolean): Promise<boolean>
+  /** Start or stop telling how the phone is held. Says if it does. */
+  feel?(on: boolean): Promise<boolean>
   /** The monitors, and which one the window is on. */
   screens?(): Screen[]
   toScreen?(index: number): void

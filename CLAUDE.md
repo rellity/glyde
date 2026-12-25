@@ -26,6 +26,7 @@ A 2D game engine for the web (WebGPU) and Windows (Direct3D 11). Read `README.md
 - `physics.ts` has the solver for upright bodies and picks `turning.ts` as soon as something turns, hangs on a joint or stands on `Ground`. Worlds without those have to stay the same, number for number.
 - Code in `physics.ts` and `turning.ts` runs for thousands of bodies: no new objects in its loops, and look at the time that `tests/world.test.ts` prints.
 - `background` in `core/background.ts` starts the whole program again in a worker, which stops in `launch`. So code at the top of a file runs there too, without `document`: `web/` may not touch it before the host is made.
+- `online.ts` and `tool/relay.ts` speak the same messages: change both. What comes from others is never trusted, and everything in the relay has a limit.
 - `core`, `ecs`, `physics.ts`, `scene.ts` and `ui/layout.ts` must run without a browser.
 - TypeScript is strict. Comments explain why, not what.
 
