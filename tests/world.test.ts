@@ -141,8 +141,9 @@ describe('speed', () => {
       run(w, p, 0.1)
       return performance.now() - start
     }
-    for (let i = 0; i < 2; i++) { time(false); time(true) } // warm up
-    const plain = time(false), huge = time(true)
+    // The fastest of a few: one pause for collecting garbage is longer than all of it.
+    let plain = Infinity, huge = Infinity
+    for (let i = 0; i < 5; i++) { plain = Math.min(plain, time(false)); huge = Math.min(huge, time(true)) }
     console.log(`  3000 bodies: ${(plain / 12).toFixed(1)} ms per step, with a huge one ${(huge / 12).toFixed(1)} ms`)
     expect(huge).toBeLessThan(plain * 2 + 10)
   })
