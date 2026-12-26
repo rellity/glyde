@@ -1,7 +1,7 @@
 // Close-ups: the heroes for the cut-ins, and everybody for the turn order.
 
 import { alpha, Canvas, type Pen, type Sheet } from 'glyde'
-import { curve, form, INK, oval, patch, plate, stroke, tone, type Hex } from './brush'
+import { form, INK, oval, patch, plate, stroke, tone, type Hex } from './brush'
 import { beastRigs } from './beasts'
 import type { Kind } from './data'
 import { foeRigs } from './foes'
@@ -13,9 +13,9 @@ export const beasts = beastRigs
 
 /** One eye of a face that looks to the left. `w` is half its width, the inner corner is on the side of `s`. */
 function eye(g: Pen, x: number, y: number, w: number, s: number, iris: Hex, brow: Hex): void {
-  const white = curve([x - w, y + 1, x - w * 0.5, y - 9, x + w * 0.4, y - 10, x + w, y - 1, x + w * 0.5, y + 8, x - w * 0.5, y + 8])
-  g.polygon(white, '#ffffff', { to: '#dcd8ec' })
-  g.mask((g) => g.polygon(white, '#ffffff'), (g) => {
+  const white = [x - w, y + 1, x - w * 0.5, y - 9, x + w * 0.4, y - 10, x + w, y - 1, x + w * 0.5, y + 8, x - w * 0.5, y + 8]
+  g.curve(white, '#ffffff', { to: '#dcd8ec' })
+  g.mask((g) => g.curve(white, '#ffffff'), (g) => {
     oval(g, x - w * 0.22, y - 0.5, w * 0.62, 10, INK); oval(g, x - w * 0.22, y, w * 0.52, 8.6, tone(iris, -0.5), tone(iris, 0.35))
     oval(g, x - w * 0.24, y - 0.5, w * 0.24, 4.4, INK); oval(g, x - w * 0.5, y - 4.6, w * 0.2, 2.8, '#ffffff'); oval(g, x + w * 0.1, y + 4.6, w * 0.12, 1.5, alpha('#ffffff', 0.8))
     patch(g, [x - w, y - 11, x + w, y - 12, x + w, y - 6, x - w, y - 5], alpha('#3a2a5c', 0.35))

@@ -9,6 +9,27 @@ interface Knot { x: number; y: number; half: number; color: Color }
 /** Not cut: a line ends here, and is round. */
 const END = [0, 0] as const
 
+/** How many straight pieces are between two points of a curve. */
+const PIECES = 6
+/** The same line without corners, with more points in between. The pen does this with `curve` and `round`; this is for `Polygon`, `Ground` and other things that take points. */
+export function curved(points: readonly number[], closed = true): number[] {
+  const n = Math.floor(points.length / 2), out: number[] = []
+  if (n < 3) return points.slice(0, n * 2)
+  for (let i = 0; i < (closed ? n : n - 1); i++) {
+    // Beyond its ends an open line stays where it is.
+    const a = (closed ? (i + n - 1) % n : Math.max(0, i - 1)) * 2, b = i * 2, c = (closed ? (i + 1) % n : i + 1) * 2, d = (closed ? (i + 2) % n : Math.min(n - 1, i + 2)) * 2
+    for (let piece = 0; piece < PIECES; piece++) {
+      const t = piece / PIECES
+      for (const k of [0, 1]) {
+        const p = points[a + k], q = points[b + k], r = points[c + k], s = points[d + k]
+        out.push(q + (r - p) * t / 2 + (2 * p - 5 * q + 4 * r - s) * t * t / 2 + (3 * q - p - 3 * r + s) * t * t * t / 2)
+      }
+    }
+  }
+  if (!closed) out.push(points[n * 2 - 2], points[n * 2 - 1])
+  return out
+}
+
 /**
  * One quad for each piece. Pieces are cut where they meet, on the line between
  * both directions, so that nothing is drawn twice and clear lines have no spots.

@@ -8,7 +8,7 @@ import { GLOW, KIND, NO_CLIP, NO_UV, Quads, type Mixing } from './gpu/quads'
 import type { Shader } from './gpu/shader'
 import type { Sheet } from './gpu/sheet'
 import { drawWords, type Grid } from './label'
-import { stroke } from './line'
+import { curved, stroke } from './line'
 import { drawShape, type MeshShape } from './mesh'
 import { fillPolygon } from './polygon'
 import { compose, Group, PAINT, place, type At, type GroupOptions, type Painting, type Place } from './thing'
@@ -32,6 +32,25 @@ export interface PenFill {
   shader?: Shader
   /** A number for the shader. */
   value?: number
+}
+/** For shapes made of points. */
+export interface PenShape {
+  /** Turns into this color, from top to bottom. */
+  to?: ColorInput
+  /** Around the shape, on its outside. */
+  border?: ColorInput
+  borderWidth?: number
+}
+export interface PenLine {
+  width?: number
+  closed?: boolean
+  /** Turns into this color, from its start to its end. */
+  to?: ColorInput
+  /** Goes through the points in curves, without corners. */
+  round?: boolean
+  /** On both sides of the line. */
+  border?: ColorInput
+  borderWidth?: number
 }
 export interface PenImage {
   frame?: number
@@ -95,7 +114,12 @@ export class Pen {
       border === undefined ? 0 : color(border), borderWidth * scale, this.now.rotation + rotation, 0, color(to ?? fill), shader ? value : to === undefined ? 0 : Math.PI / 2, NO_UV, shader ?? null)
   }
   /** Through `points`, which are x, y, x, y and so on. */
-  line(points: readonly number[], fill: ColorInput, { width = 2, closed = false, to }: { width?: number; closed?: boolean; /** Turns into this color, from its start to its end. */ to?: ColorInput } = {}): void {
+  line(points: readonly number[], fill: ColorInput, { width = 2, closed = false, to, round = false, border, borderWidth = 1 }: PenLine = {}): void {
+    const path = round ? curved(points, closed) : points
+    if (border !== undefined) this.draw(path, border, width + borderWidth * 2, closed)
+    this.draw(path, fill, width, closed, to)
+  }
+  private draw(points: readonly number[], fill: ColorInput, width: number, closed: boolean, to?: ColorInput): void {
     const half = width * this.now.scale / 2, last = Math.max(1, points.length / 2 - 1)
     const from = color(fill), knots = []
     for (let i = 0; i + 1 < points.length; i += 2) {
@@ -104,9 +128,23 @@ export class Pen {
     }
     stroke(this.paper.quads, knots, closed, this.light > 0)
   }
-  /** Filled, around `points`. It can have dents, but must not cross itself. */
-  polygon(points: readonly number[], fill: ColorInput, { to }: { to?: ColorInput } = {}): void {
+  /** Filled, around `points`, with a corner at each. It can have dents, but must not cross itself. */
+  polygon(points: readonly number[], fill: ColorInput, { to, border, borderWidth = 1 }: PenShape = {}): void {
+    // Half of the line is under the shape, so no gap shows between them.
+    if (border !== undefined) this.draw(points, border, borderWidth * 2, true)
     fillPolygon(this.paper.quads, points, 0, color(fill), color(to ?? fill), this.light > 0, this.now, null)
+  }
+  /** Like `polygon`, but round: it goes through all the points in curves. For whatever is not made of straight lines, such as a leaf or a face. */
+  curve(points: readonly number[], fill: ColorInput, options: PenShape = {}): void { this.polygon(curved(points, true), fill, options) }
+  /** A circle that is wider than high, or the other way round. */
+  oval(x: number, y: number, width: number, height: number, fill: ColorInput, { rotation = 0, ...options }: PenShape & { rotation?: number } = {}): void {
+    const corners = Math.max(12, Math.min(64, Math.ceil(Math.sqrt(Math.max(width, height) * this.now.scale) * 3))), points: number[] = []
+    const c = Math.cos(rotation), s = Math.sin(rotation)
+    for (let i = 0; i < corners; i++) {
+      const px = Math.cos(i / corners * Math.PI * 2) * width / 2, py = Math.sin(i / corners * Math.PI * 2) * height / 2
+      points.push(x + px * c - py * s, y + px * s + py * c)
+    }
+    this.polygon(points, fill, options)
   }
   /** A frame of a sheet, or a Canvas. */
   image(sheet: Sheet, x: number, y: number, { frame = 0, width = 0, height = 0, rotation = 0, scale = 1, flip = false, tint = 0xffffffff }: PenImage = {}): void {

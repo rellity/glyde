@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
-import { Canvas, Circle, color, Drawing, grid, isometric, Mesh, Pen, Rect, Scene, Sheet } from '../packages/glyde/src'
+import { Canvas, Circle, color, curved, Drawing, grid, isometric, Mesh, Pen, Rect, Scene, Sheet } from '../packages/glyde/src'
 import type { Atlas } from '../packages/glyde/src/gpu/atlas'
 import { GLOW, KIND, PROGRAM, Quads, settled, STRIDE } from '../packages/glyde/src/gpu/quads'
 import { setMeasurer } from '../packages/glyde/src/ui/text'
@@ -26,6 +26,19 @@ describe('a pen', () => {
     pen.rect(0, 0, 2, 2, '#fff')
     expect(row(quads, 0)).toEqual([0, 0, 1, 1])
     expect(quads.batches).toMatchObject([{ blend: 'normal', mask: -1 }])
+  })
+  test('draws curves through their points, and borders below', () => {
+    const square = [0, 0, 10, 0, 10, 10, 0, 10], round = curved(square), open = curved(square, false)
+    for (let i = 0; i < 8; i += 2) expect(round.slice(i * 6, i * 6 + 2)).toEqual(square.slice(i, i + 2))
+    // Bent outwards between them, and an open one ends where it ends.
+    expect(Math.min(...round)).toBeLessThan(-1)
+    expect([open.slice(0, 2), open.slice(-2)]).toEqual([[0, 0], [0, 10]])
+    expect(curved([1, 2, 3, 4])).toEqual([1, 2, 3, 4])
+    const { quads, pen } = paper()
+    pen.curve(square, '#fff', { border: '#000', borderWidth: 2 })
+    expect(quads.batches.map((b) => [b.count, b.program])).toEqual([[24, PROGRAM.quads], [22, PROGRAM.pieces]])
+    pen.line(square, '#fff', { round: true, border: '#000' })
+    expect(quads.batches.at(-1)).toMatchObject({ count: 36, program: PROGRAM.quads })
   })
   test('joins what can be drawn at once, and only that', () => {
     const { quads, pen } = paper()

@@ -31,6 +31,7 @@ const seen = await page.evaluate(async (data) => {
     inside: [0, -150], cut: [22, -172], hole: [70, -150], around: [96, -176], both: [140, -130], one: [140, -160], other: [165, -130],
     piece: [230, -170], bent: [220, -155], gone: [210, -170], half: [310, -150],
     turned: [-280, -50], turnedPicture: [-286, -14], turnedCorner: [-274, -6], line: [-190, -60], stripe: [-86, -30], border: [-118, -30], clear: [-29, -59],
+    curve: [330, -45], curveBorder: [334, -49], curveOut: [340, -55], tall: [320, 36], narrow: [330, 20],
     live: [-300, 130], paint: [-225, 105], ground: [-245, 85], through: [-200, 130], empty: [-200, 113],
     drawn: [45, 130], front: [60, 130], back: [60, 105], a: [150, 100], b: [190, 100], c: [175, 160], d: [205, 160], corner: [261, 91], far: [338, 168],
   }
@@ -66,6 +67,7 @@ all('one mask in another shows what both do', [['both', yellow], ['one', back], 
 all('polygons and bent pictures are masked too', [['piece', [0, 255, 255]], ['bent', [255, 0, 0]], ['gone', back]])
 all('places count from places', [['turned', [255, 0, 0]], ['turnedPicture', [0, 0, 255]], ['turnedCorner', [0, 255, 0]]])
 all('lines and shaders', [['line', [128, 255, 128]], ['border', [255, 0, 0]], ['clear', back]])
+all('curves are round, and have a border around them', [['curve', [0, 255, 0]], ['curveBorder', [255, 0, 0]], ['curveOut', back], ['tall', yellow], ['narrow', back]])
 all('a canvas keeps paint, and can lose it', [['paint', [255, 128, 0]], ['ground', [0, 64, 128]], ['through', [0, 255, 0]], ['empty', back]])
 all('a Drawing is between the others', [['drawn', [0, 255, 0]], ['front', [0, 0, 255]], ['back', [255, 0, 0]]])
 all('a bent picture has all four of its pixels', [['a', [255, 0, 0]], ['b', [0, 255, 0]], ['c', [0, 0, 255]], ['d', [255, 255, 255]]])

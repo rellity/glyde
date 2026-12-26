@@ -56,6 +56,9 @@ export class Pens extends Scene {
     g.rect(0, -30, 60, 60, '#000000', { to: '#ffffff', radius: 10 })
     g.text('8', 80, -30, { size: 60 })
     g.polygon([140, -60, 200, -60, 170, 0], '#ff00ff', { to: '#0000ff' })
+    // Four corners, but round, with a border. And an oval that lies on its side.
+    g.curve([320, -55, 340, -35, 320, -15, 300, -35], '#00ff00', { border: '#ff0000', borderWidth: 4 })
+    g.oval(320, 20, 40, 12, '#ffff00', { rotation: Math.PI / 2 })
     // A hundred of them, to see that masks and blends do not leak out.
     g.rect(260, -30, 60, 60, '#8080ff')
   }

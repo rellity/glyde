@@ -1,28 +1,19 @@
 // Everybody who comes to the counter, drawn in curves. The lamp hangs at the upper left, so light and shade are always on the same side.
 
-import { alpha, Canvas, mix, type ColorInput, type Pen } from 'glyde'
+import { alpha, Canvas, curved, mix, type ColorInput, type Pen } from 'glyde'
 import { AMBER, INK, PAPER, RED } from './look'
 import { kindOf, type KindId } from './people'
 
 type Hex = `#${string}`
 export const tone = (c: ColorInput, by: number): ColorInput => (by < 0 ? mix(c, '#1a1210', -by) : mix(c, '#ffe6b8', by))
-/** A round outline through these points: x, y, x, y... */
-export function curve(p: readonly number[], closed = true): number[] {
-  const n = p.length / 2, out: number[] = [], at = (i: number, k: number) => p[(closed ? (i + n) % n : Math.max(0, Math.min(n - 1, i))) * 2 + k]
-  for (let i = 0; i < (closed ? n : n - 1); i++) for (let s = 0; s < 5; s++) {
-    const t = s / 5
-    for (const k of [0, 1]) { const a = at(i - 1, k), b = at(i, k), c = at(i + 1, k), d = at(i + 2, k); out.push(b + (c - a) * t / 2 + (2 * a - 5 * b + 4 * c - d) * t * t / 2 + (3 * b - a - 3 * c + d) * t * t * t / 2) }
-  }
-  if (!closed) out.push(p[p.length - 2], p[p.length - 1])
-  return out
-}
 /** The left half, and the same on the right. Goes from the top to the bottom. */
 export const both = (half: readonly number[]): number[] => { const out = [...half]; for (let i = half.length - 2; i >= 0; i -= 2) if (half[i]) out.push(-half[i], half[i + 1]); return out }
-export const form = (g: Pen, p: readonly number[], fill: ColorInput, to: ColorInput = tone(fill, -0.32), line = 5): void => { const c = curve(p); if (line) g.line(c, INK, { width: line, closed: true }); g.polygon(c, fill, { to }) }
-const soft = (g: Pen, p: readonly number[], fill: ColorInput): void => g.polygon(curve(p), fill)
-export const stroke = (g: Pen, p: readonly number[], fill: ColorInput, width = 3): void => g.line(curve(p, false), fill, { width })
-export const rope = (g: Pen, p: readonly number[], fill: ColorInput, width: number): void => { const c = curve(p, false); g.line(c, INK, { width: width + 5 }); g.line(c, fill, { width }) }
-export const oval = (g: Pen, x: number, y: number, rx: number, ry: number, fill: ColorInput, line = 0): void => { const p: number[] = []; for (let i = 0; i < 18; i++) p.push(x + Math.cos(i * 0.349) * rx, y + Math.sin(i * 0.349) * ry); if (line) g.line(p, INK, { width: line, closed: true }); g.polygon(p, fill) }
+const inked = (to: ColorInput, line: number) => ({ to, border: line ? INK as Hex : undefined, borderWidth: line / 2 })
+export const form = (g: Pen, p: readonly number[], fill: ColorInput, to: ColorInput = tone(fill, -0.32), line = 5): void => g.curve(p, fill, inked(to, line))
+const soft = (g: Pen, p: readonly number[], fill: ColorInput): void => g.curve(p, fill)
+export const stroke = (g: Pen, p: readonly number[], fill: ColorInput, width = 3): void => g.line(p, fill, { width, round: true })
+export const rope = (g: Pen, p: readonly number[], fill: ColorInput, width: number): void => g.line(p, fill, { width, round: true, border: INK, borderWidth: 2.5 })
+export const oval = (g: Pen, x: number, y: number, rx: number, ry: number, fill: ColorInput, line = 0): void => g.oval(x, y, rx * 2, ry * 2, fill, inked(fill, line))
 const box = (g: Pen, x: number, y: number, w: number, h: number, fill: ColorInput, radius = 3, rotation = 0): void => { g.rect(x, y, w + 4.5, h + 4.5, INK, { radius: radius + 2, rotation }); g.rect(x, y, w, h, fill, { radius, rotation, to: tone(fill, -0.25) }) }
 const stitches = (g: Pen, x: number, y: number, w: number, h: number, fill: ColorInput): void => { for (let i = 0; i < 4; i++) { const t = (i + 0.5) / 4 - 0.5; for (const s of [-1, 1]) { g.line([x + t * w, y + s * h / 2 - 1.8, x + t * w, y + s * h / 2 + 1.8], fill, { width: 1.5 }); g.line([x + s * w / 2 - 1.8, y + t * h, x + s * w / 2 + 1.8, y + t * h], fill, { width: 1.5 }) } } }
 
@@ -286,7 +277,7 @@ function wear(g: Pen, { kind, hair, coat, w, pick }: Body): void {
   const style = pick(4, 7), shine = alpha('#ffe6b8', 0.4)
   const goggles = (y: number) => { rope(g, [-w - 3, y + 3, 0, y - 2, w + 3, y + 3], '#3a2a20', 6); for (const s of [-1, 1]) { g.circle(s * 14, y, 14, INK); g.circle(s * 14, y, 11.6, '#a07a3f'); g.circle(s * 14, y, 8.6, INK); g.circle(s * 14, y, 7.4, '#2f6462', { to: '#7fc4b0' }); g.line([s * 14 - 4, y + 1, s * 14 + 1, y - 4], '#e6fff7', { width: 2.4 }) } g.rect(0, y, 6, 5, '#a07a3f') }
   const fringe = (p: number[]) => { form(g, p, tone(hair, 0.1), tone(hair, -0.22)); }
-  const rim = (fill: ColorInput, width: number, wide: number, top: number) => { const p = curve([-wide * 0.62, -108, -wide, -142, -wide * 0.92, -180, -wide * 0.45, top + 7, 0, top, wide * 0.45, top + 7, wide * 0.92, -180, wide, -142, wide * 0.62, -108], false); g.line(p, INK, { width: width + 5 }); g.line(p, fill, { width }); stroke(g, [-wide - width * 0.2, -142, -wide * 0.95 - width * 0.2, -180, -wide * 0.47, top + 5 - width * 0.2, 0, top - width * 0.25], shine, 2.6) }
+  const rim = (fill: ColorInput, width: number, wide: number, top: number) => { const p = curved([-wide * 0.62, -108, -wide, -142, -wide * 0.92, -180, -wide * 0.45, top + 7, 0, top, wide * 0.45, top + 7, wide * 0.92, -180, wide, -142, wide * 0.62, -108], false); g.line(p, INK, { width: width + 5 }); g.line(p, fill, { width }); stroke(g, [-wide - width * 0.2, -142, -wide * 0.95 - width * 0.2, -180, -wide * 0.47, top + 5 - width * 0.2, 0, top - width * 0.25], shine, 2.6) }
   if (kind === 'scavver') { fringe([-24, -196, -10, -206, 12, -206, 26, -194, 14, -188, 6, -194, -4, -184, -10, -192, -20, -180]); rim(coat, 15, 42, -213); goggles(-198) }
   if (kind === 'glowling') { rim(coat, 17, 41, -214); g.line([-11, -214, 0, -202, 11, -214], '#c6ff5a', { width: 3 }); g.circle(0, -200, 3.6, '#c6ff5a'); g.circle(0, -200, 9, '#c6ff5a33') }
   if (kind === 'mother') {
