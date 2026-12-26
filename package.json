@@ -12,6 +12,7 @@
     "firstsnow",
     "overland",
     "spill",
+    "laststop",
     "site"
   ],
   "scripts": {

@@ -1,0 +1,8 @@
+{
+  "name": "laststop",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "glyde": "workspace:*"
+  }
+}

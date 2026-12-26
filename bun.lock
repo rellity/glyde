@@ -36,6 +36,12 @@
         "glyde": "workspace:*",
       },
     },
+    "laststop": {
+      "name": "laststop",
+      "dependencies": {
+        "glyde": "workspace:*",
+      },
+    },
     "nightshift": {
       "name": "nightshift",
       "dependencies": {
@@ -146,6 +152,8 @@
     "glyde": ["glyde@workspace:packages/glyde"],
 
     "lastlight": ["lastlight@workspace:lastlight"],
+
+    "laststop": ["laststop@workspace:laststop"],
 
     "naga-wasm": ["naga-wasm@31.1.0", "", {}, "sha512-Qc3SvXZ34oRVZpLtt9U9D+IQlOPptLR/cI071DPzbL41PgEzKkj7NYZpq9mw7ZE3e05FHOWWRlbZgKIv31ngLQ=="],
 
