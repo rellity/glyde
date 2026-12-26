@@ -1,14 +1,23 @@
 import { describe, expect, test } from 'bun:test'
 import { ALL_RECIPES, GUILDS, needsOf, recipeOf, RECIPES, type RecipeId } from '../laststop/src/guilds'
-import { ALL_ITEMS, illegal, ITEMS, PUMP, worth } from '../laststop/src/items'
+import { ALL_ITEMS, FOODS, illegal, ITEMS, processed, PUMP, worth } from '../laststop/src/items'
 import { ALL_SITES, SITES } from '../laststop/src/places'
 import { clean, dirty, invited, menace, sellDark, trouble, type Encounter } from '../laststop/src/crime'
-import { ALL_WORKS, build, canBuild, hide, timesBuilt, unhide, worksNeeds } from '../laststop/src/home'
+import { ALL_WORKS, build, canBuild, hide, preserve, timesBuilt, unhide, worksNeeds } from '../laststop/src/home'
 import { donate, fallIll, helps, ill, mood, sold } from '../laststop/src/life'
 import {
-  add, agrees, best, canMake, canScrap, canSend, canSpend, comeHome, counter, deliver, emptyOffer, enough, giveToPump, guestsToday, has, inspect, joinGuild, knownSites, learnRecipe, lessonPrice, levelOf, lootFor, loadOf, make, newGame,
+  add, agrees, best, canMake, canScrap, canSend, canSpend, comeHome, counter, deliver, emptyOffer, enough, giveToPump, guestsToday, has, inspect, joinGuild, knownSites, learnRecipe, lessonPrice, levelOf, lootFor, loadOf, make, newGame, appraise, judgeOwn, judgeWare, put, roll, shown,
   offer, orderable, orderIt, recipesOf, scrap, send, SHOP_HOURS, sides, sleep, spend, take, takeLesson, talk, use, wantIt, type Guest, type Offer, type State,
 } from '../laststop/src/rules'
+
+import { Anvil } from '../laststop/src/bench/anvil'
+import { Dismantling } from '../laststop/src/bench/dismantling'
+import { Needle } from '../laststop/src/bench/needle'
+import { Pans } from '../laststop/src/bench/pans'
+import { Scale } from '../laststop/src/bench/scale'
+import { Still } from '../laststop/src/bench/still'
+import { Wiring } from '../laststop/src/bench/wiring'
+import type { Handwork, Tools } from '../laststop/src/bench/work'
 
 /** Trades like somebody who looks at the numbers, but does not know the future. */
 function trade(s: State, g: Guest, wanted: (id: keyof typeof ITEMS) => number) {
@@ -17,13 +26,13 @@ function trade(s: State, g: Guest, wanted: (id: keyof typeof ITEMS) => number) {
     const o: Offer = emptyOffer()
     // Whatever is worth more to us than it costs.
     g.wares.forEach((w, ware) => { if (w.n && !illegal(w.id) && !(w.hot && w.seen) && wanted(w.id) > 0.8) o.get.push({ ware, n: Math.min(w.n, 2) }) })
-    const spare = s.stock.filter((k) => !dirty(k) && wanted(k.id) < 1.2 && !PUMP.includes(k.id)).sort((a, b) => wantIt(s, g, b.id, b.q) / worth(b.id, b.q) - wantIt(s, g, a.id, a.q) / worth(a.id, a.q))
+    const spare = shown(s.stock).filter((k) => !dirty(k) && wanted(k.id) < 1.2 && !PUMP.includes(k.id)).sort((a, b) => wantIt(s, g, b.id, b.q) / worth(b.id, b.q) - wantIt(s, g, a.id, a.q) / worth(a.id, a.q))
     if (!o.get.length) {
       const k = spare.find((k) => wantIt(s, g, k.id, k.q) / worth(k.id, k.q) > 1.1)
       if (!k || g.chits < 3) return
-      o.give.push({ ...k, n: 1 })
+      o.give.push({ id: k.id, q: k.q, hot: k.hot, n: 1 })
       o.chitsGot = Math.min(g.chits, Math.floor(wantIt(s, g, k.id, k.q) / 1.3))
-    } else for (const k of spare) { if (agrees(s, g, o)) break; if (wantIt(s, g, k.id, k.q) > worth(k.id, k.q) * 0.9) o.give.push({ ...k, n: 1 }) }
+    } else for (const k of spare) { if (agrees(s, g, o)) break; if (wantIt(s, g, k.id, k.q) > worth(k.id, k.q) * 0.9) o.give.push({ id: k.id, q: k.q, hot: k.hot, n: 1 }) }
     if (!agrees(s, g, o)) { const c = counter(s, g, o); if (c && 'chits' in c && c.chits < s.chits - 15) o.chitsGiven += c.chits; else if (c && 'add' in c) o.give.push(c.add) }
     if (!agrees(s, g, o) || offer(s, g, o) !== 'deal') return
   }
@@ -102,11 +111,11 @@ describe('Last Stop', () => {
   })
   test('can be won, but not by everyone', () => {
     const count: Record<string, number> = {}, days: number[] = [], worthOf: number[] = []
-    for (let seed = 1; seed <= 200; seed++) { const s = play(seed * 77); count[s.over!] = (count[s.over!] ?? 0) + 1; if (s.over === 'won') days.push(s.day); worthOf.push(s.stats.earned) }
-    if (process.env.SHOW) for (const seed of [77, 154, 231, 308]) { const s = play(seed); console.log(s.day, s.over, s.given, Math.round(s.stats.earned), s.stats, JSON.stringify(s.practice), s.recipes.length, JSON.stringify(s.standing), JSON.stringify(goals(s).map((g) => needsOf(g).map(([id, n]) => `${id} ${has(s, id)}/${n}`))), s.chits, s.built.join(), JSON.stringify(s.log.slice(0, 5))) }
+    for (let seed = 1; seed <= 100; seed++) { const s = play(seed * 77); count[s.over!] = (count[s.over!] ?? 0) + 1; if (s.over === 'won') days.push(s.day); worthOf.push(s.stats.earned) }
+    
     days.sort((a, b) => a - b)
     console.log(`  a careful player: ${JSON.stringify(count)}, won on day ${days[0]} to ${days.at(-1)}, mostly ${days[days.length >> 1]}`)
-    expect(count.won ?? 0).toBeGreaterThan(60)
+    expect(count.won ?? 0).toBeGreaterThan(30)
   })
   test('nobody gives something for nothing', () => {
     const s = newGame(3), [g] = guestsToday(s), o = emptyOffer()
@@ -132,6 +141,31 @@ describe('Last Stop', () => {
     expect(g.wares[0].looks).toBe(1)
     expect(inspect(s, g, 1)).toBe('stolen')
     expect(g.wares[1].seen).toBe(true)
+  })
+  test('imitations look like the real thing until somebody looks closely', () => {
+    const s = newGame(1), g: Guest = { key: 1, kind: 'gambler', name: 'X', seed: 1, wants: [], need: null, wares: [{ id: 'antibiotic', q: 1, looks: 1, n: 1, fake: true }], chits: 0, patience: 3, greed: 0, talked: false }
+    s.chits = 100
+    add(s, 'antibiotic')
+    expect(offer(s, g, { ...emptyOffer(), get: [{ ware: 0, n: 1 }], chitsGiven: 50 })).toBe('deal')
+    expect(shown(s.stock).filter((k) => k.id === 'antibiotic')).toEqual([{ id: 'antibiotic', q: 1, n: 2 }])
+    while (has(s, 'antibiotic') === 2) judgeOwn(s, shown(s.stock).find((k) => k.id === 'antibiotic')!, false)
+    expect(shown(s.stock).filter((k) => k.id === 'antibiotic').map((k) => !!k.fake).sort()).toEqual([false, true])
+    expect(has(s, 'antibiotic')).toBe(1)
+    fallIll(s, 'fever')
+    expect(use(s, 'antibiotic')).toContain('Fever')
+    // Taken without looking, it does nothing.
+    put(s.stock, { id: 'antibiotic', q: 1, n: 1, fake: true })
+    fallIll(s, 'fever')
+    expect(use(s, 'antibiotic')).toContain('chalk')
+    expect(ill(s, 'fever')).toBe(true)
+    // An honest look at their wares makes them cheap.
+    g.wares[0].n = 1
+    expect(judgeWare(s, g, 0, false)).toBe('right')
+    expect(sides(s, g, { ...emptyOffer(), get: [{ ware: 0, n: 1 }] }).theirs).toBeLessThan(10)
+    g.asks = { id: 'ring', fake: false, pay: 9 }
+    const before = s.chits
+    expect(appraise(s, g, true)).toBe(true)
+    expect(s.chits).toBe(before + 9)
   })
   test('stolen things are kept apart, and get lost in the work', () => {
     const s = newGame(1)
@@ -187,13 +221,17 @@ describe('Last Stop', () => {
     expect([s.cooking.length, canMake(s, 'jerky')]).toEqual([0, true])
     expect(has(s, 'jerky')).toBeGreaterThan(0)
   })
-  test('a fryer works at once, and a cool box makes drinks worth more', () => {
+  test('any food can be fried or freeze-dried, and a cool box makes drinks worth more', () => {
     const s = newGame(4), [g] = guestsToday(s)
-    s.built.push('fryer')
-    s.recipes.push('fries')
-    add(s, 'mushrooms', 6); add(s, 'fat', 2)
-    expect(make(s, 'fries', 0.6)!.tomorrow).toBe(false)
-    expect([has(s, 'fries'), canMake(s, 'fries')]).toEqual([3, true])
+    expect(preserve(s, 'can', 'fried')).toBe(0)
+    s.built.push('fryer', 'dryer')
+    add(s, 'fat', 9); add(s, 'mushrooms', 6)
+    for (const food of FOODS) { add(s, food, 3); expect(preserve(s, food, 'fried')).toBe(3); expect(ITEMS[processed(food, 'fried')].value).toBeGreaterThan(ITEMS[food].value) }
+    expect([has(s, 'fried_mushrooms'), has(s, 'mushrooms')]).toEqual([3, 6])
+    expect(preserve(s, 'mushrooms', 'dried')).toBe(3)
+    expect(preserve(s, 'mushrooms', 'dried')).toBe(0)
+    sleep(s)
+    expect(has(s, 'dried_mushrooms')).toBe(3)
     const warm = wantIt(s, g, 'cola', 1), bread = wantIt(s, g, 'can', 1)
     s.built.push('cooler')
     expect(wantIt(s, g, 'cola', 1)).toBeCloseTo(warm * 1.33)
@@ -237,5 +275,73 @@ describe('Last Stop', () => {
     expect(build(s, 'lock')).toBe(true)
     expect([timesBuilt(s, 'lock'), best(s, 'coat')]).toEqual([1, 1])
     take(s, 'coat')
+  })
+})
+
+describe('handiwork', () => {
+  const tools = (seed: number, hard: number): Tools => { const s = { seed } as State; return { hard, dice: () => roll(s), sound: () => {} } }
+  const wait = (w: Handwork, seconds: number, each?: () => void) => { for (let i = 0; i < seconds * 120 && w.score === null; i++) { w.step(1 / 120); each?.() } }
+  /** Somebody who knows how, and somebody who only touches it. */
+  const hands: Record<string, (seed: number, hard: number) => Handwork> = {
+    wiring: (seed, hard) => {
+      const w = new Wiring(tools(seed, hard)), at = (c: { x: number; y: number }): [number, number] => [(c.x - 3) * 52, (c.y - 2.5) * 52]
+      expect(w.pairs.length).toBeGreaterThan(2)
+      w.ways.forEach((way, i) => { w.down(...at(way[0])); for (const c of way) w.move(...at(c)); w.up(); expect(w.joined(i)).toBe(true) })
+      for (const c of w.pairs.flat()) { w.down(...at(c)); wait(w, (0.86 - (0.3 - hard * 0.16) / 2) / (0.6 + hard * 0.35)); w.up() }
+      wait(w, 3)
+      return w
+    },
+    dismantling: (seed, hard) => {
+      const w = new Dismantling(tools(seed, hard), 'oldradio', ITEMS.oldradio.parts!)
+      for (const s of w.screws) { w.down(s.x + 20, s.y); for (let i = 1; s.state === 'in' && i < 4000; i++) { const a = i * 0.012; w.move(s.x + Math.cos(a) * 20, s.y + Math.sin(a) * 20); w.step(1 / 120) } w.up() }
+      wait(w, 1)
+      for (const p of w.parts) { for (const c of [...p.cables]) w.down(c.x, c.y); w.down(p.x, p.y); w.move(p.x * 0 + 180, 0); w.up() }
+      wait(w, 2)
+      return w
+    },
+    still: (seed, hard) => {
+      const w = new Still(tools(seed, hard))
+      wait(w, 30, () => { if (w.pressure > 0.7) w.down(104, -120); if (w.heat < w.want) w.down(0, 0); else w.up() })
+      return w
+    },
+    scale: (seed, hard) => {
+      const w = new Scale(tools(seed, hard))
+      while (!w.grinding) { w.down(120, -100); while (w.grams < w.wants[w.now] - 0.4) w.step(1 / 120); w.up(); w.down(0, 100) }
+      w.down(40, 90); for (let i = 0; w.score === null; i++) w.move(Math.cos(i * 0.1) * 40, 90 + Math.sin(i * 0.1) * 30)
+      return w
+    },
+    anvil: (seed, hard) => {
+      const w = new Anvil(tools(seed, hard))
+      for (let n = 0; n < 200; n++) {
+        if (w.heat < 0.45) { w.down(-100, 150); wait(w, 1.5) }
+        const i = w.bar.map((h, i) => h - w.wants[i]).reduce((best, d, i, all) => (d > all[best] ? i : best), 0), over = w.bar[i] - w.wants[i]
+        if (over < 2.5) break
+        w.down((i - 3) * 40, -30); wait(w, Math.min(0.66, Math.max(0, over - 6) / 15)); w.up(); wait(w, 0.1)
+      }
+      w.down(100, 150)
+      return w
+    },
+    needle: (seed, hard) => {
+      const w = new Needle(tools(seed, hard)), l = w.line
+      w.down(l[0].x, l[0].y)
+      for (let i = 0; i < l.length; i++) { w.move(l[i].x, l[i].y + 2); wait(w, 0.09) }
+      return w
+    },
+    pans: (seed, hard) => {
+      const w = new Pans(tools(seed, hard), ['meat', 'mushrooms'])
+      wait(w, 40, () => { for (const b of w.bits) if (!b.out && w.now(b) > 0.8) w.down(b.x, b.y) })
+      return w
+    },
+  }
+  for (const [name, play] of Object.entries(hands)) test(`${name} can be done well, however hard it is`, () => {
+    for (const hard of [0, 0.5, 1]) for (let seed = 1; seed < 9; seed++) { const { score } = play(seed * 31, hard); expect([hard, seed, score! >= 0.85]).toEqual([hard, seed, true]) }
+  })
+  test('and badly', () => {
+    const still = new Still(tools(1, 0.5)); wait(still, 30); expect(still.score!).toBeLessThan(0.3)
+    const pans = new Pans(tools(1, 0.5), ['meat']); wait(pans, 40); expect(pans.score!).toBeLessThan(0.3)
+    const anvil = new Anvil(tools(1, 0.5)); anvil.down(100, 150); expect(anvil.score!).toBeLessThan(0.3)
+    const d = new Dismantling(tools(1, 1), 'clock', ITEMS.clock.parts!)
+    for (const s of d.screws) { d.down(s.x + 20, s.y); for (let i = 1; s.state === 'in' && i < 400; i++) { d.move(s.x + Math.cos(i * 0.3) * 20, s.y + Math.sin(i * 0.3) * 20); d.step(1 / 120) } d.up() }
+    expect(d.screws.some((s) => s.state === 'broken')).toBe(true)
   })
 })

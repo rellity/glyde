@@ -39,9 +39,6 @@ const list = {
   jerky: item('Smoked meat', 11, 1, ['food'], 'Keeps for years. Chews like it, too.', { many: 'Smoked meat' }),
   tea: item('Herb tea', 9, 1, ['food', 'luxury', 'drink'], 'Tastes of a garden nobody remembers.', { many: 'Herb tea' }),
   fat: item('Cooking fat', 5, 1, ['food'], 'White, heavy, and good for everything.', { many: 'Cooking fat' }),
-  fries: item('Fried mushrooms', 10, 1, ['food'], 'They crunch. Nothing down here crunches.', { many: 'Fried mushrooms' }),
-  nuggets: item('Tunnel nuggets', 12, 1, ['food'], 'Fried, so nobody asks what it was.', { many: 'Tunnel nuggets' }),
-  dried: item('Freeze-dried meal', 19, 1, ['food', 'gear'], 'Weighs nothing. Add water, or do not.'),
   cola: item('Cola', 14, 1, ['luxury', 'drink'], 'Flat for 23 years. Still sweet.', { many: 'Colas' }),
   // Medicine.
   bandage: item('Bandage', 9, 1, ['medicine'], 'Boiled, dried, rolled.'),
@@ -95,11 +92,30 @@ const list = {
   rotor: item('Pump rotor', 175, 4, ['pump', 'metal'], 'Balanced to the width of a hair.'),
 }
 
-export type ItemId = keyof typeof list
+/** Food that can go through the fryer or the freeze-dryer, and is then something else. */
+export const FOODS = ['mushrooms', 'meat', 'can', 'stew'] as const
+export type Food = (typeof FOODS)[number]
+export type Way = 'fried' | 'dried'
+export type ItemId = keyof typeof list | `${Way}_${Food}`
+export const processed = (food: Food, way: Way): ItemId => `${way}_${food}`
+/** What it was made from. */
+export const madeOf = (id: ItemId): { food: Food; way: Way } | null => { const [way, food] = id.split('_'); return food ? { food: food as Food, way: way as Way } : null }
+for (const food of FOODS) {
+  const { name, value, tags } = list[food], plain = name.toLowerCase()
+  Object.assign(list, {
+    [processed(food, 'fried')]: item(`Fried ${plain}`, Math.round(value * 1.5 + 3), 1, [...tags], 'It crunches. Nothing down here crunches.', { many: `Fried ${plain}` }),
+    [processed(food, 'dried')]: item(`Freeze-dried ${plain}`, Math.round(value * 1.6 + 4), 0.3, [...tags, 'gear'], 'Weighs nothing. Travelers love it.', { many: `Freeze-dried ${plain}` }),
+  })
+}
 export const ITEMS = list as unknown as Record<ItemId, Item>
 export const ALL_ITEMS = Object.keys(list) as ItemId[]
 export const PUMP: readonly ItemId[] = ['controller', 'ceramic', 'rotor']
 
+/** What is worth imitating. */
+const FAKES: readonly string[] = ['painkiller', 'antibiotic', 'radtabs', 'stim', 'water', 'cola', 'shine', 'tea', 'smokes', 'ring', 'record', 'can', 'filter', 'soap', 'dust', 'pistol']
+export const canBeFake = (id: ItemId): boolean => FAKES.includes(id)
+/** What an imitation is worth, for those who know. */
+export const FAKE_WORTH = 0.15
 export const illegal = (id: ItemId): boolean => ITEMS[id].tags.includes('illegal')
 
 /** How good a piece is. */
@@ -117,5 +133,5 @@ const BY_TAG = new Map<Tag, ItemId[]>()
 for (const id of ALL_ITEMS) for (const tag of ITEMS[id].tags) BY_TAG.set(tag, [...(BY_TAG.get(tag) ?? []), id])
 export const withTag = (tag: Tag): readonly ItemId[] => BY_TAG.get(tag)!
 /** From cheapest: what can be eaten and drunk, and how much it helps beyond the hunger. */
-export const MEALS: readonly [ItemId, number][] = [['mushrooms', 0], ['meat', 0], ['can', 2], ['fries', 4], ['jerky', 3], ['nuggets', 5], ['stew', 6], ['dried', 5]]
+export const MEALS: readonly [ItemId, number][] = [['mushrooms', 0], ['meat', 0], ['can', 2], ['jerky', 3], ['stew', 6], ...FOODS.flatMap((f): [ItemId, number][] => [[processed(f, 'fried'), f === 'stew' ? 9 : 5], [processed(f, 'dried'), f === 'stew' ? 6 : 2]])]
 export const DRINKS: readonly [ItemId, number][] = [['dirty', -9], ['water', 0], ['tea', 4], ['cola', 5]]

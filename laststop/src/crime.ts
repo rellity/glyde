@@ -130,7 +130,8 @@ function fetched(s: State): Encounter {
 /** The black market is for friends. */
 export const invited = (s: State): boolean => s.cartel >= 1
 export const askPrice = (s: State, k: Stack): number => Math.round(worth(k.id, k.q) * (PUMP.includes(k.id) ? 1.5 : 1.15) * (1 - Math.max(0, s.cartel - 1) * 0.04))
-export const bidPrice = (s: State, k: Stack): number => Math.max(1, Math.floor(worth(k.id, k.q) * (illegal(k.id) ? 0.85 : 0.55) * (1 + s.cartel * 0.02)))
+/** For an imitation too: they know who to sell it to. */
+export const bidPrice = (s: State, k: Stack): number => Math.max(1, Math.floor(worth(k.id, k.q) * (k.seen ? 0.5 : 1) * (illegal(k.id) ? 0.85 : 0.55) * (1 + s.cartel * 0.02)))
 export function buyDark(s: State, k: Stack): boolean {
   const price = askPrice(s, k)
   if (!invited(s) || !s.market.includes(k) || s.chits < price) return false
@@ -141,7 +142,7 @@ export function buyDark(s: State, k: Stack): boolean {
   return true
 }
 export function sellDark(s: State, k: Stack): boolean {
-  if (!invited(s) || !take(s, k.id, 1, k.q, !!k.hot)) return false
+  if (!invited(s) || !take(s, k.id, 1, k.q, !!k.hot, !!k.seen)) return false
   s.chits += bidPrice(s, k)
   s.stats.earned += bidPrice(s, k)
   warm(s, 2)
@@ -208,7 +209,7 @@ export function nightCrime(s: State): void {
         // They know what is worth something.
         const k = [...s.stock].sort((a, b) => worth(b.id, b.q) - worth(a.id, a.q))[Math.floor(roll(s) ** 2 * s.stock.length)]
         if (PUMP.includes(k.id)) continue
-        take(s, k.id, 1, k.q, !!k.hot)
+        take(s, k.id, 1, k.q, !!k.hot, !!k.seen)
         put(gone, { ...k, n: 1 })
       }
       const chits = Math.round(s.chits * 0.2)

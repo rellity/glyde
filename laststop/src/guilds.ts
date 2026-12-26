@@ -1,7 +1,7 @@
 import type { EquipId } from './home'
 import type { ItemId } from './items'
 
-export type GuildId = 'junkers' | 'engineers' | 'stillhouse' | 'whitedoor' | 'hammerhall' | 'needlerow' | 'greenway' | 'watch' | 'ledger'
+export type GuildId = 'junkers' | 'engineers' | 'stillhouse' | 'whitedoor' | 'hammerhall' | 'needlerow' | 'greenway' | 'watch' | 'ledger' | 'appraisers'
 /** What the hands have to do for it. */
 export type Work = 'wiring' | 'dismantling' | 'still' | 'scale' | 'anvil' | 'needle' | 'pans'
 export interface Guild {
@@ -50,7 +50,11 @@ export const GUILDS: Record<GuildId, Guild> = {
   },
   ledger: {
     name: 'The Ledger', trade: 'Trading', color: '#d9b65a', keeper: 'Mr. Penny', fee: 30, lesson: 18, work: null,
-    about: 'Merchants who write everything down. Also about you.', brings: 'People settle for less, and you see through a bad piece more often.',
+    about: 'Merchants who write everything down. Also about you.', brings: 'People settle for less, and you may look closer without annoying anyone.',
+  },
+  appraisers: {
+    name: 'The Appraisers', trade: 'Appraisal', color: '#9d8bd0', keeper: 'Lady Loupe', fee: 40, lesson: 20, work: null,
+    about: 'Chalk sold as medicine, brass sold as gold. They see it, and now you can.', brings: 'You get a monocle, which grows with your skill. People pay you to look at their things.',
   },
 }
 export const ALL_GUILDS = Object.keys(GUILDS) as GuildId[]
@@ -107,9 +111,6 @@ export const RECIPES = {
 
   stew: recipe('greenway', 1, 'stew', 2, { mushrooms: 2, meat: 1, water: 1 }, 15),
   jerky: recipe('greenway', 1, 'jerky', 2, { meat: 2, charcoal: 1 }, 15, 1, 'smoker'),
-  fries: recipe('greenway', 2, 'fries', 3, { mushrooms: 3, fat: 1 }, 22, 1, 'fryer'),
-  nuggets: recipe('greenway', 2, 'nuggets', 3, { meat: 2, fat: 1 }, 26, 1, 'fryer'),
-  dried: recipe('greenway', 3, 'dried', 3, { stew: 2, water: 1 }, 45, 1, 'dryer'),
   tea: recipe('greenway', 2, 'tea', 3, { herbs: 1, water: 2 }, 22),
 } satisfies Record<string, Recipe>
 export type RecipeId = keyof typeof RECIPES
