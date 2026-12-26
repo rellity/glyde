@@ -20,7 +20,7 @@ export async function playNative(path: string | undefined, port: number, run = [
     for (const [name, blob] of files) await Bun.write(join(out, name === 'game.js' ? `game-${code + 1}.js` : name), blob)
     return ++code
   }
-  await Bun.write(join(out, 'glyde.js'), await buildEngine('native'))
+  for (const [name, blob] of await buildEngine('native')) await Bun.write(join(out, name), blob)
   await make()
 
   const link = makeLink(), panel = buildPanel()

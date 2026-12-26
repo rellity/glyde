@@ -413,7 +413,8 @@ files. Anything that cannot work on a GPU is an error that shows the line.
 | Text | Canvas | GDI; emoji have one color |
 | Images | anything the browser reads | PNG |
 | Sound | anything the browser reads | WAV, OGG and MP3 |
-| Gamepads | what the browser knows | XInput: Xbox controllers and their like |
+| Window, input, sound | the browser | SDL 3, which is inside of the .exe |
+| Gamepads | what the browser knows | all that SDL knows: Xbox, PlayStation, Switch and hundreds more |
 | Screen readers, find in page, selecting text, IME | yes, unless `mirror = false` | not yet |
 
 An Android app is the web version in a small app of its own: `glyde build android mygame`. Building one needs Java and the Android SDK,
@@ -421,7 +422,8 @@ running one a phone with WebGPU in its WebView. Without `--key` it is signed for
 
 Games import only `glyde`. The build adds one platform, and fails if any code of the other ends up in the result.
 In native games F11 and Alt+Enter switch to the full screen. `Window.width` and `Window.height` set the size of the window.
-The .exe is about 110 MB, nearly all of it Bun's runtime. It is not signed, so Windows may warn about it.
+The .exe is about 115 MB, nearly all of it Bun's runtime. At the first start it puts its `SDL3.dll` into `%APPDATA%/glyde/lib`, because
+Windows only loads libraries from real files. It is not signed, so Windows may warn about it.
 
 ## Commands
 

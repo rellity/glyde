@@ -18,7 +18,7 @@ A 2D game engine for the web (WebGPU) and Windows (Direct3D 11). Read `README.md
 
 ## Rules
 - Games are written in TypeScript only, shaders too. `core/math.ts` and the color functions have twins in `tool/shader.ts`: change both.
-- No runtime dependencies. Build and test tools are fine. Native code calls only DLLs that come with Windows.
+- No runtime dependencies. Build and test tools are fine. Native code calls DLLs that come with Windows, and SDL 3 (`native/sdl/`, the official file, unchanged). What SDL can do is not called from Windows directly. Offsets and numbers of SDL come from its headers: check them there when the version changes, and load it only through `sdl()`, because workers and tests import the same files.
 - Shared code imports nothing from `web/` or `native/`, and those nothing from each other.
 - The engine has no pattern for games, and recommends none. It calls the scene, and the scene calls the rest. Styles are examples in `site/src/styles`: nothing in there is exported by the engine. `tests/styles.test.ts` plays all eight, and they have to stay the same game.
 - Fields of the engine in `Group` and what extends it have symbols for names, so that games can use any name.

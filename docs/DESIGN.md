@@ -18,7 +18,14 @@ from a small generated file that imports one platform and the game. Tree shaking
 the list of files in the bundle and fails if one belongs to the other platform.
 
 Native means Direct3D 11, not 12 or Vulkan. For quads they draw the same picture, and 11 needs a tenth of the code.
-Everything is called through Bun's FFI. The DLLs are part of Windows, so nothing is shipped besides the .exe.
+Everything is called through Bun's FFI.
+
+The window, keys, mouse, gamepads, sound, microphone and clipboard come from SDL 3. Until the end of 2026 they were calls to `user32`, `winmm`
+and XInput, which worked, but only on Windows and only with Xbox controllers. Another system now needs a graphics layer and something that draws
+letters, and no third version of the rest. SDL can draw as well, but `d3d11.ts` was there and does more than its renderer. Text, films and MP3 still
+ask Windows. SDL is one file of 3 MB inside of the .exe. Windows only loads libraries from real files, so the first start puts it
+next to the saved games, and later ones compare it.
+
 Games write shaders in TypeScript. During the build `tool/shader.ts` compiles them to WGSL, and for Windows naga translates that to HLSL,
 which Windows compiles at the start. The compiler reads the syntax tree, so `+`, `if` and `for` mean what they always do. The usual
 alternative is to record calls such as `x.mul(2).add(1)`, which needs no compiler, but an `if` in it would silently do the wrong thing.
@@ -28,10 +35,12 @@ Only numbers, booleans and colors exist, and types follow from the values. The f
 Text is drawn by GDI at four times its size and shrunk. That gives smooth letters without hinting, with widths that
 grow evenly with the size, so the layout is the same at every pixel density.
 
-A browser does hit testing, focus and typing for the web version. `native/controls.ts` does them for Windows. It knows
+A browser does hit testing, focus and typing for the web version. `ui/controls.ts` does them for Windows. It knows
 only UI nodes, so it is tested without a window.
 
-A callback from Windows must return before the program can exit, so closing sets a flag that the main loop reads.
+While the player drags or resizes the window, Windows does not return from its own loop, and SDL waits in there. Its hook for messages still runs, so
+the game goes on from inside of it. That is the only part of `native/window.ts` that knows Windows, apart from the handle for Direct3D.
+Such a callback must return before the program can exit, so closing sets a flag that the main loop reads.
 
 ## The Android app
 The app is one Java file around a WebView, so it has everything of the web version, and there is no third renderer. It answers a made-up
@@ -69,8 +78,8 @@ repeat what the room makes out of one click, so it gets exactly that. Chrome nee
 MP3 is decoded by the codec that comes with Windows, through `msacm32`. There is none for OGG on every Windows, so `sound/vorbis.ts` reads it: three
 minutes in a second, with a break every 12 ms so that the window stays alive.
 
-A gamepad only shakes if it was used last. Many people have one on the desk while they use the keyboard. Windows lets the motors
-run until somebody stops them, so `native/xinput.ts` does that also when the window loses the focus or closes.
+A gamepad only shakes if it was used last. Many people have one on the desk while they use the keyboard. It also stops when the
+window loses the focus or closes.
 
 Each gamepad keeps values of its own, and the common `Input` has the most of all of them. So a game for one player does not have to
 know that there can be several. When the window loses the focus, nothing is held, but nobody has left either.

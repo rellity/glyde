@@ -6,7 +6,7 @@ export type { Pointer }
 export { ptr, read, toArrayBuffer }
 export const { i32, u32, i64_fast: i64, u64_fast: u64, ptr: P, void: VOID } = FFIType
 type Type = FFIType
-type Arg = number | bigint | Pointer | NodeJS.TypedArray | DataView | null
+type Arg = number | bigint | boolean | Pointer | NodeJS.TypedArray | DataView | null
 
 /** Functions of a DLL: `{ name: [arguments, result] }`. */
 export function library<const T extends Record<string, readonly [readonly Type[], Type]>>(file: string, functions: T) {

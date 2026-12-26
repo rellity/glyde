@@ -1,5 +1,5 @@
-// Runs a game in a window of its own on Windows: Direct3D 11, GDI for text and
-// winmm for sound, all called directly. Nothing from the web version is used.
+// Runs a game in a window of its own on Windows. SDL gives the window, input and sound; Direct3D 11 draws, and GDI
+// makes the letters. Nothing from the web version is used.
 
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
@@ -17,14 +17,15 @@ import { groundOf } from '../splash'
 import { DrawnSplash } from './splash'
 import { Controls } from '../ui/controls'
 import { Direct3D } from './d3d11'
-import { i32, library, P, wide } from './ffi'
+import { ascii } from './ffi'
 import { Pads, type DroppedFile } from '../input'
-import { XInput } from './xinput'
+import { Gamepads } from './gamepads'
+import { sdl, textAt } from './sdl'
 import { windowsFilm } from './film'
 import { HOME, windowsFiles } from './files'
 import { addFont, gdiMeasurer } from './gdi'
 import { readPng, writePng } from './png'
-import { recordSound, WaveOut } from './wave'
+import { recordSound, Speaker } from './speaker'
 import { clipboard, NativeWindow, readClipboard } from './window'
 
 const plain = shader((p) => p.color)
@@ -32,10 +33,10 @@ const plain = shader((p) => p.color)
 export { launch } from '../game'
 
 const LINES = 3 * 24
-const shell = () => library('shell32.dll', { ShellExecuteW: [[P, P, P, P, P, i32], P] })
+const PICTURES = 5
 
 class WindowsHost implements Host {
-  readonly sound = new WaveOut()
+  readonly sound = new Speaker()
   readonly renderer: Direct3D
   readonly inputs
   width = 0
@@ -53,7 +54,7 @@ class WindowsHost implements Host {
   private held = false
   private visible = true
   private focused = true
-  private gamepads = new XInput()
+  private gamepads = new Gamepads()
   private pads: Pads
 
   constructor(config: Window, private events: HostEvents) {
@@ -112,6 +113,7 @@ class WindowsHost implements Host {
     this.resize()
     this.renderer.start()
     this.sound.open()
+    this.gamepads.start()
     this.run()
   }
 
@@ -124,8 +126,7 @@ class WindowsHost implements Host {
       this.window.pump()
       if (this.quitting) { this.close(); process.exit(0) }
       const now = performance.now()
-      if (this.listening) this.pads.update(this.gamepads.read(now), now, this.window.focused)
-      this.gamepads.rest(this.window.focused ? now : Infinity)
+      if (this.listening) this.pads.update(this.gamepads.read(), now, this.window.focused)
       this.turn()
       // Drawing waits for the screen by itself. With nothing to draw, or nobody to see it, rest a little.
       if ((this.wanted || (this.splash && !this.listening)) && !this.window.minimized) setImmediate(loop)
@@ -141,6 +142,7 @@ class WindowsHost implements Host {
     if (visible !== this.visible || focused !== this.focused) {
       this.visible = visible
       this.focused = focused
+      if (!focused) this.gamepads.rest()
       this.events.watched(visible, focused)
     }
     // Without new sound to play it falls silent, and later goes on from there.
@@ -176,18 +178,18 @@ class WindowsHost implements Host {
 
   rumble(strength: number, seconds: number, player: number | null): void {
     const only = player === null ? null : this.pads.idOf(player)
-    if (only !== undefined) this.gamepads.rumble(strength, performance.now() + seconds * 1000, only)
+    if (only !== undefined) this.gamepads.rumble(strength, seconds, only)
   }
   setCursor(cursor: SystemCursor | CursorPixels): void { this.window.setCursor(cursor) }
   async lock(on: boolean): Promise<boolean> { return this.window.lock(on) }
-  screens(): Screen[] { return this.window.screens.map(({ inner: _, ...screen }) => screen) }
+  screens(): Screen[] { return this.window.screens }
   toScreen(index: number): void { this.window.toScreen(index) }
   readonly canFullscreen = true
   setFullscreen(on: boolean): void { this.window.setFullscreen(on) }
 
   close(): void {
     this.closed = true
-    this.gamepads.rest(Infinity)
+    this.gamepads.rest()
     this.sound.close()
     this.window.close()
   }
@@ -228,13 +230,13 @@ setPlatform({
     return Uint8Array.from(writePng(width, height, plain))
   },
   async save(name, bytes) {
-    const folder = join(process.env.USERPROFILE ?? '.', 'Pictures', basename(process.execPath).replace(/\.exe$/i, ''))
+    const folder = join(textAt(sdl().SDL_GetUserFolder(PICTURES)) || '.', basename(process.execPath).replace(/\.exe$/i, ''))
     mkdirSync(folder, { recursive: true })
     writeFileSync(join(folder, name), bytes)
     return join(folder, name)
   },
-  // Web addresses only: Windows would start a program just as happily.
-  openLink: (url) => { if (/^https?:\/\//.test(url)) shell().ShellExecuteW(null, wide('open'), wide(url), null, null, 1) },
+  // Web addresses only: the system would start a program just as happily.
+  openLink: (url) => { if (/^https?:\/\//.test(url)) sdl().SDL_OpenURL(ascii(url)) },
   image: async (path) => readPng(await load(path)),
   font: async (path, name) => addFont(name, await load(path)),
   record: recordSound,

@@ -162,14 +162,14 @@ export async function build(options: BuildOptions): Promise<{ files: Map<string,
   return { files, report: report + (notes && `\n  ${notes}`), notes }
 }
 
-/** The engine for `buildGame`, with what swaps code. */
-export async function buildEngine(target: Target): Promise<Blob> {
+/** The engine for `buildGame`, with what swaps code. Comes first, and then the files it needs next to it. */
+export async function buildEngine(target: Target): Promise<Map<string, Blob>> {
   const result = await Bun.build({
     ...DEVELOPING, entrypoints: [join(ENGINE, `dev/${target}.ts`)], target: target === 'web' ? 'browser' : 'bun',
-    plugins: [glyde({ root: ENGINE, target, dev: true })],
+    plugins: [glyde({ root: ENGINE, target, dev: true })], naming: { entry: 'glyde.[ext]', asset: '[name]-[hash].[ext]' },
   } as Bun.BuildConfig)
   if (!result.success) throw new AggregateError(result.logs, 'The build failed')
-  return result.outputs[0]
+  return new Map(result.outputs.map((o) => [basename(o.path), o]))
 }
 /** The page with the tools: `dev/panel.ts` in an empty page. */
 export async function buildPanel(): Promise<Blob> {

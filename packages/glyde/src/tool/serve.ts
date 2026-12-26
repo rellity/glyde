@@ -27,7 +27,7 @@ export async function serve(path: string, port: number): Promise<Bun.Server<Peer
   const make = async (): Promise<boolean> => {
     const before = problem
     try {
-      engine ??= await buildEngine('web')
+      engine ??= (await buildEngine('web')).get('glyde.js')!
       const made = await buildGame(root, 'web'), now = await made.get('game.js')!.text()
       // Pictures of the versions before may still be on their way.
       files = new Map([...files, ...made])

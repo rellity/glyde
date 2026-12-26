@@ -377,8 +377,14 @@ describe('the build', () => {
       const { files } = await build({ root: 'battle', target })
       return files.get('game.js')!.text()
     }))
-    for (const word of ['d3d11', 'user32', 'bun:ffi', 'SV_Position', 'waveOut']) { expect(web).not.toContain(word); expect(native).toContain(word) }
+    for (const word of ['d3d11', 'gdi32', 'bun:ffi', 'SV_Position', 'SDL_PollEvent']) { expect(web).not.toContain(word); expect(native).toContain(word) }
     for (const word of ['requestAdapter', 'createElement', 'AudioContext', 'textureLoad']) { expect(native).not.toContain(word); expect(web).toContain(word) }
+  })
+  test('brings SDL along, as it was released', async () => {
+    const { files } = await build({ root: 'battle', target: 'native' })
+    const dll = [...files].find(([name]) => name.endsWith('.dll'))![1]
+    expect(new Bun.CryptoHasher('sha256').update(await dll.arrayBuffer()).digest('hex')).toBe('6cffcf8abea2d0368ac7685e1e9bdf02a4f8d02bc33f623801f5898de70c9aa1')
+    expect([...(await build({ root: 'battle', target: 'web' })).files.keys()].filter((name) => name.endsWith('.dll'))).toEqual([])
   })
   test('fails if a game brings in the other platform', async () => {
     const { mkdtemp, mkdir, rm, writeFile } = await import('node:fs/promises')
