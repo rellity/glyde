@@ -139,8 +139,18 @@ export function paintUI(root: UINode, quads: Quads, atlas: Atlas, dpr: number, i
       for (const c of n.items()) visit(c, x, y - n.scrollY, inside, alpha, ink)
     } else for (const c of n.items()) visit(c, ox, oy, clip, alpha, ink)
   }
+  /** Colors go down from parents, also to what lies over them. */
+  const inkOf = (n: UINode | null): Color => {
+    for (; n; n = n.parent) if (n.style.color !== undefined) return paintColor(n.paint, 4)
+    return INK
+  }
+  const showRings = () => { for (const ring of rings.splice(0)) ring() }
+  const { layers } = root
+  root.layers = []
   visit(root, 0, 0, NO_CLIP, 1, INK)
+  root.layers = layers
   // Last, so that neighbours do not cover them.
-  for (const ring of rings) ring()
+  showRings()
+  for (const l of layers) { visit(l, 0, 0, NO_CLIP, 1, inkOf(l.parent)); showRings() }
   return fits
 }

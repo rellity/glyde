@@ -5,7 +5,7 @@ import { faceOf, type Font } from '../font'
 import { channels, color, type Color, type ColorInput } from '../core/color'
 import { Shader } from '../gpu/shader'
 import type { Sheet } from '../gpu/sheet'
-import { Box, Input, Picture, Text, type UINode } from '../ui/node'
+import { Box, Button, Input, Picture, Text, type UINode } from '../ui/node'
 import { edges, Slice, type Style } from '../ui/style'
 
 const n = (v: number) => String(+v.toFixed(2))
@@ -102,6 +102,13 @@ export class HtmlWriter {
       rules.push(`display:flex;flex-direction:${direction}`, `align-items:${s.align === 'center' ? 'center' : s.align === 'end' ? 'flex-end' : s.align === 'stretch' ? 'stretch' : 'flex-start'}`)
       if (s.justify && s.justify !== 'start') rules.push(`justify-content:${s.justify === 'between' ? 'space-between' : s.justify === 'end' ? 'flex-end' : 'center'}`)
       if (s.gap) rules.push(`gap:${n(s.gap)}px`)
+    }
+    if (node instanceof Button && node.range) {
+      // Its parts are where the layout has put them, which no style says.
+      const [track, bar, knob] = node.items(), at = n(node.range.at()), wide = `(100% - ${n(knob.size[0])}px)*${at}`
+      const put = (part: UINode, more: string) => this.node(part, 'stack', 'row').replace('style="', `style="${more};`)
+      const moved = put(bar, '').replace('width:0px', `width:calc(${wide} + ${n(knob.size[0] / 2)}px)`)
+      return `<div style="${escape(rules.join(';'))}">${put(track, '')}${moved}${put(knob, `margin-left:calc(${wide})`)}</div>`
     }
     return `<div style="${escape(rules.join(';'))}">${node.items().map((c) => this.node(c, direction === 'stack' ? 'stack' : 'flex', direction)).join('')}</div>`
   }

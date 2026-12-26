@@ -274,6 +274,16 @@ frame. The first version avoided this by moving the canvas with the page, which 
 With `web.mirror` set to `false` none of this is there, and `ui/controls.ts` does it, the same code as on Windows. One hidden
 input remains: only an element can call the keyboard of a phone or an IME. It edits the text, and the engine draws it.
 
+## Sliders, lists and dialogs
+- **They are made of boxes and buttons,** so there is little that has to exist twice. What they needed was given to every element: what else a screen
+  reader should know, keys that an element takes for itself, being left out by Tab, and lying over everything.
+- **A slider is a real one in the page,** but the engine works out where the pointer is on it. Browsers count from the middle of a knob whose size we do not know.
+- **What lies over everything is laid out against the screen, not where it stands in the tree.** So the list of a dropdown is not cut off by the box that scrolls it.
+  In the page the rest is `inert`, and without the page `Controls` looks for nothing outside of the top one.
+- **While something is open, the scene hears no keys.** Otherwise Escape would close a dialog and pause the game at once.
+- **Arrows on a slider change it, and those along a row of tabs choose.** Up and down still leave, or a gamepad could not get past.
+- **They take anything with a `value`,** because many games keep their settings in one object, and would need a second copy in signals.
+
 ## New code in a running game
 The usual way, one module after the other with a boundary that accepts, does not fit: a class, a table of data and a function are held by
 things, by scenes and by callbacks, which would all keep the old ones. So `tool/hot.ts` makes every name at the top of a

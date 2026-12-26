@@ -116,6 +116,8 @@ export class Game {
       },
       key: (code, down) => {
         // Holding a key down repeats it.
+        // What is open over the game has the keys to itself.
+        if (down && this.root.layers.length) return
         const fresh = down && !this.input.down(code) && !this.closing
         if (down) this.pad = false
         if (down && !this.closing) this.input.press(code)
@@ -127,6 +129,7 @@ export class Game {
       blur: () => this.input.clear(),
       pads: (numbers) => { this.input.connected(numbers); this.wake() },
       pad: (code, value, player = 0) => {
+        if (this.root.layers.length) value = 0
         const fresh = value >= 0.5 && !this.input.player(player).down(code) && !this.closing
         if (value >= 0.5) this.pad = true
         this.input.pad(code, this.closing ? 0 : value, player)
@@ -154,7 +157,7 @@ export class Game {
         if (!this.closing) { scene.wheel(this.point(1, x, y, -1, 0, 0), dy || dx); this.wake() }
         return true
       },
-      typed: (text) => { if (!this.closing) { this.scene.typed(text); this.wake() } },
+      typed: (text) => { if (!this.closing && !this.root.layers.length) { this.scene.typed(text); this.wake() } },
       takesFiles: () => this.scene.dropped !== Scene.prototype.dropped,
       dropped: (files, x, y) => { this.scene.dropped(files, this.point(1, x, y, -1, 0, 0)); this.wake() },
       locked: (on) => { this.pointerLocked.value = on },
@@ -560,7 +563,10 @@ export class Game {
     for (const n of [...animating]) if (!n.animate(dt)) animating.delete(n)
     flush()
     if (this.layoutDirty) {
+      const before = this.root.layers.length
       layout(this.root, scene.camera.width, scene.camera.height)
+      // Nobody keeps walking behind a dialog.
+      if (!before && this.root.layers.length) this.input.clear()
       this.host.sync(this.root)
       this.layoutDirty = false
       this.paintDirty = true

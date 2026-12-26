@@ -1,8 +1,8 @@
 // The parts that the menus are made of.
 
-import { button, column, heading, row, signal, style, text, type Child, type Signal, type Value } from 'glyde'
+import { button, checkbox, column, dropdown, heading, row, signal, slider, style, text, type Child, type Signal, type Value, type Writable } from 'glyde'
 import { weathers } from './rules'
-import { change, settings, type Weather } from './store'
+import { change, settings, type Settings, type Weather } from './store'
 
 export const CREAM = '#f7ebcf', AMBER = '#ffb52e', INK = '#04100f'
 export const SERIF = 'Georgia, "Times New Roman", serif'
@@ -37,32 +37,29 @@ const small = style({
 const Line = (name: string, control: Child) =>
   row({ width: 'grow', justify: 'between', align: 'center', gap: 12 }, [text(name, body), control])
 
-const Volume = (name: string, key: 'sound' | 'music', heard: () => void) => {
-  const level = () => Math.round(settings.value[key] * 5)
-  const set = (by: number) => { change({ [key]: Math.max(0, Math.min(5, level() + by)) / 5 }); heard() }
-  return Line(name, row({ gap: 8, align: 'center' }, [
-    button(small, () => set(-1), '−').label(`${name}: quieter`).disabled(() => level() === 0),
-    row({ gap: 4 }, [1, 2, 3, 4, 5].map((n) => column(() => ({ width: 9, height: 20, radius: 2, fill: level() >= n ? AMBER : '#f7ebcf2e' }))))
-      .role('img').label(() => `${name}: ${level()} of 5`),
-    button(small, () => set(1), '+').label(`${name}: louder`).disabled(() => level() === 5),
-  ]))
-}
-
+/** One of the settings, for a control to change. */
+const setting = <K extends keyof Settings>(key: K, then: () => void = () => {}): Writable<Settings[K]> => ({
+  get value() { return settings.value[key] },
+  set value(v) { if (v !== settings.peek()[key]) { change({ [key]: v }); then() } },
+})
+const Volume = (name: string, key: 'sound' | 'music', heard?: () => void) =>
+  Line(name, slider(setting(key, heard), { width: 180 }, {
+    step: 0.1, say: (v) => `${Math.round(v * 100)} percent`, track: { fill: '#f7ebcf2e' }, bar: { fill: AMBER }, knob: { fill: CREAM },
+  }).label(name))
 const Switch = (name: string, key: 'shake' | 'flashes' | 'tv') =>
-  Line(name, button([small, { minWidth: 64 }], () => change({ [key]: !settings.peek()[key] }), () => (settings.value[key] ? 'On' : 'Off'))
-    .label(() => `${name}: ${settings.value[key] ? 'on' : 'off'}`))
+  checkbox(setting(key), name, [body, { width: 'grow', padding: [3, 0] }], { box: { fill: '#f7ebcf24' }, checked: { fill: AMBER, color: INK } })
 
 export const Options = (back: () => void, heard: () => void) =>
   column([panel, { width: 'grow', maxWidth: 440 }], [
     heading(2, 'Options', [title, { size: 30 }]),
     Volume('Sounds', 'sound', heard),
-    Volume('Music', 'music', () => {}),
+    Volume('Music', 'music'),
     Switch('Shaking', 'shake'),
     Switch('Bright flashes', 'flashes'),
     Switch('Old television', 'tv'),
-    Line('Weather', row({ gap: 4 }, (Object.keys(weathers) as Weather[]).map((id) =>
-      button(() => [small, settings.value.weather === id && { fill: AMBER, color: INK, hover: { fill: AMBER } }], () => change({ weather: id }), weathers[id].name)
-        .label(() => `Weather: ${weathers[id].name}${settings.value.weather === id ? ', chosen' : ''}`)))),
+    Line('Weather', dropdown(setting('weather'), Object.fromEntries(Object.entries(weathers).map(([id, w]) => [id, w.name])) as Record<Weather, string>, [small, { minWidth: 130 }], {
+      list: { fill: '#0b201e', color: CREAM, border: { width: 2, color: '#f7ebcf40' } }, chosen: { fill: AMBER, color: INK, hover: { fill: AMBER }, focus: { fill: AMBER } },
+    }).label('Weather')),
     text('Shades are quicker and tougher in a storm. A change counts for the shades that come after it.', { size: 14, lineHeight: 1.4, color: '#f7ebcfb8' }),
     button([small, { width: 'grow', padding: 11 }], back, 'Back').autoFocus(),
   ]).arrows()

@@ -1,13 +1,15 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
 import { deflateSync } from 'node:zlib'
 import {
-  Audio, button, color, column, flush, Group, input, placeOf, Rect, row, Scene, signal, simulate, span, stack, synth, text, tween, type UINode,
+  Audio, box, button, checkbox, color, column, dialog, dropdown, flush, Group, heading, input, placeOf, Rect, row, Scene, signal, simulate, slider, span, stack, synth, tabs, text, tween, type UINode,
 } from '../packages/glyde/src'
 import { Quads, STRIDE } from '../packages/glyde/src/gpu/quads'
 import { Controls } from '../packages/glyde/src/ui/controls'
+import type { Button } from '../packages/glyde/src/ui/node'
 import { readPng } from '../packages/glyde/src/native/png'
 import { Mixer } from '../packages/glyde/src/sound/mixer'
 import { readWav } from '../packages/glyde/src/sound/wav'
+import { HtmlWriter } from '../packages/glyde/src/tool/html'
 import { build } from '../packages/glyde/src/tool/build'
 import { layout } from '../packages/glyde/src/ui/layout'
 import { setMeasurer } from '../packages/glyde/src/ui/text'
@@ -326,6 +328,83 @@ describe('native controls', () => {
     expect(presses).toBe(0)
     c.pointer('down', 20, 80, 0, 6, false); c.pointer('up', 20, 82, 0, 6, false)
     expect([presses, list.scrollY]).toEqual([1, 50])
+  })
+  test('a slider is dragged, moved with keys, and stays on its steps', () => {
+    const v = signal(0.5), s = slider(v, { width: 120, height: 20 }, { min: 0, max: 1, step: 0.1 })
+    const next = button({}, () => {}, 'Next')
+    const { c, sync } = setup(column({}, [s, next]).arrows())
+    c.pointer('down', 10, 10); expect(v.value).toBe(0)
+    // Also far above it, and past its end.
+    c.pointer('move', 60, 200); expect(v.value).toBe(0.5)
+    c.pointer('move', 900, 10); expect(v.value).toBe(1)
+    c.pointer('up', 70, 10); expect(v.value).toBe(0.6)
+    c.setFocus(s)
+    c.key('ArrowLeft'); c.key('ArrowLeft'); c.key('ArrowLeft'); expect(v.value).toBe(0.3)
+    expect([c.navigate('ArrowRight'), v.value]).toEqual([true, 0.4])
+    c.key('End'); expect(v.value).toBe(1); sync()
+    expect([s.children[2].pos[0], s.children[1].size[0]]).toEqual([100, 110])
+    c.key('ArrowDown'); expect(c.focus.node).toBe(next)
+  })
+  test('a finger that starts on a slider can still scroll', () => {
+    const v = signal(0.5), list = column({ width: 120, height: 60, scroll: true }, [slider(v, { width: 120, height: 40 }), box({ height: 200 })])
+    const { c } = setup(stack({}, [list]))
+    c.pointer('down', 20, 30, 0, 5, false); c.pointer('move', 22, 5, 0, 5, false); c.pointer('up', 22, 5, 0, 5, false)
+    expect([v.value, list.scrollY]).toEqual([0.5, 25])
+    list.scrollY = 0
+    c.pointer('down', 20, 30, 0, 5, false); c.pointer('move', 60, 32, 0, 5, false); c.pointer('move', 110, 0, 0, 5, false); c.pointer('up', 110, 0, 0, 5, false)
+    expect([v.value, list.scrollY]).toEqual([1, 0])
+  })
+  test('a page before the game has a slider in the same place', () => {
+    const ui = stack({}, slider(signal(0.25), { width: 'grow' }))
+    layout(ui, 400, 300)
+    const html = new HtmlWriter((u) => u).write(ui)
+    expect(html).toContain('width:calc((100% - 20px)*0.25 + 10px)')
+    expect(html).toContain('margin-left:calc((100% - 20px)*0.25)')
+  })
+  test('a checkbox turns something on and says so', () => {
+    const v = signal(false), b = checkbox(v, 'Music')
+    const { c, sync } = setup(column({}, b))
+    c.setFocus(b); c.key('Space'); sync()
+    expect([v.value, b.ariaRole, b.ariaMore.get('checked')]).toEqual([true, 'checkbox', 'true'])
+  })
+  test('arrows choose a tab, Tab stops once, and the arrows go on below', () => {
+    const v = signal('b'), bar = tabs(v, { a: 'A', b: 'B', c: 'C' }), under = button({}, () => {}, 'Under')
+    const { c, sync } = setup(column({}, [bar, under]).arrows())
+    c.key('Tab'); expect(v.value).toBe('b')
+    c.key('ArrowRight'); sync(); expect(v.value).toBe('c')
+    c.key('ArrowDown'); expect([c.focus.node, v.value]).toEqual([under, 'c'])
+    // Coming back does not choose another one.
+    c.key('ArrowUp'); expect([(c.focus.node as Button).isStop, v.value]).toEqual([true, 'c'])
+    c.key('Tab'); expect(c.focus.node).toBe(under)
+  })
+  test('a dropdown opens over everything, and gives the focus back', () => {
+    const v = signal(2), d = dropdown(v, [[1, 'One'], [2, 'Two'], [3, 'Three']])
+    let behind = 0
+    const all = column({}, [column({ height: 60, scroll: true }, d), button({}, () => { behind++ }, 'Behind')])
+    const { c, sync } = setup(all)
+    c.setFocus(d, true); c.key('Enter'); sync()
+    expect([all.layers.length, c.focus.node!.ariaRole, c.focus.node!.ariaMore.get('selected')]).toEqual([1, 'option', 'true'])
+    // Its list is right under it, not cut off by what it is in.
+    expect(c.focus.node!.parent!.pos[1]).toBe(d.size[1] + 4)
+    c.key('ArrowDown'); sync()
+    c.key('Enter'); sync()
+    expect([v.value, all.layers.length, c.focus.node]).toEqual([3, 0, d])
+    // A press next to it only closes it.
+    c.key('Enter'); sync(); c.pointer('down', 390, 290); sync()
+    expect([v.value, all.layers.length, behind]).toEqual([3, 0, 0])
+  })
+  test('while a dialog is open, nothing behind it can be reached', () => {
+    const open = signal(false), got: string[] = []
+    const opener = button({ width: 400, height: 300 }, () => { open.value = true }, 'Open')
+    const all = box({ color: '#123' }, [opener, dialog(open, {}, () => [heading(2, 'Leave?'), button({}, () => got.push('yes'), 'Yes'), button({}, () => { open.value = false }, 'No')])])
+    const { c, sync } = setup(all)
+    c.setFocus(opener, true); c.navigate('Enter'); sync()
+    const [layer] = all.layers, panel = layer.children[0]
+    expect([panel.ariaRole, panel.ariaLabel, (c.focus.node as Button).parent]).toEqual(['dialog', 'Leave?', panel])
+    c.key('Tab'); c.key('Tab'); expect(c.focus.node!.parent).toBe(panel)
+    c.navigate('Enter'); expect(got).toEqual(['yes'])
+    expect(c.navigate('Escape')).toBe(true); sync()
+    expect([open.value, c.focus.node, c.navigate('Escape')]).toEqual([false, opener, false])
   })
   test('Tab and arrows move the focus, and Enter presses', () => {
     const pressed: string[] = []

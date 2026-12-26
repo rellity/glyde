@@ -1,4 +1,4 @@
-import { Box, Button, type Input, Picture, Text, type UINode } from './node'
+import { Box, Button, type Input, Layer, Picture, Text, type UINode } from './node'
 
 /** What has the keyboard, for hosts where the engine draws it. */
 export interface Focus {
@@ -14,11 +14,17 @@ export type InkInput = (input: Input, css: string) => void
 
 /** Does this element matter on its own, and not only through its children? */
 export const isElement = (n: UINode): boolean =>
-  !(n instanceof Box || n instanceof Picture) || n instanceof Button || n.style.scroll === true || n.style.fill !== undefined ||
+  !(n instanceof Box || n instanceof Picture) || n instanceof Button || n instanceof Layer || n.style.scroll === true || n.style.fill !== undefined ||
   Boolean(n.ariaLabel || n.ariaRole) || (n instanceof Box && n.hasArrows)
 
 /** Does it catch the pointer, so that the world behind it does not get it? */
 export const isSolid = (n: UINode): boolean => isElement(n) && (!(n instanceof Text) || n.isSelectable)
+
+/** How far along a slider a place on the screen is. The knob is the last of its parts, and its middle follows. */
+export function slideTo(n: Button, x: number): number {
+  const knob = n.children.at(-1)?.size[0] ?? 0
+  return Math.max(0, Math.min(1, (x - n.onScreen()[0] - knob / 2) / Math.max(1, n.size[0] - knob)))
+}
 
 /** The nearest of some places in the direction of an arrow key. */
 export function nearest<T>(key: string, from: readonly [x: number, y: number], places: readonly { item: T; x: number; y: number }[]): T | null {

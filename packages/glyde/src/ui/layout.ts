@@ -2,7 +2,7 @@
 // width. Each axis goes bottom-up for content sizes and top-down for real ones.
 
 import { faceOf } from '../font'
-import { Box, Input, Text, type Span, type UINode } from './node'
+import { Box, Group, Input, Layer, Text, type Span, type UINode } from './node'
 import { edges, type Style } from './style'
 import { breakLines, textWidths, type FontSpec } from './text'
 
@@ -165,10 +165,32 @@ function position(n: UINode): void {
   }
   n.scrollY = n.style.scroll ? Math.max(0, Math.min(n.scrollY, n.content - n.size[1])) : 0
   for (const c of items) position(c)
+  n.arrange()
+}
+
+/** Everything that lies over the rest, in the order in which it is drawn. */
+function layersIn(n: UINode, out: Layer[] = []): Layer[] {
+  for (const c of n.children) {
+    if (c instanceof Layer) out.push(c)
+    layersIn(c, out)
+  }
+  return out
 }
 
 export function layout(root: UINode, width: number, height: number): void {
-  fonts(root, DEFAULT_FONT)
+  root.layers = []
+  whole(root, DEFAULT_FONT, width, height)
+  const layers = layersIn(root)
+  for (const l of layers) {
+    let from = l.parent!
+    while (from instanceof Group) from = from.parent!
+    whole(l, from.font, width, height)
+  }
+  root.layers = layers
+}
+
+function whole(root: UINode, font: FontSpec, width: number, height: number): void {
+  fonts(root, font)
   measureAxis(root, 0)
   root.size[0] = width
   sizeAxis(root, 0)

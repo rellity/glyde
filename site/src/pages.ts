@@ -3,6 +3,7 @@ import { classes, closures, composition, ecs, functional, listening, machine as 
 import { Balls } from './demos/balls'
 import { Boxes } from './demos/boxes'
 import { Buttons } from './demos/buttons'
+import { Options } from './demos/options'
 import { Badge } from './demos/badge'
 import { Cabin } from './demos/cabin'
 import { Climb } from './demos/climb'
@@ -35,6 +36,7 @@ import { Tilt } from './demos/tilt'
 import balls from './demos/balls.ts?source'
 import boxes from './demos/boxes.ts?source'
 import buttons from './demos/buttons.ts?source'
+import options from './demos/options.ts?source'
 import badge from './demos/badge.ts?source'
 import cabin from './demos/cabin.ts?source'
 import climb from './demos/climb.ts?source'
@@ -426,8 +428,12 @@ const entries: Entry[] = [
     body: [
       'Some things are easier to draw again in every frame than to keep as things: a health bar, an aiming line, a small map. Give your scene a method `draw`. It gets a `Pen`, and draws over everything in the world:',
       { code: "class Hunt extends Scene {\n  hero = this.add(new Circle(8, '#fff'))\n  health = 0.7\n  draw(g: Pen) {\n    const { x, y } = g.place(this.hero)    // where it is in this frame\n    g.rect(x, y - 30, 40, 5, '#00000080', { radius: 2 })\n    g.rect(x - 20 + this.health * 20, y - 30, this.health * 40, 5, '#5ad17a', { radius: 2 })\n    g.line([x, y, x + 80, y], '#ffffff80', { width: 2 })\n    g.text('Run!', x, y - 44, { size: 14 })\n  }\n}" },
-      'x and y are always the middle. There is also `circle`, `polygon`, `image` for a frame of a sheet, and `mesh`. To draw between other things, use a `Drawing`. 0, 0 is then its place, and it turns along:',
+      'x and y are always the middle. There is also `circle`, `oval`, `polygon`, `image` for a frame of a sheet, and `mesh`. To draw between other things, use a `Drawing`. 0, 0 is then its place, and it turns along:',
       { code: "scene.add(new Drawing((g) => g.circle(0, 0, 8, '#ffd60a'), { x: 40, z: 1 }))" },
+      { h: 'Round shapes' },
+      'With `curve` you draw what is not made of straight lines. It goes softly through all of its points, so a few are enough for a leaf, a cloud or a face. `border` puts a line around it, and `to` lets the color change from top to bottom. Both work for `polygon` and `oval` too:',
+      { code: "class Leaf extends Scene {\n  draw(g: Pen) {\n    g.curve([0, -40, 26, -8, 0, 40, -26, -8], '#7ac74f', { to: '#3f8f3a', border: '#1d3b1e', borderWidth: 3 })\n    g.line([0, -26, 3, 0, 0, 34], '#1d3b1e', { width: 2, round: true })\n    g.oval(8, -12, 10, 5, '#ffffff60', { rotation: 0.6 })\n  }\n}" },
+      'A `line` has `round` and `border` as well. For things that take points, such as `Polygon` and `Ground`, `curved(points)` gives you the points of the curve.',
       { h: 'Places, masks and blending' },
       'These three take a function, and count for everything that it draws:',
       { code: "class Cave extends Scene {\n  draw(g: Pen) {\n    g.at({ x: 100, rotation: 0.5, scale: 2 }, () => g.rect(0, 0, 10, 10, '#fff'))\n\n    // dark everywhere, except around the lamp\n    g.mask((m) => m.circle(0, 0, 80, '#fff'), () => g.rect(0, 0, 900, 900, '#000000d0'), { outside: true })\n\n    // blue evening light\n    g.blend('multiply', () => g.rect(0, 0, 900, 900, '#8090d0'))\n  }\n}" },
@@ -779,6 +785,32 @@ const entries: Entry[] = [
     demo: Counter, hint: 'Press the buttons, also with Tab and Enter.', note: 'The dots are an `each`, and the sentence is a `when`.', source: [counter],
   },
   {
+    id: 'controls', group: 'Interface', title: 'Sliders, lists and dialogs',
+    lead: 'What an options screen needs. All of it works with the mouse, fingers, keys, gamepads and screen readers.',
+    body: [
+      { code: "const volume = signal(0.8), music = signal(true)\nconst level = signal<'easy' | 'hard'>('easy')\n\nconst Options = () => column({ gap: 12 }, [\n  slider(volume, { width: 200 }, { step: 0.1 }).label('Volume'),\n  checkbox(music, 'Music'),\n  dropdown(level, { easy: 'Easy', hard: 'Hard' }).label('Level'),\n]).arrows()" },
+      'Each of them changes a signal, and follows it when something else changes it.',
+      { list: [
+        ['slider(value, style, options)', 'A number between `min` and `max`, which are 0 and 1 if you say nothing. `step` keeps it on certain values. `say` is what screen readers say for one, such as `(v) => `${v} percent``.'],
+        ['checkbox(value, label, style, options)', 'On or off.'],
+        ['tabs(value, choices, style, options)', 'A row of names, of which one is chosen. Show what belongs to it with `swap(() => value.value, …)`.'],
+        ['dropdown(value, choices, style, options)', 'Shows what is chosen, and the others when it is pressed. Its list lies over everything, and opens upwards if there is no room below.'],
+      ] },
+      'Choices are `{ easy: \'Easy\' }`, or `[[1080, \'Full HD\'], [2160, \'4K\']]` for values that are not strings. A function works too, for a list that changes. `.disabled()` and `.autoFocus()` are there as for every button.',
+      { h: 'Dialogs' },
+      { code: "const asks = signal(false)\n\nconst Leave = () => dialog(asks, { maxWidth: 320 }, () => [\n  heading(2, 'Leave the game?'),\n  row({ gap: 8 }, [\n    button({}, () => { asks.value = false }, 'Stay'),\n    button({}, () => location.reload(), 'Leave'),\n  ]),\n])" },
+      'Put it anywhere in your interface: it covers the whole screen. While it is open, nothing behind it can be pressed, and the scene gets no keys. Your world still moves, so set `paused` if it should not. Escape, B on a gamepad and a press next to it close it, except with `stays: true`. Then the focus goes back to where it was.',
+      { h: 'Your own look' },
+      'The parts take styles: `track`, `bar` and `knob` of a slider, `box` and `checked` of a checkbox, `option`, `chosen` and `list` of the others, and `behind` of a dialog.',
+      { h: 'Settings in one object' },
+      'A control takes anything with a `value` that can be read and written. So it can also change one part of a larger signal:',
+      { code: "const settings = signal({ sound: 1, music: 0.5 })\nconst setting = (key: 'sound' | 'music') => ({\n  get value() { return settings.value[key] },\n  set value(v: number) { settings.value = { ...settings.value, [key]: v } },\n})\n\nconst Music = () => slider(setting('music')).label('Music')" },
+      { h: 'Controls of your own' },
+      '`.role()` and `.aria()` tell screen readers what a button of yours is, and how it is now: `button(…).role(\'switch\').aria(\'checked\', () => on.value)`.',
+    ],
+    demo: Options, hint: 'Drag, or use Tab, the arrow keys and Escape.', note: 'The dialog is over the whole page, also outside of this example.', source: [options],
+  },
+  {
     id: 'layout', group: 'Interface', title: 'Layout',
     lead: 'Boxes in rows, columns and stacks. If you know flexbox, you know most of it.',
     body: [
@@ -1105,7 +1137,8 @@ const entries: Entry[] = [
         ['Light, LightOptions, Sight', 'Lamps, and whose eyes count.'],
         ['Line, LineOptions, Trail, TrailOptions', 'Lines, and what fast things leave behind.'],
         ['Polygon, PolygonOptions', 'Filled shapes with any number of corners, and the ground of hills.'],
-        ['Pen, Drawing, PenFill, PenImage, PenText, PenPlace, BlendMode', 'Drawing by hand, for a scene or for one thing in it, and the options for it.'],
+        ['curved', 'The same points as a soft curve, for whatever takes points.'],
+        ['Pen, Drawing, PenFill, PenShape, PenLine, PenImage, PenText, PenPlace, BlendMode', 'Drawing by hand, for a scene or for one thing in it, and the options for it.'],
         ['Canvas, CanvasOptions, Picture', 'A picture to draw into, and a copy of one or of the screen.'],
         ['Mesh, MeshShape, MeshOptions, grid', 'Pictures bent into any shape, and even nets for them.'],
         ['Backdrop, BackdropOptions', 'Pictures far away.'],
@@ -1120,6 +1153,8 @@ const entries: Entry[] = [
         ['box, row, column, stack', 'Containers.'],
         ['text, heading, span, Span, TextContent', 'Words.'],
         ['button, link, input, image', 'Controls and pictures.'],
+        ['slider, checkbox, tabs, dropdown, dialog', 'Ready-made controls, and a box over everything.'],
+        ['SlideOptions, CheckboxOptions, ChoiceOptions, Choices, DropdownOptions, DialogOptions, Writable', 'What those take.'],
         ['when, each, swap', 'Content that comes and goes.'],
         ['UINode, Child, StyleValue', 'What these functions return and take.'],
         ['style, Style, BaseStyle, StyleInput, Size, Fill, gradient, Gradient', 'Looks.'],

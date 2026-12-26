@@ -218,6 +218,7 @@ dust.burst(x, y, 20)
 ```ts
 draw(g: Pen) {                                   // a method of a scene, over the world. Between other things: new Drawing((g) => …, { z })
   g.circle(x, y, 20, '#ff5a3c')                  // also rect, line, polygon, image, mesh, text
+  g.curve([0, -40, 26, -8, 0, 40, -26, -8], '#7ac74f', { border: '#1d3b1e', borderWidth: 3 })   // round, through its points
   g.at({ x: 40, rotation: 0.5 }, () => g.rect(0, 0, 10, 10, '#fff'))
   g.mask((m) => m.circle(x, y, 90, '#fff'), () => g.image(map, 0, 0))     // { outside: true } for the rest
   g.blend('multiply', () => g.rect(0, 0, 400, 300, '#6070a0'))            // also 'add', 'screen', 'erase'
@@ -389,6 +390,18 @@ each new value, for things like menus.
 
 `.arrows()` on a box moves focus between its buttons with the arrow keys, `.autoFocus()` focuses a button when it appears,
 and `.active(fn)` tells you when a button is pointed at or focused.
+
+`slider`, `checkbox`, `tabs`, `dropdown` and `dialog` are ready-made. Each changes a signal, and works with the mouse,
+fingers, keys, gamepads and screen readers:
+
+```ts
+slider(volume, { width: 200 }, { step: 0.1 }).label('Volume')
+checkbox(music, 'Music')
+dropdown(level, { easy: 'Easy', hard: 'Hard' }).label('Level')
+dialog(asks, {}, () => [heading(2, 'Leave?'), button({}, () => { asks.value = false }, 'Stay')])
+```
+
+While a dialog or a list is open, only what is inside can be reached, and the scene gets no keys.
 
 ## Styles
 

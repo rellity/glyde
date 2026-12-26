@@ -165,7 +165,7 @@ const STICKS = [['StickLeft', 'StickRight', 'StickUp', 'StickDown'], ['Stick2Lef
 /** What moves through menus. */
 const MENU: Record<string, string> = {
   PadUp: 'ArrowUp', PadDown: 'ArrowDown', PadLeft: 'ArrowLeft', PadRight: 'ArrowRight',
-  StickUp: 'ArrowUp', StickDown: 'ArrowDown', StickLeft: 'ArrowLeft', StickRight: 'ArrowRight', PadA: 'Enter',
+  StickUp: 'ArrowUp', StickDown: 'ArrowDown', StickLeft: 'ArrowLeft', StickRight: 'ArrowRight', PadA: 'Enter', PadB: 'Escape',
 }
 /** Sticks never rest exactly in the middle. */
 const DEAD = 0.18
@@ -224,7 +224,7 @@ export class Pads {
         const due = repeat.get(code)
         if (before < DOWN) {
           if (this.menu(key)) { taken.add(code); repeat.set(code, now + 420) }
-        } else if (key !== 'Enter' && due !== undefined && now >= due) { this.menu(key); repeat.set(code, now + 130) }
+        } else if (key.startsWith('Arrow') && due !== undefined && now >= due) { this.menu(key); repeat.set(code, now + 130) }
       }
       if (value === before) continue
       if (!taken.has(code)) this.send(code, value, player)

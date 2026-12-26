@@ -40,6 +40,9 @@ export abstract class UINode {
   el: HTMLElement | null = null
   ariaLabel = ''
   ariaRole = ''
+  readonly ariaMore = new Map<string, string>()
+  /** What lies over everything, such as dialogs. Set on the root only, by the layout. */
+  layers: Layer[] = []
 
   /** Called by constructors: applies the style now, and again when it is reactive and changes. */
   protected bindStyle(value: StyleValue, ...defaults: StyleInput[]): void {
@@ -96,22 +99,41 @@ export abstract class UINode {
     for (const c of children) c.parent = this
   }
 
-  /** Children with `when` and `each` groups opened up. */
+  /** Children with `when` and `each` groups opened up. Those that lie over everything belong to the root. */
   items(out: UINode[] = []): UINode[] {
     for (const c of this.children) {
       if (c instanceof Group) c.items(out)
-      else out.push(c)
+      else if (!(c instanceof Layer)) out.push(c)
     }
+    out.push(...this.layers)
     return out
   }
 
+  /** Where its corner is on screen. */
+  onScreen(): [x: number, y: number] {
+    let [x, y] = this.pos
+    for (let p = this instanceof Layer ? null : this.parent; p; p = p instanceof Layer ? null : p.parent) if (p.style.scroll) { x += p.pos[0]; y += p.pos[1] - p.scrollY }
+    return [x, y]
+  }
+  /** After the layout has given it a size and a place. For what styles cannot say. */
+  arrange(): void {}
+  /** A key while it has the focus, also from a gamepad. Returns true if it was for this. */
+  takes(_key: string): boolean { return false }
+
   /** What assistive technology calls this element. */
   label(text: Value<string>): this {
-    if (isReactive(text)) effect(() => { this.ariaLabel = read(text); this.changed(false) })
+    if (isReactive(text)) effect(() => { this.ariaLabel = read(text); this.changed(true) })
     else this.ariaLabel = text as string
     return this
   }
   role(role: string): this { this.ariaRole = role; return this }
+  /** What else assistive technology should know: `aria('expanded', () => open.value)`. */
+  aria(name: string, value: Value<string | number | boolean>): this {
+    const set = (v: string | number | boolean) => { this.ariaMore.set(name, String(v)); this.changed(true) }
+    if (isReactive(value)) effect(() => set(read(value)))
+    else set(value as string | number | boolean)
+    return this
+  }
 }
 
 /** Elements whose transition is still running. */
@@ -174,13 +196,22 @@ export class Text extends UINode {
 export class Button extends Box {
   isDisabled = false
   takesFocus = false
+  /** Does Tab stop here? */
+  isStop = true
+  /** For what is dragged: how far it is, from 0 to 1, and a way to change that. */
+  range: { min: number; max: number; at(): number; slide(at: number): void } | null = null
   private onHeld: ((on: boolean) => void) | null = null
   private onActive: ((on: boolean) => void) | null = null
-  constructor(styles: StyleValue, public onPress: () => void, children: Child) {
-    super(styles, children, { direction: 'row', align: 'center', justify: 'center' })
+  constructor(styles: StyleValue, public onPress: () => void, children: Child, ...defaults: StyleInput[]) {
+    super(styles, children, { direction: 'row', align: 'center', justify: 'center' }, ...defaults)
   }
   /** Focus this button when it appears. */
   autoFocus(): this { this.takesFocus = true; return this }
+  /** Of several that belong together, Tab stops only at one, and arrow keys reach the others. */
+  stop(value: Value<boolean>): this {
+    effect(() => { this.isStop = read(value); this.changed(true) })
+    return this
+  }
   /** Called when the button is pointed at or focused, and when that ends. */
   active(fn: (on: boolean) => void): this { this.onActive = fn; return this }
   /** Called when a finger or the mouse goes down on the button, and when it lets go. For controls on a touch screen. */
@@ -232,6 +263,19 @@ export class Group extends UINode {
     this.adopt(children)
     this.changed(true)
   }
+}
+
+/**
+ * Lies over everything else and covers the whole screen, wherever it is in the tree. While there is one, only what
+ * is inside it can be used.
+ */
+export class Layer extends Box {
+  /** Its content was given a size and a place, for the first time or again. */
+  placed: ((first: boolean) => void) | null = null
+  private fresh = true
+  /** `close` is for Escape, and for a press next to its content. */
+  constructor(styles: StyleValue, children: Child, readonly close: (() => void) | null = null) { super(styles, children, { direction: 'stack' }) }
+  override arrange(): void { this.placed?.(this.fresh); this.fresh = false }
 }
 
 export function toNodes(child: Child, out: UINode[] = []): UINode[] {
