@@ -130,7 +130,7 @@ export class Lighting {
     for (const light of lamps) {
       const at = placeOf(light), { strength } = light
       const floor = Math.floor(at.floor + (at.up > 0 ? 0.5 : 0))
-      if (floor < 0 || floor > land.top || strength <= 0 || !light.visible) continue
+      if (floor < 0 || floor > land.top || strength <= 0 || !shown(light)) continue
       const lamp = this.lamp(light, at.x, at.y, floor, light.radius, light.angle, light.spread)
       const [r, g, b] = channels(color(light.color)), lit = this.lit[floor]
       for (let k = 0; k < lamp.at.length; k++) {
@@ -138,7 +138,7 @@ export class Lighting {
         lit[o] += r * much; lit[o + 1] += g * much; lit[o + 2] += b * much
       }
     }
-    for (const [e, lamp] of this.lamps) if (lamp.used !== this.frame) this.lamps.delete(e)
+    for (const [light, lamp] of this.lamps) if (lamp.used !== this.frame) this.lamps.delete(light)
     const [ur, ug, ub] = channels(color(land.unseen))
     this.unseen = [ur / 255, ug / 255, ub / 255]
     this.look(past, placeOf)
@@ -332,6 +332,8 @@ export class Lighting {
   }
 }
 
+/** Neither it nor what it is in is hidden. */
+const shown = (thing: Group): boolean => { for (let t: Group | null = thing; t; t = t.parent) if (!t.visible) return false; return true }
 /** Is there anything above a tile, below the floor `until`? */
 const covered = (land: Land, column: number, row: number, floor: number, until: number): boolean => {
   for (let l = floor + 1; l <= Math.min(land.top, until); l++) if (land.read(column, row, l, GROUND) || land.read(column, row, l, OBJECT)) return true

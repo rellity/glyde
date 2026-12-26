@@ -7,7 +7,7 @@ import { Lighting, type Sight } from './light'
 import { path as pathOn, type PathOptions } from '../path'
 import { EMPTY, TileMap, Tiles } from '../tiles'
 import type { Bounds, Physics } from '../physics'
-import { present, type At, type Group } from '../thing'
+import { endsWith, present, type At, type Group } from '../thing'
 import type { Isometric } from './view'
 
 /** A frame for walls on the north side of a tile, and one for the west side. */
@@ -313,6 +313,7 @@ export class Land {
     const thing: Group = this.things[name].make(data)
     if (!thing.parent) this.world!.add(thing)
     this.awake.set(thing, name)
+    endsWith(thing, { remove: () => this.awake.delete(thing) })
     return thing
   }
 
@@ -347,12 +348,10 @@ export class Land {
   }
   private sleep(): void {
     for (const [thing, name] of [...this.awake]) {
-      if (!thing.alive) { this.awake.delete(thing); continue }
       const at = this.at(thing.x, thing.y), piece = this.pieceAt(at.column, at.row)
       if (piece.awake) continue
       const data = this.things[name].keep(thing)
       if (data !== null) piece.kept.push([name, data])
-      this.awake.delete(thing)
       thing.remove()
     }
   }
@@ -362,7 +361,6 @@ export class Land {
     const pieces: LandSave['pieces'] = {}
     const things = new Map<Piece, [string, unknown][]>()
     for (const [thing, name] of this.awake) {
-      if (!thing.alive) continue
       const at = this.at(thing.x, thing.y), piece = this.pieceAt(at.column, at.row)
       const data = this.things[name].keep(thing)
       if (data === null) continue
@@ -384,8 +382,7 @@ export class Land {
   }
   /** Go on from what `save` gave. */
   load(save: LandSave): void {
-    for (const thing of this.awake.keys()) thing.remove()
-    this.awake.clear()
+    for (const thing of [...this.awake.keys()]) thing.remove()
     this.pieces.clear()
     for (const [key, { tiles = [], things }] of Object.entries(JSON.parse(JSON.stringify(save.pieces)) as LandSave['pieces'])) {
       const piece: Piece = { tiles: [], made: false, awake: false, kept: things ?? [], changed: new Map(tiles), visited: things !== undefined }
@@ -418,7 +415,7 @@ export class Land {
     for (let floor = 0; floor < this.floors; floor++) {
       const own = (w.floors[floor] ??= {
         cells: new Int32Array(w.columns * w.rows * PARTS * PARTS),
-        tiles: new Tiles(new TileMap({ columns: w.columns * PARTS, rows: w.rows * PARTS, tileWidth: this.tile / PARTS, kinds: { [SOLID]: 'solid', [CLEAR]: 'low' } }), { floor: floor, layer: this.layer }),
+        tiles: new Tiles(new TileMap({ columns: w.columns * PARTS, rows: w.rows * PARTS, tileWidth: this.tile / PARTS, kinds: { [SOLID]: 'solid', [CLEAR]: 'low' } }), { floor, layer: this.layer }),
       })
       own.tiles.x = w.column * this.tile; own.tiles.y = w.row * this.tile
       own.cells.fill(EMPTY)
@@ -558,9 +555,9 @@ export class Land {
   }
 
   /** Of what is only drawn where the `sight` sees it: how well that is at the moment. */
-  readonly secrets = new WeakMap<Group, { much: number }>()
+  readonly secrets = new WeakMap<Group, { much: number; time: number }>()
   /** Only draw this thing, and what is in it, where it can be seen from the `sight`. For animals and enemies. */
-  hideUnseen<T extends Group>(thing: T): T { this.secrets.set(thing, { much: 0 }); return thing }
+  hideUnseen<T extends Group>(thing: T): T { this.secrets.set(thing, { much: 0, time: -1 }); return thing }
 
   // --------------------------------------------------------------- steps
 

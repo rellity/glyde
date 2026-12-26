@@ -69,6 +69,7 @@ interface House { id: number; tiles: Set<number>; top: number }
 const FADED = 0.3
 /** How fast houses open and trees fade, in parts per second. */
 const QUICK = 5
+
 export class Painter {
   constructor(private view: Isometric) {}
   private loose = new Loose()
@@ -127,8 +128,11 @@ export class Painter {
       } else thing[PAINT]!(p, at)
       const added = loose.count - from
       const secret = fixed || !land?.sight ? undefined : land.secrets.get(root)
-      if (secret && root === thing) {
-        const to = land!.sees({ x, y, floor: Math.floor(level + 1e-6) }) > 0.35 ? 1 : 0
+      // Once in a picture, before the first thing in it is drawn: that can be a shadow under it.
+      if (secret && secret.time !== now) {
+        secret.time = now
+        scene.drawnAt(root, blend, foot)
+        const to = land!.sees({ x: foot.x, y: foot.y, floor: Math.floor(foot.floor + foot.up / view.level + 1e-6) }) > 0.35 ? 1 : 0
         secret.much += Math.max(-past * QUICK, Math.min(past * QUICK, to - secret.much))
       }
       if (!added) continue
@@ -192,6 +196,11 @@ export class Painter {
       if (f[o + 20] % GLOW === QUAD.line) {
         left = Math.min(left, f[o], f[o + 2]); right = Math.max(right, f[o], f[o + 2])
         top = Math.min(top, f[o + 1], f[o + 3]); bottom = Math.max(bottom, f[o + 1], f[o + 3])
+        continue
+      }
+      if (f[o + 20] % GLOW === QUAD.piece) {
+        left = Math.min(left, f[o], f[o + 2], f[o + 8], f[o + 10]); right = Math.max(right, f[o], f[o + 2], f[o + 8], f[o + 10])
+        top = Math.min(top, f[o + 1], f[o + 3], f[o + 9], f[o + 11]); bottom = Math.max(bottom, f[o + 1], f[o + 3], f[o + 9], f[o + 11])
         continue
       }
       const w = f[o + 6] ? f[o + 2] + f[o + 3] : f[o + 2], h = f[o + 6] ? w : f[o + 3]
