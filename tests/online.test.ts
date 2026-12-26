@@ -98,3 +98,10 @@ test('down on the screen, however the phone is held', () => {
   near(downOn({ x: 0, y: -G }, 180), 0, 1)
   near(downOn({ x: 0, y: 0 }, 90), 0, 0)     // flat
 })
+
+test('leaving twice, as when a scene ends and later the page closes, is fine', async () => {
+  const room = await join('local:twice', { name: 'Ada' })
+  room.leave()
+  expect(() => room.leave()).not.toThrow()
+  expect(room.joined.peek()).toBe(false)
+})

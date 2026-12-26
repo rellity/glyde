@@ -40,7 +40,7 @@ function play(source: SceneSource, finger: (step: number) => Touch, steps: numbe
 const WAY = [0, 2, 4, 5, 3, 1].map((i) => COINS[i])
 const collect = (i: number): Touch => (i < 1500 ? WAY[Math.min(5, Math.floor(i / 250))] : i < 1600 ? null : i < 1605 ? { x: 100, y: 100 } : i < 1700 ? null : WAY[Math.floor(i / 250) % 3])
 /** Stands where a slime comes by, until it is over. */
-const stand = (i: number): Touch => (i < 1400 ? { x: 60, y: 0 } : null)
+const stand = (i: number): Touch => (i < 1400 ? { x: 60, y: 40 } : null)
 
 describe('eight ways, one game', () => {
   const runs = Object.entries(styles).map(([name, source]) => [name, play(source, collect, 1600), play(source, stand, 1400), play(source, collect, 2200)] as const)

@@ -4,7 +4,7 @@ import { clamp, column, type Scene, text } from 'glyde'
 export interface Point { x: number; y: number }
 
 export const COINS: readonly Point[] = [-150, -90, -30, 30, 90, 150].map((x, i) => ({ x, y: i % 2 ? 70 : -70 }))
-export const SLIMES: readonly (Point & { speed: number })[] = [{ x: -100, y: -40, speed: 70 }, { x: 60, y: 0, speed: -90 }, { x: 0, y: 40, speed: 110 }]
+export const SLIMES: readonly (Point & { speed: number })[] = [{ x: -100, y: -40, speed: 70 }, { x: 60, y: 70, speed: -90 }, { x: 0, y: 40, speed: 110 }]
 export const GOLD = '#ffd60a', GREEN = '#7bd88f', ORANGE = '#ff9f43'
 /** Per second. */
 export const SPEED = 120
@@ -34,5 +34,5 @@ export function steer(scene: Scene): (from: Point) => Point {
 }
 
 export const tell = (coins: number, hearts: number): string =>
-  hearts === 0 ? 'Caught! Tap or press Space to try again' : coins === 0 ? 'You have them all! Tap or press Space to play again' : `${coins} coins left   ${'♥'.repeat(hearts)}`
+  hearts === 0 ? 'Caught! Tap or press Space to try again' : coins === 0 ? 'You have them all! Tap or press Space to play again' : `${coins} coins left, ${hearts} ${hearts === 1 ? 'life' : 'lives'}`
 export const words = (say: () => string) => column({ width: 'grow', height: 'grow', align: 'center', padding: 14 }, text(say, { size: 16, weight: 700 }))

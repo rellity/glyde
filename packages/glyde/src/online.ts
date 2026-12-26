@@ -114,7 +114,12 @@ export class Room<M = unknown, S extends object = Shared> {
     this.out({ t: 'share', s: next.s, at: performance.now(), jump: next.jump || undefined })
   }
 
-  leave(): void { this.lost(); this.hangUp() }
+  /** Can be called again: a scene ends, and later the page closes. */
+  leave(): void {
+    if (!this.open.peek()) return
+    this.lost()
+    this.hangUp()
+  }
 
   /** Something came from the network. */
   take(wire: Wire): void {
