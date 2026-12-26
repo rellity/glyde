@@ -1,6 +1,5 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
 import { Audio, Channel, crush, echo, muffle, room, signal, synth, thin } from '../packages/glyde/src'
-import { lookAtMp3 } from '../packages/glyde/src/native/mp3'
 import { Mixer } from '../packages/glyde/src/sound/mixer'
 import { readVorbis } from '../packages/glyde/src/sound/vorbis'
 
@@ -175,14 +174,5 @@ describe('files', () => {
     for (let i = 5000; i < 9000; i += 3) good[i] ^= 0x55
     // Whatever it makes of that, it comes to an end.
     await readVorbis(good).catch(() => {})
-  })
-  test('where the sound is in an MP3 file', async () => {
-    const mp3 = await file('tone.mp3'), found = lookAtMp3(mp3)!
-    expect(found).toMatchObject({ skip: 1105, length: RATE, frame: { rate: RATE, channels: 2, bits: 96_000 } })
-    // With a title in front of it.
-    const tagged = new Uint8Array(mp3.length + 30)
-    tagged.set([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 20]); tagged.set(mp3, 30)
-    expect(lookAtMp3(tagged)!.start).toBe(found.start + 30)
-    expect(lookAtMp3(new Uint8Array(3000))).toBeNull()
   })
 })

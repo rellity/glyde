@@ -6,6 +6,7 @@ import type { BunPlugin } from 'bun'
 import { existsSync, statSync } from 'node:fs'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { GROUND, groundOf, HEX } from '../splash'
+import type { Native } from '../gpu/shader'
 import { firstOf } from './page'
 import { splashPage, scenePage } from './splash'
 import { prepare } from './hot'
@@ -40,16 +41,26 @@ export function findProject(path = '.'): string {
   }
 }
 
-/** WGSL to HLSL. Direct3D 11 has no register spaces, so textures get numbers of their own. */
-export async function toHlsl(paint: string): Promise<string> {
+/**
+ * WGSL to what SDL takes: SPIR-V for Vulkan, and HLSL for Direct3D 12. SDL wants everything that a program reads at places of its own,
+ * and other ones for each half of it.
+ */
+export async function toNative(paint: string): Promise<Native> {
   const { translate } = await import('naga-wasm')
   const { WGSL } = await import('../gpu/wgsl')
   try {
-    const { code } = translate({ from: 'wgsl', to: 'hlsl', source: WGSL + paint, writeOptions: { shaderModel: '5_0' } })
-    return code
-      .replace(/(gl_atlas : register\()[^)]*/, '$1t1')
-      .replace(/(gl_image : register\()[^)]*/, '$1t0')
-      .replace(/(gl_mask : register\()[^)]*/, '$1t2')
+    const halves = ([1, 3] as const).map((view) => {
+      const source = WGSL
+        .replace('@group(0) @binding(0) var<uniform>', `@group(${view}) @binding(0) var<uniform>`)
+        .replace('@group(1) @binding(0) var gl_image', '@group(2) @binding(0) var gl_image')
+        .replace('@group(0) @binding(1) var gl_atlas', '@group(2) @binding(1) var gl_atlas')
+        .replace('@group(2) @binding(0) var gl_mask', '@group(2) @binding(2) var gl_mask') + paint
+      // SDL turns the picture the right way up by itself.
+      const spirv = translate({ from: 'wgsl', to: 'spirv', source, writeOptions: { flags: { adjustCoordinateSpace: false, labelVaryings: false } } })
+      const { code } = translate({ from: 'wgsl', to: 'hlsl', source, writeOptions: { shaderModel: '5_1' } })
+      return { spirv: Buffer.from(spirv.buffer, spirv.byteOffset, spirv.byteLength).toString('base64'), hlsl: code }
+    })
+    return { spirv: [halves[0].spirv, halves[1].spirv], hlsl: [halves[0].hlsl, halves[1].hlsl] }
   } catch (error) {
     throw new Error(`The GPU would not accept this shader: ${(error as { formatted?: string }).formatted ?? error}`)
   }
@@ -109,8 +120,8 @@ function glyde({ root, target, dev }: BuildOptions, source?: string, hot = false
         const text = await Bun.file(path).text()
         const contents = await shaders.transform(path, text, async (wgsl) => {
           // Translating also checks it, so the web build does it too.
-          const hlsl = await toHlsl(wgsl)
-          return JSON.stringify(target === 'web' ? { wgsl } : { hlsl })
+          const native = await toNative(wgsl)
+          return JSON.stringify(target === 'web' ? { wgsl } : { native })
         })
         return { loader: 'ts', contents: hot && !path.startsWith(ENGINE + sep) && !path.includes('node_modules') ? prepare(path, contents ?? text, root) : contents ?? text }
       })

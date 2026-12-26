@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
-import { toHlsl } from '../packages/glyde/src/tool/build'
+import { toNative } from '../packages/glyde/src/tool/build'
 import { ShaderCompiler } from '../packages/glyde/src/tool/shader'
 
 test('every sample in the documentation is valid, and every export is mentioned', async () => {
@@ -32,7 +32,7 @@ test('every sample in the documentation is valid, and every export is mentioned'
   let shaders = 0
   for (const s of code.filter((s) => s.includes('shader('))) {
     const imports = "import { blue, clamp, fract, green, hash, mix, red, rgb, shader, smoothstep } from 'glyde'\n"
-    await new ShaderCompiler().transform(`${import.meta.dir}/sample.ts`, imports + s, async (wgsl) => { shaders++; await toHlsl(wgsl); return '{}' })
+    await new ShaderCompiler().transform(`${import.meta.dir}/sample.ts`, imports + s, async (wgsl) => { shaders++; await toNative(wgsl); return '{}' })
   }
   expect(shaders).toBe(4)
 }, 30_000)

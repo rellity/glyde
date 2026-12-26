@@ -23,8 +23,10 @@ export interface Paint {
   screen(x: number, y: number): ColorInput
 }
 
-/** The shader for the GPU. The build writes it: WGSL for the web, and a whole HLSL program for Windows. */
-export interface Compiled { wgsl?: string; hlsl?: string }
+/** Whole programs, first the half for corners and then the one for pixels. SPIR-V is in base64. */
+export interface Native { spirv: [string, string]; hlsl: [string, string] }
+/** The shader for the GPU. The build writes it. */
+export interface Compiled { wgsl?: string; native?: Native }
 
 let nextId = 1
 
@@ -40,10 +42,10 @@ export class Shader {
   ) { Shader.all.push(this) }
 
   /** The program for one platform. */
-  code(language: keyof Compiled): string {
+  code<K extends keyof Compiled>(language: K): NonNullable<Compiled[K]> {
     const code = this.compiled?.[language]
     if (code === undefined) throw new Error('This shader was not compiled. Build the game with `glyde`, and import `shader` by its name.')
-    return code
+    return code as NonNullable<Compiled[K]>
   }
 }
 

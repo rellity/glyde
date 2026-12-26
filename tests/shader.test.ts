@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { hash, noise, smoothstep } from 'glyde'
-import { toHlsl } from '../packages/glyde/src/tool/build'
+import { toNative } from '../packages/glyde/src/tool/build'
 import { ShaderCompiler } from '../packages/glyde/src/tool/shader'
 
 const PATH = `${import.meta.dir}/shaders/src/sample.ts`
@@ -19,12 +19,12 @@ describe('shaders', () => {
       const size: number = 4 as number
       export const a = shader(({ x, time: t }) => { let c = tone(x * size); if (x > 0.5) { c = mix(c, '#fff', t) } return c })`)
     expect(wgsl).toContain('fn paint(gl_input: Paint) -> vec4f')
-    expect(await toHlsl(wgsl)).toContain('gl_fragment')
+    expect((await toNative(wgsl)).hlsl[1]).toContain('gl_fragment')
   })
   test('of a scene can read the picture', async () => {
     const wgsl = await compile("import { red } from 'glyde'\nconst half = 0.5\nshader(({ x, screen: seen }) => { const at = (u: number) => red(seen(u, half)); return rgb(at(x), 0, 0) })")
     expect(wgsl).toContain('gl_screen(')
-    expect(await toHlsl(wgsl)).toContain('gl_screen(')
+    expect((await toNative(wgsl)).hlsl[1]).toContain('gl_screen(')
   })
   test('keep the rest of the file as it was', async () => {
     const source = "import { shader as fill } from 'glyde'\nexport const a = fill((p) => p.color), b = 'fill'\n"

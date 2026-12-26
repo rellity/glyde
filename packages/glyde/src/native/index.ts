@@ -1,5 +1,5 @@
-// Runs a game in a window of its own on Windows. SDL gives the window, input and sound; Direct3D 11 draws, and GDI
-// makes the letters. Nothing from the web version is used.
+// Runs a game in a window of its own. Everything of the system comes through SDL, except for films, which Windows reads.
+// Nothing from the web version is used.
 
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
@@ -10,34 +10,35 @@ import { shader } from '../gpu/shader'
 import { setPlatform, type CursorPixels, type Host, type HostEvents, type Screen, type SystemCursor } from '../platform'
 import { readVorbis } from '../sound/vorbis'
 import { readWav } from '../sound/wav'
-import { lookAtMp3, readMp3 } from './mp3'
 import type { UINode } from '../ui/node'
 import type { Quads } from '../gpu/quads'
 import { groundOf } from '../splash'
 import { DrawnSplash } from './splash'
 import { Controls } from '../ui/controls'
-import { Direct3D } from './d3d11'
+import { decodeSound } from './decode'
+import { Gpu } from './gpu'
 import { ascii } from './ffi'
 import { Pads, type DroppedFile } from '../input'
 import { Gamepads } from './gamepads'
 import { sdl, textAt } from './sdl'
 import { windowsFilm } from './film'
-import { HOME, windowsFiles } from './files'
-import { addFont, gdiMeasurer } from './gdi'
+import { HOME, nativeFiles } from './files'
 import { readPng, writePng } from './png'
 import { recordSound, Speaker } from './speaker'
+import { addFont, fontMeasurer } from './text'
 import { clipboard, NativeWindow, readClipboard } from './window'
 
 const plain = shader((p) => p.color)
+const copy = shader((p) => p.screen(p.x, p.y))
 
 export { launch } from '../game'
 
 const LINES = 3 * 24
 const PICTURES = 5
 
-class WindowsHost implements Host {
+class NativeHost implements Host {
   readonly sound = new Speaker()
-  readonly renderer: Direct3D
+  readonly renderer: Gpu
   readonly inputs
   width = 0
   height = 0
@@ -103,7 +104,7 @@ class WindowsHost implements Host {
       closed: () => { this.quitting = true },
     }, { minSize: config.minSize, resizable: config.resizable })
     if (config.icon) void load(config.icon).then((file) => this.window.setIcon(readPng(file))).catch((e) => console.error('The icon of the window has to be a PNG file.', e))
-    this.renderer = new Direct3D(this.window.handle, plain)
+    this.renderer = new Gpu(this.window.handle, plain, copy)
   }
 
   async open(): Promise<void> {
@@ -211,7 +212,7 @@ setPlatform({
       renameSync(`${file}.new`, file)
     },
   },
-  files: windowsFiles,
+  files: nativeFiles,
   threads: {
     inside: !Bun.isMainThread,
     answer: globalThis as unknown as Threads['answer'],
@@ -219,8 +220,8 @@ setPlatform({
     start: () => new Worker((globalThis as { glydeCode?: string }).glydeCode ?? import.meta.url),
     most: Math.max(1, Math.min(4, availableParallelism() - 1)),
   },
-  host: (config, events) => new WindowsHost(config, events),
-  measurer: gdiMeasurer,
+  host: (config, events) => new NativeHost(config, events),
+  measurer: fontMeasurer,
   async png({ width, height, pixels }) {
     const plain = new Uint8Array(pixels.length)
     for (let i = 0; i < pixels.length; i += 4) {
@@ -245,7 +246,6 @@ setPlatform({
     const file = await load(path), kind = String.fromCharCode(...file.subarray(0, 4))
     if (kind === 'RIFF') return readWav(file)
     if (kind === 'OggS') return readVorbis(file)
-    if (lookAtMp3(file)) return readMp3(file)
-    throw new Error(`${path} is not a sound that Windows builds can play. Use WAV, OGG or MP3 files.`)
+    try { return decodeSound(file) } catch (error) { throw new Error(`${path} is not a sound that can be played. Use WAV, OGG or MP3 files.`, { cause: error }) }
   },
 })

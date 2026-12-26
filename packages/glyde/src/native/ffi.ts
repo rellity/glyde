@@ -68,6 +68,7 @@ export class Struct {
     this.view.setBigUint64(at, BigInt(value === null ? 0 : typeof value === 'number' ? value : ptr(value as Uint8Array)), true)
     return this
   }
+  f32(at: number, ...values: number[]): this { values.forEach((v, i) => this.view.setFloat32(at + i * 4, v, true)); return this }
   getI32(at: number): number { return this.view.getInt32(at, true) }
   getU32(at: number): number { return this.view.getUint32(at, true) }
 }

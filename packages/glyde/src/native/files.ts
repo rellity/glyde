@@ -1,13 +1,15 @@
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { FileInfo, FileStore } from '../core/files'
 
 /** Where everything is that outlives a game. */
-export const HOME = join(process.env.APPDATA ?? '.', 'glyde')
+export const HOME = join(process.platform === 'win32' ? process.env.APPDATA ?? '.' : process.platform === 'darwin' ? join(homedir(), 'Library/Application Support')
+  : process.env.XDG_DATA_HOME || join(homedir(), '.local/share'), 'glyde')
 const place = (name: string) => join(HOME, 'files', name)
 const missing = (error: unknown) => (error as { code?: string }).code === 'ENOENT'
 
-export const windowsFiles: FileStore = {
+export const nativeFiles: FileStore = {
   async read(name) {
     try { return new Uint8Array(await readFile(place(name))) } catch (error) { if (missing(error)) return null; throw error }
   },

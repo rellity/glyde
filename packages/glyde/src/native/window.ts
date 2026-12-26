@@ -49,9 +49,8 @@ const BUTTONS = 3
 
 /** The one window of the game. */
 export class NativeWindow {
-  /** That of Windows, for Direct3D. */
+  /** That of SDL. */
   readonly handle: Pointer
-  private window: Pointer
   private event = new Uint8Array(128)
   private view = new DataView(this.event.buffer)
   private hook: JSCallback | null = null
@@ -83,13 +82,12 @@ export class NativeWindow {
     // The system shows it next to the sound of the game.
     api.SDL_SetAppMetadata(ascii(title), null, null)
     if (!init(INIT.video)) throw new Error(`There is no screen to open a window on: ${lastError()}`)
-    this.window = api.SDL_CreateWindow(ascii(title), width, height, FLAG.hidden | FLAG.dense | (options.resizable === false ? 0 : FLAG.resizable))
-    if (!this.window) throw new Error(`The window did not open: ${lastError()}`)
-    this.handle = api.SDL_GetPointerProperty(api.SDL_GetWindowProperties(this.window), ascii('SDL.window.win32.hwnd'), null)
+    this.handle = api.SDL_CreateWindow(ascii(title), width, height, FLAG.hidden | FLAG.dense | (options.resizable === false ? 0 : FLAG.resizable))
+    if (!this.handle) throw new Error(`The window did not open: ${lastError()}`)
     this.scale = this.dpr
-    this.fit(api.SDL_GetDisplayForWindow(this.window), Math.round(width * this.scale), Math.round(height * this.scale))
+    this.fit(api.SDL_GetDisplayForWindow(this.handle), Math.round(width * this.scale), Math.round(height * this.scale))
     this.limit()
-    api.SDL_StartTextInput(this.window)
+    api.SDL_StartTextInput(this.handle)
     if (process.platform === 'win32') this.hookUp()
   }
 
@@ -97,16 +95,16 @@ export class NativeWindow {
   private fit(display: number, w: number, h: number): void {
     const area = new Int32Array(4), [top, left, bottom, right] = [0, 0, 0, 0].map(() => new Int32Array(1))
     if (!sdl().SDL_GetDisplayUsableBounds(display, area)) return
-    sdl().SDL_GetWindowBordersSize(this.window, top, left, bottom, right)
+    sdl().SDL_GetWindowBordersSize(this.handle, top, left, bottom, right)
     const wide = left[0] + right[0], high = top[0] + bottom[0]
     w = Math.min(w, area[2] - wide)
     h = Math.min(h, area[3] - high)
-    sdl().SDL_SetWindowSize(this.window, w, h)
-    sdl().SDL_SetWindowPosition(this.window, area[0] + left[0] + ((area[2] - wide - w) >> 1), area[1] + top[0] + ((area[3] - high - h) >> 1))
+    sdl().SDL_SetWindowSize(this.handle, w, h)
+    sdl().SDL_SetWindowPosition(this.handle, area[0] + left[0] + ((area[2] - wide - w) >> 1), area[1] + top[0] + ((area[3] - high - h) >> 1))
   }
   private limit(): void {
     const { minSize } = this.options
-    if (minSize) sdl().SDL_SetWindowMinimumSize(this.window, Math.round(minSize.width * this.dpr), Math.round(minSize.height * this.dpr))
+    if (minSize) sdl().SDL_SetWindowMinimumSize(this.handle, Math.round(minSize.width * this.dpr), Math.round(minSize.height * this.dpr))
   }
 
   /** Windows does not return from its own loop while a window is being moved, but its messages still come through here. */
@@ -127,26 +125,26 @@ export class NativeWindow {
     sdl().SDL_SetWindowsMessageHook(this.hook.ptr, null)
   }
 
-  private get flags(): number { return Number(sdl().SDL_GetWindowFlags(this.window)) }
-  get dpr(): number { return sdl().SDL_GetWindowDisplayScale(this.window) || 1 }
+  private get flags(): number { return Number(sdl().SDL_GetWindowFlags(this.handle)) }
+  get dpr(): number { return sdl().SDL_GetWindowDisplayScale(this.handle) || 1 }
   get minimized(): boolean { return (this.flags & FLAG.minimized) !== 0 }
   get focused(): boolean { return (this.flags & FLAG.focus) !== 0 }
   /** Inside, in device pixels. */
   get size(): [width: number, height: number] {
     const w = new Int32Array(1), h = new Int32Array(1)
-    sdl().SDL_GetWindowSizeInPixels(this.window, w, h)
+    sdl().SDL_GetWindowSizeInPixels(this.handle, w, h)
     return [Math.max(1, w[0]), Math.max(1, h[0])]
   }
 
-  show(): void { sdl().SDL_ShowWindow(this.window); sdl().SDL_RaiseWindow(this.window) }
+  show(): void { sdl().SDL_ShowWindow(this.handle); sdl().SDL_RaiseWindow(this.handle) }
   close(): void {
     this.lock(false)
     if (this.hook) sdl().SDL_SetWindowsMessageHook(null, null)
-    sdl().SDL_DestroyWindow(this.window)
+    sdl().SDL_DestroyWindow(this.handle)
     sdl().SDL_Quit()
   }
 
-  setIcon(picture: Pixels): void { withSurface(picture, 1, (surface) => sdl().SDL_SetWindowIcon(this.window, surface)) }
+  setIcon(picture: Pixels): void { withSurface(picture, 1, (surface) => sdl().SDL_SetWindowIcon(this.handle, surface)) }
 
   setCursor(cursor: SystemCursor | CursorPixels): void {
     const old = this.own, scale = Math.max(1, Math.round(this.dpr))
@@ -175,7 +173,7 @@ export class NativeWindow {
   lock(on: boolean): boolean {
     if (on === (this.middle !== null)) return on
     if (on && !this.focused) return false
-    if (!sdl().SDL_SetWindowRelativeMouseMode(this.window, on) && on) return false
+    if (!sdl().SDL_SetWindowRelativeMouseMode(this.handle, on) && on) return false
     const [w, h] = this.size
     this.middle = on ? [w >> 1, h >> 1] : null
     this.events.locked(on)
@@ -184,7 +182,7 @@ export class NativeWindow {
 
   private displays(): number[] { return idsFrom((count) => sdl().SDL_GetDisplays(count)) }
   get screens(): Screen[] {
-    const mine = sdl().SDL_GetDisplayForWindow(this.window)
+    const mine = sdl().SDL_GetDisplayForWindow(this.handle)
     return this.displays().map((id) => {
       const [x, y, width, height] = this.boundsOf(id)
       return { x, y, width, height, current: id === mine }
@@ -193,7 +191,7 @@ export class NativeWindow {
   private boundsOf(display: number): Int32Array { const r = new Int32Array(4); sdl().SDL_GetDisplayBounds(display, r); return r }
   toScreen(index: number): void {
     const to = this.displays()[index]
-    if (to === undefined || to === sdl().SDL_GetDisplayForWindow(this.window)) return
+    if (to === undefined || to === sdl().SDL_GetDisplayForWindow(this.handle)) return
     const { full } = this
     if (full) this.setFullscreen(false)
     this.fit(to, ...this.size)
@@ -209,8 +207,8 @@ export class NativeWindow {
 
   setFullscreen(on: boolean): void {
     if (on === this.full) return
-    sdl().SDL_SetWindowFullscreen(this.window, on)
-    sdl().SDL_SyncWindow(this.window)
+    sdl().SDL_SetWindowFullscreen(this.handle, on)
+    sdl().SDL_SyncWindow(this.handle)
     // SDL tells the new size only later, and the game may look at it right away.
     this.events.resized()
     this.filled(on)
@@ -259,7 +257,7 @@ export class NativeWindow {
         this.scale = this.dpr
         this.limit()
         // SDL only keeps the size in the hand for windows that the player can resize.
-        if (this.options.resizable === false && !this.full && before !== this.scale) sdl().SDL_SetWindowSize(this.window, Math.round(this.width * this.scale), Math.round(this.height * this.scale))
+        if (this.options.resizable === false && !this.full && before !== this.scale) sdl().SDL_SetWindowSize(this.handle, Math.round(this.width * this.scale), Math.round(this.height * this.scale))
         events.resized()
         return
       }

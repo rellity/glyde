@@ -106,7 +106,7 @@ test('frames can have their own length', () => {
 describe('fonts', () => {
   const file = join(import.meta.dir, 'assets/src/jersey.ttf')
   test('their name for Windows is in the file', async () => {
-    expect(fontInfo(await Bun.file(file).bytes())).toEqual({ family: 'Jersey 10', weight: 400, italic: false })
+    expect(fontInfo(await Bun.file(file).bytes())).toEqual({ family: 'Jersey 10', group: 'Jersey 10', weight: 400, italic: false })
     expect(() => fontInfo(new Uint8Array(100))).toThrow('Not a font')
   })
   test('have the weight of their file, also for what is inside', () => {

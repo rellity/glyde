@@ -35,13 +35,13 @@ describe('files', () => {
   test('on a disk', async () => {
     const at = mkdtempSync(join(tmpdir(), 'glyde-files-'))
     // Where it writes is decided when it is loaded.
-    const code = `const { windowsFiles: f } = await import(${JSON.stringify(join(import.meta.dir, '../packages/glyde/src/native/files.ts'))})
+    const code = `const { nativeFiles: f } = await import(${JSON.stringify(join(import.meta.dir, '../packages/glyde/src/native/files.ts'))})
       const out = [await f.list(), await f.read('g/x/1.bin')]
       await f.write('g/x/1.bin', new Uint8Array([1, 2])); await f.write('g/x/1.bin', new Uint8Array([3])); await f.write('g/y', new Uint8Array(4))
       out.push([...await f.read('g/x/1.bin')], (await f.list()).map((i) => [i.name, i.size, Date.now() - i.changed < 60000]).sort())
       await f.remove('g/x/1.bin'); await f.remove('g/none'); out.push((await f.list()).length)
       console.log(JSON.stringify(out))`
-    const { stdout, stderr } = Bun.spawnSync([process.execPath, '-e', code], { env: { ...process.env, APPDATA: at } })
+    const { stdout, stderr } = Bun.spawnSync([process.execPath, '-e', code], { env: { ...process.env, APPDATA: at, XDG_DATA_HOME: at } })
     expect(String(stderr)).toBe('')
     expect(JSON.parse(String(stdout))).toEqual([[], null, [3], [['g/x/1.bin', 1, true], ['g/y', 4, true]], 1])
     expect(readdirSync(join(at, 'glyde/files/g/x'))).toEqual([])
