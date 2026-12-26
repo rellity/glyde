@@ -272,14 +272,15 @@ export class Game {
 
   /** What the scenes were made from, for the tools. */
   readonly sources = new WeakMap<Scene, SceneSource>()
-  /** A scene of this game that is not shown, for one scene that runs another. */
+  /** A scene of this game that is not shown, for one scene that runs another. `end` it when it is no longer needed. */
   make(next: SceneSource): Scene {
     born.input = this.input
+    born.audio = this.audio
     try {
       const scene = sceneOf(next)
       this.sources.set(scene, next)
       return scene
-    } finally { born.input = null }
+    } finally { born.input = born.audio = null }
   }
 
   private async introduce(next: SceneSource): Promise<void> {
@@ -528,7 +529,8 @@ export class Game {
     this.root.onChange = null
     animating.clear()
   }
-  private end(scene: Scene): void {
+  /** End a scene that `make` made: its scripts, and what waits for `untilExit`. */
+  end(scene: Scene): void {
     scene.exit()
     scene.stopScripts()
     endScene(scene)

@@ -8,7 +8,7 @@ A 2D game engine for the web (WebGPU) and Windows (Direct3D 11). Read `README.md
   `platformer`: Ember, which uses collisions, actions, tiles, the camera and particles. `platformer/tools/make.mjs` draws its art and writes `src/level.json`, a map for Tiled. `tests/platformer.test.ts` plays each part of the level.
   `nightshift`: Night Shift, a stealth game which uses rays, paths, glow, transitions, `.aseprite` files, an own font, and sounds with a place. `nightshift/tools/make.ts` draws its art, `src/floors.ts` has the maps. In `tests/nightshift.test.ts` a bot finds an unseen way through each floor: run it after changing a map or a guard.
   `firstsnow`: First Snow, a hunting game which uses `iso/` (land, light, sight, floors, pieces) and `lens`. `firstsnow/tools/make.ts` renders its art, `src/valley.ts` is the fixed map, `src/forest.ts` makes a new one from a seed. In `tests/firstsnow.test.ts` a bot has to fill the smokehouse: run it after changing numbers.
-  `overland`: Overland, a truck game which uses turning bodies, `Ground`, joints and `polygon()`. `src/roads.ts` has the roads as lists of what comes next. Everything is drawn in code. In `tests/overland.test.ts` a bot drives each road at several speeds: run it after changing a road or the truck.
+  `overland`: Overland, a truck game which uses turning bodies, `Ground`, joints and `Polygon`. `src/roads.ts` has the roads as lists of what comes next. Everything is drawn in code. In `tests/overland.test.ts` a bot drives each road at several speeds: run it after changing a road or the truck.
   `spill`: Spill, a paint game for up to four, which uses `Canvas`, masks, `Mesh`, players and channels. `src/court.ts` has the rules without a screen: what counts is its grid of cells, and the canvas only shows it. In `tests/spill.test.ts` bots play every arena: run it after changing numbers or walls.
   `site`: the documentation, a glyde game that runs other scenes. `.github/workflows/site.yml` checks everything and deploys it.
 - A new export has to be listed on the reference page in `site/src/pages.ts`. Samples there are type-checked by `tests/site.test.ts`.
@@ -20,7 +20,8 @@ A 2D game engine for the web (WebGPU) and Windows (Direct3D 11). Read `README.md
 - Games are written in TypeScript only, shaders too. `core/math.ts` and the color functions have twins in `tool/shader.ts`: change both.
 - No runtime dependencies. Build and test tools are fine. Native code calls only DLLs that come with Windows.
 - Shared code imports nothing from `web/` or `native/`, and those nothing from each other.
-- Many things: ECS. A sequence: a script. One thing with a lifetime: a class. A screen: functions. Write systems for one entity.
+- The engine has no pattern for games, and recommends none. It calls the scene, and the scene calls the rest. Styles are examples in `site/src/styles`: nothing in there is exported by the engine. `tests/styles.test.ts` plays all eight, and they have to stay the same game.
+- Fields of the engine in `Group` and what extends it have symbols for names, so that games can use any name.
 - `ui/controls.ts` does the interaction without the mirror: on Windows, and in browsers with `mirror = false`. A new kind of element has to work in both.
 - Mirror text stays within 1px of the drawn text. Never hide it with `opacity: 0`.
 - The splash exists twice, as HTML in `tool/splash.ts` and drawn in `native/splash.ts`. Both take times and sizes from `splash.ts`. `tool/html.ts` writes the interface of a scene with `@web`: a new style or element has to be added there too.
@@ -28,7 +29,7 @@ A 2D game engine for the web (WebGPU) and Windows (Direct3D 11). Read `README.md
 - Code in `physics.ts` and `turning.ts` runs for thousands of bodies: no new objects in its loops, and look at the time that `tests/world.test.ts` prints.
 - `background` in `core/background.ts` starts the whole program again in a worker, which stops in `launch`. So code at the top of a file runs there too, without `document`: `web/` may not touch it before the host is made.
 - `online.ts` and `tool/relay.ts` speak the same messages: change both. What comes from others is never trusted, and everything in the relay has a limit.
-- `core`, `ecs`, `physics.ts`, `scene.ts` and `ui/layout.ts` must run without a browser.
+- `core`, `thing.ts`, `physics.ts`, `scene.ts` and `ui/layout.ts` must run without a browser.
 - TypeScript is strict. Comments explain why, not what.
 - A new kind of object that games keep at the top of a file, and that others hold, needs a case in `merge` of `dev/hot.ts`. Nothing outside of `dev/` and `tool/` imports from `dev/`.
 

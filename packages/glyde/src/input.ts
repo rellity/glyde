@@ -1,4 +1,5 @@
 import { isReactive, signal, type Readable } from './core/signal'
+import type { Audio } from './sound/sound'
 
 /** A pointer in world coordinates, with its place on screen as well. */
 export interface Pointer {
@@ -44,7 +45,7 @@ class Held {
   }
 }
 /** The input of the game, while it makes a scene, so that its fields can already use `this.input`. */
-export const born: { input: Input | null } = { input: null }
+export const born: { input: Input | null; audio: Audio | null } = { input: null, audio: null }
 const ofPad = (code: string) => code.startsWith('Pad') || code.startsWith('Stick')
 
 /** Asks what the player does. `Input` hears everything, a `Player` one gamepad, and `with` other actions. */

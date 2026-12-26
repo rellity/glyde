@@ -2,7 +2,7 @@
 // a second scene: the demo of the page.
 
 import {
-  box, button, column, each, heading, input, link, live, row, Scene, signal, stack, swap, text, when, type Child, type Pointer, type SceneClass, type StyleValue,
+  box, button, column, each, heading, input, link, live, row, Scene, signal, stack, swap, text, when, type Child, type Pointer, type SceneSource, type StyleValue,
 } from 'glyde'
 import { code, field, here, navLink, onStage, quiet, sheet, small, STAGE, turn, MONO, ink } from './look'
 import { groups, pages, type Page } from './pages'
@@ -34,19 +34,21 @@ export class Docs extends Scene {
     void this.run(page.demo)
   }
 
-  async run(Demo: SceneClass) {
-    const next = this.game.make(Demo)
+  async run(demo: SceneSource) {
+    const next = this.game.make(demo)
     const page = this.page.peek()
     await Promise.all(next.assets.map((a) => a.load()))
     if (this.page.peek() !== page) return // left in the meantime
     const old = this.demo.peek()
-    old?.exit()
-    old?.stopScripts()
+    if (old) this.game.end(old)
     this.audio.endScene()
     // It shares what there is only one of.
     this.game.cursor = 'default'
     next.game = this.game
-    next.camera = this.camera
+    // Its own camera, because a demo may have set it up or kept it while it was made.
+    next.camera.width = this.camera.width
+    next.camera.height = this.camera.height
+    this.camera = next.camera
     next.input = this.input
     next.audio = this.audio
     this.audio.ear = next.camera
@@ -88,10 +90,9 @@ export class Docs extends Scene {
   frame(dt: number) { this.demo.peek()?.frame(dt) }
 
   ui() {
-    const { camera } = this
-    const size = live(() => (camera.width < 760 ? 'phone' : camera.width < 1120 ? 'middle' : 'wide'))
+    const size = live(() => (this.camera.width < 760 ? 'phone' : this.camera.width < 1120 ? 'middle' : 'wide'))
     // A width that long lines of the article cannot push against.
-    const side = (share: number) => { const w = live(() => Math.round(camera.width * share)); return () => ({ width: w.value, height: 'grow' as const }) }
+    const side = (share: number) => { const w = live(() => Math.round(this.camera.width * share)); return () => ({ width: w.value, height: 'grow' as const }) }
     return swap(() => size.value, (size) => {
       if (size === 'wide') {
         return row({ width: 'grow', height: 'grow' }, [

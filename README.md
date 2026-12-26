@@ -4,6 +4,9 @@ A small 2D game engine. The same game runs in browsers, on WebGPU, and as a Wind
 itself, with no browser inside. On the web the UI is as good as a page's: find in page, focus, typing and screen readers
 work, although the GPU draws everything.
 
+It draws, moves, plays sounds and listens. How your code is organised is up to you: classes, plain functions, state that never changes, a
+state machine, an ECS. The documentation has [the same small game in eight styles](https://rellity.github.io/glyde/#ways).
+
 **[Documentation](https://rellity.github.io/glyde/)**, made with glyde itself, with live examples. Also there:
 [a turn-based battle](https://rellity.github.io/glyde/battle/), [Last Light](https://rellity.github.io/glyde/lastlight/), a small game with menus,
 [Ember](https://rellity.github.io/glyde/platformer/), a platformer, [Night Shift](https://rellity.github.io/glyde/nightshift/), a stealth game,
@@ -33,7 +36,7 @@ glyde native .              # on Windows: open it in a window straight away
 The folder can be any relative path, also outside of this one: `bunx glyde web ../mygame`. Inside of a game it can be left out.
 While you work, save a file and the running game has the new code: the world, the score and open menus stay. Only after a change to
 what is made once, such as `enter()`, does the scene start again. F1 opens tools next to the game: pause and single steps, all
-entities with their values to change, the time of each system, and the log. `/glyde-tools` has them on a page of its own, also for a game
+things in the scene with their values to change, the time of each frame, and the log. `/glyde-tools` has them on a page of its own, also for a game
 on a phone. `glyde native` does the same on Windows. Nothing of this is in a finished game.
 
 There is nothing to configure, and no HTML page to write. For TypeScript to know image and sound files, add
@@ -52,34 +55,37 @@ if (game.canQuit) game.quit()                                             // nat
 
 `lastlight/` shows all of it: a main menu, options, a pause menu, and a run that can be continued.
 
-## Which tool for what
-
-| You have | Use |
-|---|---|
-| Many similar things | **ECS**: `Component`, `System` |
-| One thing with a lifetime | **Classes**: `Window`, `Scene`, `Entity` |
-| A description of a screen | **Functions**: `column`, `text`, `button`, with signals |
-
-## World
+## Scenes and things
 
 ```ts
-const Fuel = new Component({ amount: 100 })
-
-// Written for one entity, run for all of them, at a fixed rate.
-const burn = new System([Fuel], (fuel, { dt, entity }) => {
-  fuel.amount -= 10 * dt
-  if (fuel.amount <= 0) entity.destroy()
-})
-
 class Level extends Scene {
-  systems = [new Physics({ gravity: { x: 0, y: 900 } }), burn]
-  enter() { this.world.spawn(Transform.with({ y: -200 }), Body.with({ radius: 20 }), circle(20, '#ff8a3d'), Fuel) }
+  physics = new Physics({ gravity: { x: 0, y: 900 } })
+  ball = this.add(new Circle(20, '#ff8a3d', { y: -200 }))        // also Rect, Sprite, Label, Line, Polygon, Tiles, Group …
+  body = this.physics.add(this.ball, { radius: 20, bounce: 0.5 })
+
+  step(dt: number) {                                             // 120 times a second
+    this.physics.step(dt)                                        // when you want it, and how often
+    if (this.ball.y > 400) this.ball.remove()                    // takes its body along
+  }
 }
 ```
 
-- The arguments of a system are cursors: use them inside the function, and keep `entity` if you need one for later.
-- Anything with `run(world, dt)` can be in `systems`. `world.query()` and `world.store()` give direct access to the arrays.
-- `simulate(new Level(), 5)` runs five seconds without a browser. There, and with `new World({ seed: 7 })`, `world.random()` repeats exactly.
+- Things are plain objects. Extend them, keep them in classes of your own, or have none and draw by hand in `draw(g)`.
+- The engine calls only the scene. Before each `step` it moves on what belongs to its own drawing: clips, trails and particles.
+- `game.go` takes a class, a scene such as `new Level(3)`, or a function:
+
+```ts
+game.go((scene) => {
+  let x = 0
+  return {
+    step(dt) { x += scene.input.axis('left', 'right') * 60 * dt },
+    draw(g) { g.circle(x, 0, 8, '#f00') },
+    ui: () => text('Hi'),
+  }
+})
+```
+
+- `simulate(Level, 5)` runs five seconds without a browser. `random(7)` makes a dice that repeats exactly, and in tests `random()` does, too.
 
 ## Input
 
@@ -105,14 +111,15 @@ await this.game.clipboard.write('AB12')
 ## Collisions, tiles and characters
 
 ```ts
-systems = [new Physics({ gravity: { x: 0, y: 900 } }).touch(Hero, Coin, (hero, coin) => coin.destroy())]
+const physics = new Physics({ gravity: { x: 0, y: 900 } })
+physics.touch(Hero, Coin, (hero, coin) => coin.remove())         // classes of yours, a single thing, or a test: (o) => o.kind === 'coin'
 
 const { layers: { ground }, objects } = tiled(level, sheet)      // a map of the Tiled editor, or TileMap.fromText([...])
-this.world.spawn(Transform, Tiles.with({ map: ground }))
-this.world.spawn(Transform, Body.with({ width: 16, height: 16, friction: 0.5 }))
-this.world.spawn(Transform, Body.with({ radius: 8, mass: 0, sensor: true }), Coin)
+physics.tiles(this.add(new Tiles(ground)))
+physics.add(crate, { width: 16, height: 16, friction: 0.5 })     // anything with x and y
+physics.add(coin, { radius: 8, mass: 0, sensor: true })
 
-const mover = new Mover(hero)                                    // stops at walls, rides on lifts, pushes crates
+const mover = new Mover(physics.add(hero, { width: 12, height: 18, mass: 0 }))   // stops at walls, rides on lifts, pushes crates
 mover.vy += 900 * dt
 if (this.input.pressed('jump') && mover.floor) mover.vy = -320
 mover.move(dt)
@@ -122,7 +129,7 @@ A tile can also be a slope, with the height of its floor at both edges: `kinds: 
 `slope` with `0,1` in Tiled. Characters walk on them, balls roll.
 
 ```ts
-const hit = ray(world, guard, thief, { hits: walls })    // { entity, x, y, normal, distance }, or null if nothing is between them
+const hit = physics.ray(guard, thief, { hits: walls })   // { thing, x, y, normal, distance }, or null if nothing is between them
 const way = path(map, from, to, { size: 14 })            // corners on the way around walls, or null
 ```
 
@@ -130,19 +137,18 @@ const way = path(map, from, to, { size: 14 })            // corners on the way a
 
 ```ts
 const points = [0, 0, 200, 20, 400, -40, 800, 0]           // x, y, x, y and so on
-world.spawn(Transform, Ground.with({ points }), polygon(points, '#3a6b45', { deep: 300 }))
+physics.ground(points)
+this.add(new Polygon(points, '#3a6b45', { deep: 300 }))    // to see it
 
-const truck = world.spawn(Transform.with({ x: 100, y: -40 }), Body.with({ width: 80, height: 20, mass: 4, turns: true }))
-world.spawn(
-  Transform.with({ x: 72, y: -26 }),
-  Body.with({ radius: 12, turns: true, friction: 1 }),
-  Wheel.with({ to: truck, bounce: 4, speed: 20, force: 1500 }),
-)
+physics.add(truck, { width: 80, height: 20, mass: 4, turns: true })
+physics.add(tyre, { radius: 12, turns: true, friction: 1 })
+const wheel = physics.wheel(tyre, truck, { bounce: 4, speed: 20, force: 1500 })
+wheel.speed = 0                                            // brake
 ```
 
 - With `turns` a body can be tilted, and `spin` is how fast. It is a circle, a box, or any shape with up to 8 `points` and no dents.
-- `Hinge`, `Wheel`, `Rope`, `Spring`, `Weld`, `Slider`, `Pulley` and `Gear` are components of the body that hangs. `to` is the other one, or nothing for the world. Each can break, see `breaks` and `physics.broke()`.
-- `push(entity, { x, y }, at)` hits something at a point. `shock` of a `Body` says how hard it was hit in the last step.
+- `physics.hinge`, `wheel`, `rope`, `spring`, `weld`, `slider`, `pulley` and `gear` take what hangs, and then what it hangs on, or `null` for the world. Each can break, see `breaks` and `physics.broke()`.
+- `body.push({ x, y }, at)` hits something at a point. `body.shock` says how hard it was hit in the last step.
 - Without any of these, a world has the simpler and older solver, with the same results as ever.
 
 ## Files, threads and the web
@@ -189,14 +195,15 @@ this.camera.follow(hero, { smooth: 0.1, ahead: 0.3 })
 this.camera.limits = ground.bounds
 this.camera.shake(6, 0.3)
 
-const dust = new Particles({ life: [0.2, 0.5], size: 6, sizeTo: 0 })   // goes into `systems`
+const dust = new Particles({ life: [0.2, 0.5], size: 6, sizeTo: 0 })
+this.add(dust)
 dust.burst(x, y, 20)
 ```
 
 ## Drawing by hand
 
 ```ts
-draw(g: Pen) {                                   // a method of a scene, over the world. For one entity: Drawn.with({ draw, z })
+draw(g: Pen) {                                   // a method of a scene, over the world. Between other things: new Drawing((g) => …, { z })
   g.circle(x, y, 20, '#ff5a3c')                  // also rect, line, polygon, image, mesh, text
   g.at({ x: 40, rotation: 0.5 }, () => g.rect(0, 0, 10, 10, '#fff'))
   g.mask((m) => m.circle(x, y, 90, '#fff'), () => g.image(map, 0, 0))     // { outside: true } for the rest
@@ -204,18 +211,18 @@ draw(g: Pen) {                                   // a method of a scene, over th
 }
 const floor = new Canvas(1024, 1024)             // a sheet to draw into. What is there stays
 floor.draw((g) => g.circle(x, y, 12, '#3c8cff'))
-Object.assign(flag.get(Mesh), grid(12, 6, (u, v) => [u * 90, v * 50 + Math.sin(u * 6 - time)]))   // a bent picture
+Object.assign(flag, grid(12, 6, (u, v) => [u * 90, v * 50 + Math.sin(u * 6 - time)]))   // `flag` is a Mesh: a bent picture
 await (await game.picture()).save('My best round')
 ```
 
 ## Light, trails and transitions
 
 ```ts
-this.game?.go(Level, fade())                     // also wipe(angle), iris({ at: hero }), or transition(yourShader)
-world.spawn(Transform, circle(20, '#ffb52e', { glow: true }))                  // adds light. Sprites and particles can too
-world.spawn(Transform, line([0, 0, 40, 10, 80, 0], '#fff', { width: 3 }))
-hero.add(Trail.with({ seconds: 0.3, width: 10 }))                              // with `trails` in `systems`
-world.spawn(Transform, Backdrop.with({ sheet: hills, follow: 0.3, repeat: 'x' }))   // far away
+this.game.go(Level, fade())                      // also wipe(angle), iris({ at: hero }), or transition(yourShader)
+this.add(new Circle(20, '#ffb52e', { glow: true }))                     // adds light. Sprites and particles can too
+this.add(new Line([0, 0, 40, 10, 80, 0], '#fff', { width: 3 }))
+hero.add(new Trail({ seconds: 0.3, width: 10 }))
+this.add(new Backdrop(hills, { follow: 0.3, repeat: 'x', z: -10 }))     // far away
 ```
 
 ## Worlds seen at an angle
@@ -223,13 +230,13 @@ world.spawn(Transform, Backdrop.with({ sheet: hills, follow: 0.3, repeat: 'x' })
 ```ts
 class Valley extends Scene {
   view = isometric({ tile: 32, width: 64, height: 32, level: 48 })      // the game still counts flat; only the picture is tilted
-  land = new Land({ kinds, sheet, columns: 192, rows: 192, levels: 3, piece })   // `piece` makes a part when somebody comes near
+  land = new Land({ kinds, sheet, columns: 192, rows: 192, floors: 3, piece })   // `piece` makes a part when somebody comes near
 }
 land.ground(4, 7, 'grass').wall(4, 7, 'north', 'logs').put(5, 7, 'table').stairs(6, 3, 'east', 'steps')
 land.follow = hero                                                      // roofs open and walls are cut when they walk in
-land.sky = '#4a5a90'; hero.add(Light.with({ radius: 160 }))             // light stops at walls
-land.sight = { from: hero, looks: angle }                               // the rest is dim, and what has `Seen` disappears there
-const way = land.path(from, { ...to, level: 1 }, { size: 18 })          // over the stairs
+land.sky = '#4a5a90'; hero.add(new Light({ radius: 160 }))              // light stops at walls
+land.sight = { from: hero, looks: angle }                               // the rest is dim, and what you gave to `land.hideUnseen` disappears there
+const way = land.path(from, { ...to, floor: 1 }, { size: 18 })          // over the stairs
 const save = land.save(); land.load(save)                               // only what is different from what `piece` makes
 ```
 
@@ -248,7 +255,7 @@ player leaves, and `back(missed)` when they return, with the seconds that went b
 
 The page of a web build starts with a small animation, without waiting for scripts, and native builds draw the same one. Give
 your `Window` a method `splash() { return '#101a6b' }` for another color, or let it just `return` to leave it out. Return a
-scene class to play an intro of your own: it is over when the scripts it started have ended and the first scene is loaded. A
+scene to play an intro of your own: it is over when the scripts it started have ended and the first scene is loaded. A
 key or a click skips either.
 
 In a browser, the usual animation is there until your scene has loaded. Put `@web` on the `ui()` of that scene to have its
@@ -274,16 +281,12 @@ const walk = clip([0, 1, 2, 1], 8)                                    // frames,
 
 class Level extends Scene {
   assets = [hero]        // loaded before enter()
-  systems = [animate]    // plays clips
-  enter() {
-    this.world.spawn(Transform, Sprite.with({ sheet: hero, anchorY: 1 }), Animated.with({ clip: walk }))
-    this.world.spawn(Transform.with({ y: -40 }), Label.with({ text: '42', size: 20 }))   // text in the world
-  }
+  ada = this.add(new Sprite(hero, { anchorY: 1, clip: walk }))        // later: ada.play(strike)
+  name = this.ada.add(new Label('Ada', { y: -40, size: 20 }))         // text in the world. In the sprite, so it moves along
 }
 ```
 
-`tint`, `flash` (cover with a color), `flip`, `width`, `height` and `z` are on `Sprite`. `z` orders shapes, sprites and
-labels together. In the UI, use `image(sheet, style, frame).label('What it shows')`.
+A `Sprite` also has `tint`, `flash` (cover with a color), `flip`, `width` and `height`. `z` orders everything in a scene. In the UI, use `image(sheet, style, frame).label('What it shows')`.
 
 ## Your own files
 
@@ -294,22 +297,21 @@ import hero from './hero.aseprite'                       // no export needed
 const title = new Font(titleTtf)                         // goes into `assets`, like a Sheet
 text('Night Shift', { font: title, size: 64 })
 column({ fill: slice(panel, 6, { scale: 3 }) }, …)       // corners keep their size, the rest stretches
-Sprite.with({ sheet: hero.sheet })
-Animated.with({ clip: hero.clips.run })                  // a tag of the drawing
+new Sprite(hero.sheet, { clip: hero.clips.run })         // a tag of the drawing
 ```
 
 ## Parents
 
 ```ts
-const ship = this.world.spawn(Transform, hull)
-const gun = ship.spawn(Transform.with({ x: 20 }), barrel)   // x counts from the ship, and turns and grows with it
-gun.attachTo(null)                                          // or to another entity
-ship.destroy()                                              // takes its children along
-worldPlace(gun)                                             // where it really is
+const ship = this.add(new Sprite(hull))
+const gun = ship.add(new Sprite(barrel, { x: 20 }))   // x counts from the ship, and turns and grows with it. z does, too
+this.add(gun)                                         // now it stands on its own
+ship.remove()                                         // takes along what is in it
+placeOf(gun)                                          // where it really is
 ```
 
-`scene.overlay` is an entity that stays in the middle of the screen: spawn curtains, flashes and cut-ins on it.
-Colors, `z` and the size and angle of a `Label` are not passed on. `Body` and `Tiles` are only for entities without a parent.
+`scene.overlay` is a group that stays in the middle of the screen: add curtains, flashes and cut-ins to it.
+Colors and the size and angle of a `Label` are not passed on. Physics moves only what is directly in the scene.
 
 ## Sound
 
@@ -334,16 +336,16 @@ this.audio.play(steps, { through: cave })                // `audio.main` is what
 synth(Infinity, (t, dt) => …)                            // made while it plays, so it can follow the game
 const shout = await record(3)                            // the microphone, or null
 this.input.rumble(0.6, 0.2)                              // strength and seconds, if a gamepad is in use
-this.game!.fullscreen.value = true                       // a signal. `game.canFullscreen` is false on iPhones
+this.game.fullscreen.value = true                       // a signal. `game.canFullscreen` is false on iPhones
 ```
 
 ## Scripts
 
-For things that happen in order. `yield` waits, in simulation time, so scripts pause and repeat exactly like systems.
+For things that happen in order. `yield` waits, in simulation time, so scripts pause and repeat exactly like the rest.
 
 ```ts
-*strike(target: Entity): Script {
-  yield* tween(this.hero.get(Transform), { x: 80 }, 0.3, ease.out)   // run another script, then go on
+*strike(target: Slime): Script {
+  yield* tween(this.hero, { x: 80 }, 0.3, ease.out)                  // run another script, then go on
   yield 0.1                                                          // seconds
   yield () => this.ready.value                                       // until this is true
   yield [this.flash(target), this.shake()]                           // side by side, until all are done
@@ -359,7 +361,7 @@ this.play(this.strike(slime))                                        // start on
 const Hud = (level: Level) =>
   column(panel, [
     text(() => `Score ${level.score.value}`),             // updates when the signal changes
-    text(live(() => `${level.world.count} things`)),      // simulation data, read once per frame
+    text(live(() => `${level.enemies.length} left`)),      // simulation data, read once per frame
     button(primary, () => level.score.value++, 'Add'),
     when(() => level.score.value > 10, () => text('You win!')),
     each(() => level.items.value, (i) => i.id, (i) => text(() => i.value.name)),
@@ -390,7 +392,7 @@ const stripes = shader(({ px, py, time, color }) =>
   fract((px + py) / 24 - time) < 0.5 ? color : '#ffffff')
 
 box({ height: 60, fill: stripes })                    // in the UI
-rect(100, 100, '#ffd60a', { shader: stripes })        // in the world
+new Rect(100, 100, '#ffd60a', { shader: stripes })    // in the world
 class Level extends Scene { filter = oldTelevision }    // over the finished picture, which it reads with `screen(x, y)`
 ```
 

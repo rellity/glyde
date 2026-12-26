@@ -1,17 +1,17 @@
-import { button, column, type Pen, Scene, Sprite, text, Transform, Video, live } from 'glyde'
+import { button, column, type Pen, Scene, Sprite, text, Video, live } from 'glyde'
 import filmWebm from './film.webm'
 
 const film = new Video(filmWebm)
 
 export class Cinema extends Scene {
   assets = [film]
-  private wall = this.world.spawn(Transform.with({ y: -40 }), Sprite.with({ sheet: film }))
+  private wall = this.add(new Sprite(film, { y: -40 }))
   private time = 0
 
   enter() { film.play(this.audio, { loop: true, volume: 0.6 }) }
   step(dt: number) {
     this.time += dt
-    this.wall.get(Transform).rotation = Math.sin(this.time) * 0.05
+    this.wall.rotation = Math.sin(this.time) * 0.05
   }
   // A picture like any other, so it can be cut out and shown twice.
   draw(g: Pen) {

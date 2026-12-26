@@ -1,26 +1,29 @@
-import { circle, Component, Scene, System, Transform } from 'glyde'
+import { Circle, random, Scene } from 'glyde'
 
-const Drop = new Component({ vx: 0, vy: 0, left: 2 })
-
-const fall = new System([Transform, Drop], (at, drop, { dt, entity }) => {
-  drop.vy += 260 * dt
-  at.x += drop.vx * dt
-  at.y += drop.vy * dt
-  drop.left -= dt
-  at.scale = Math.min(1, drop.left * 2)
-  if (drop.left <= 0) entity.destroy()
-})
+class Drop extends Circle {
+  vx = 0
+  vy = 0
+  /** Seconds. */
+  left = 2
+}
 
 export class Fountain extends Scene {
-  systems = [fall]
-  step() {
-    const { world } = this
+  private drops = new Set<Drop>()
+  private dice = random()
+
+  step(dt: number) {
+    for (const drop of this.drops) {
+      drop.vy += 260 * dt
+      drop.x += drop.vx * dt
+      drop.y += drop.vy * dt
+      drop.left -= dt
+      drop.scale = Math.min(1, drop.left * 2)
+      if (drop.left <= 0) { drop.remove(); this.drops.delete(drop) }
+    }
     for (let i = 0; i < 3; i++) {
-      world.spawn(
-        Transform.with({ y: 110 }),
-        Drop.with({ vx: (world.random() - 0.5) * 130, vy: -250 - world.random() * 80, left: 2 }),
-        circle(2 + world.random() * 4, i ? '#ffffff' : '#ffd60a'),
-      )
+      const vx = (this.dice() - 0.5) * 130, vy = -250 - this.dice() * 80
+      const drop = this.add(new Drop(2 + this.dice() * 4, i ? '#ffffff' : '#ffd60a', { y: 110 }))
+      this.drops.add(Object.assign(drop, { vx, vy }))
     }
   }
 }

@@ -1,20 +1,17 @@
-import { circle, Component, Scene, System, Transform, type Entity } from 'glyde'
-
-const Turn = new Component({ speed: 1 })
-const turn = new System([Transform, Turn], (at, { speed }, { dt }) => { at.rotation += speed * dt })
+import { Circle, Scene } from 'glyde'
 
 export class Planets extends Scene {
-  systems = [turn]
+  private sun = this.add(new Circle(30, '#ffd60a'))
+  // It is in the sun, so when that turns, it is carried around.
+  private earth = this.sun.add(new Circle(14, '#ffffff', { x: 95 }))
 
   enter() {
-    const sun = this.world.spawn(Transform, Turn.with({ speed: 0.5 }), circle(30, '#ffd60a'))
-    const earth = this.orbit(sun, 95, 14, '#ffffff', 1.6)
-    this.orbit(earth, 28, 5, '#8fa2ff', 0)
-    this.orbit(sun, -55, 8, '#ff8a7a', 0)
+    this.earth.add(new Circle(5, '#8fa2ff', { x: 28 }))
+    this.sun.add(new Circle(8, '#ff8a7a', { x: -55 }))
   }
 
-  /** A child, so turning the parent carries it around. */
-  private orbit(parent: Entity, x: number, radius: number, color: `#${string}`, speed: number): Entity {
-    return parent.spawn(Transform.with({ x }), Turn.with({ speed }), circle(radius, color))
+  step(dt: number) {
+    this.sun.rotation += 0.5 * dt
+    this.earth.rotation += 1.6 * dt
   }
 }

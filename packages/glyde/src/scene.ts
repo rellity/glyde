@@ -39,7 +39,7 @@ export class Scene {
   /** Names for keys and gamepad buttons, to use with `input`. A signal works too, so that players can change them. */
   actions: Actions | Readable<Actions> = {}
   /** Silent until the scene is on screen. Sounds end with the scene. */
-  audio = new Audio()
+  audio: Audio = born.audio ?? new Audio()
   background: ColorInput = '#000'
   /** Colors the finished picture again, UI included: the look of an old screen, or a fade to grey. It reads the picture with `screen(x, y)`. */
   filter: Shader | null = null

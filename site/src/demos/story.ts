@@ -1,32 +1,29 @@
-import { ease, Label, rect, Scene, Shape, Transform, tween, type Script } from 'glyde'
+import { ease, Label, Rect, Scene, tween, type Script } from 'glyde'
 
 export class Story extends Scene {
-  private box = this.world.spawn(Transform.with({ x: -110, y: 70 }), rect(46, 46, '#ffffff', { radius: 6 }))
-  private words = this.world.spawn(Transform.with({ y: -100 }), Label.with({ size: 20 }))
+  private box = this.add(new Rect(46, 46, '#ffffff', { x: -110, y: 70, radius: 6 }))
+  private words = this.add(new Label('', { y: -100, size: 20 }))
 
   enter() { this.play(this.run()) }
 
   private *run(): Script {
-    const at = this.box.get(Transform)
-    const look = this.box.get(Shape)
-    const say = (text: string) => { this.words.get(Label).text = text }
+    const { box, words } = this
     for (;;) {
-      say('First it slides,')
-      yield* tween(at, { x: 0 }, 0.8, ease.out)
+      words.text = 'First it slides,'
+      yield* tween(box, { x: 0 }, 0.8, ease.out)
       yield 0.3
-      say('then it jumps')
-      yield* tween(at, { y: -20 }, 0.3, ease.out)
-      yield* tween(at, { y: 70 }, 0.3, ease.in)
+      words.text = 'then it jumps'
+      yield* tween(box, { y: -20 }, 0.3, ease.out)
+      yield* tween(box, { y: 70 }, 0.3, ease.in)
       yield 0.3
-      say('and does three things at once.')
+      words.text = 'and does three things at once.'
       yield [
-        tween(at, { x: 110, rotation: Math.PI }, 1),
-        tween(look, { fill: '#ffd60a' }, 1),
-        tween(look, { width: 80, height: 80 }, 1, ease.inOut),
+        tween(box, { x: 110, rotation: Math.PI }, 1),
+        tween(box, { fill: '#ffd60a' }, 1),
+        tween(box, { width: 80, height: 80 }, 1, ease.inOut),
       ]
       yield 1
-      Object.assign(look, { fill: 0xffffffff, width: 46, height: 46 })
-      Object.assign(at, { x: -110, rotation: 0 })
+      Object.assign(box, { x: -110, rotation: 0, fill: '#ffffff', width: 46, height: 46 })
     }
   }
 }

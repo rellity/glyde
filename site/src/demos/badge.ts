@@ -1,4 +1,4 @@
-import { animate, Animated, button, column, Font, Scene, Sheet, signal, slice, Sprite, text, Transform } from 'glyde'
+import { button, column, Font, Scene, Sheet, signal, slice, Sprite, text } from 'glyde'
 import face from '../../../tests/assets/src/face.aseprite'
 import jerseyTtf from '../../../tests/assets/src/jersey.ttf'
 import panelPng from '../../../tests/assets/src/panel.png'
@@ -8,16 +8,11 @@ const panel = new Sheet(panelPng)
 
 export class Badge extends Scene {
   assets = [jersey, panel, face.sheet]
-  systems = [animate]
   private wide = signal(false)
 
   enter() {
-    this.world.spawn(
-      Transform.with({ y: -90, scale: 8 }),
-      Sprite.with({ sheet: face.sheet }),
-      // A tag of the drawing. Its frames keep the times they have there.
-      Animated.with({ clip: face.clips.blink }),
-    )
+    // The clip is a tag of the drawing. Its frames keep the times they have there.
+    this.add(new Sprite(face.sheet, { y: -90, scale: 8, clip: face.clips.blink }))
   }
 
   ui() {

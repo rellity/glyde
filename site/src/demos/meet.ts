@@ -1,12 +1,12 @@
-import { circle, column, type Guest, join, Label, live, type Pointer, type Room, Scene, text, Transform, type Entity } from 'glyde'
+import { Circle, column, type Guest, join, Label, live, type Pointer, type Room, Scene, text } from 'glyde'
 
 type Spot = { x: number; y: number }
 
 export class Meet extends Scene {
   background = '#1428b8' as const
   private rooms: Room<string, Spot>[] = []
-  private dots = new Map<Guest<Spot>, Entity>()
-  private me = this.world.spawn(Transform, circle(12, '#ffd60a', { z: 1 }))
+  private dots = new Map<Guest<Spot>, Circle>()
+  private me = this.add(new Circle(12, '#ffd60a', { z: 1 }))
   private target: Spot = { x: 0, y: 0 }
   private time = 0
 
@@ -22,10 +22,10 @@ export class Meet extends Scene {
 
   step(dt: number) {
     this.time += dt
-    const at = this.me.get(Transform), [mine, robot] = this.rooms
-    at.x += (this.target.x - at.x) * dt * 6
-    at.y += (this.target.y - at.y) * dt * 6
-    mine?.share({ x: at.x, y: at.y })
+    const { me, target } = this, [mine, robot] = this.rooms
+    me.x += (target.x - me.x) * dt * 6
+    me.y += (target.y - me.y) * dt * 6
+    mine?.share({ x: me.x, y: me.y })
     robot?.share({ x: Math.cos(this.time) * 110, y: Math.sin(this.time * 2) * 60 })
 
     for (const guest of mine?.others ?? []) {
@@ -33,12 +33,13 @@ export class Meet extends Scene {
       if (!shared) continue
       let dot = this.dots.get(guest)
       if (!dot) {
-        this.dots.set(guest, (dot = this.world.spawn(Transform, circle(12, '#7d90ff'))))
-        dot.spawn(Transform.with({ y: -26 }), Label.with({ text: guest.name, size: 13 }))
+        this.dots.set(guest, (dot = this.add(new Circle(12, '#7d90ff'))))
+        dot.add(new Label(guest.name, { y: -26, size: 13 }))
       }
-      Object.assign(dot.get(Transform), { x: shared.x, y: shared.y })
+      dot.x = shared.x
+      dot.y = shared.y
     }
-    for (const [guest, dot] of this.dots) if (!mine?.others.includes(guest)) { dot.destroy(); this.dots.delete(guest) }
+    for (const [guest, dot] of this.dots) if (!mine?.others.includes(guest)) { dot.remove(); this.dots.delete(guest) }
   }
   ui() {
     const others = live(() => this.rooms[0]?.others.length ?? 0)

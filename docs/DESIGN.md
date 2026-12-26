@@ -39,14 +39,23 @@ https address from its own files, because WebGPU only exists on secure pages. No
 aapt2, d8 and apksigner itself, and a build takes five seconds. When the WebView loses its process, the game starts again, but not
 for ever. On an emulator without a graphics card, WebView dies even with an empty page, so only a real phone can say if a game runs.
 
-## ECS for the world, not for the UI
-UI is a small tree of unlike things with a lot of structure, which is what an ECS is worst at.
-Queries are kept up to date as entities change. Removing inside a system waits until the system ends.
+## No ECS, and no pattern of ours
+Until the end of 2026 the world was an ECS: to draw anything, one needed entities, components and `entity.get(Transform).x`, and physics ran only as
+a system. Our own games said that it did not fit. Five of eight defined no component or no system, and most hid their entities in
+classes such as `Guard` and `Lorry`. An ECS answers a question about many similar things, and most games have few that are all different.
 
-Systems are written for one entity. The cursor costs about 1.1 ms per step for 50,000 entities with two components,
-against 0.16 ms for a loop over the arrays (Node 22, this container). Physics uses the arrays.
+So the engine draws, moves, plays and listens, and has no opinion about the rest:
+- What is drawn is a plain object. The engine's own fields in it have symbols for names, because games extend these classes with fields of all sorts.
+- `Physics` takes any object with `x` and `y`. It does not know what is drawn.
+- The engine calls only the scene, and the scene calls everything else. After looking at a scene one knows what runs, and in which order.
+- A scene can be a class, an object or a function, or games without classes would still have to write one.
+- The site shows one small game in eight styles, and a small ECS is one of them. The engine exports nothing for any style.
 
-Every component reserves its columns for the whole `capacity` (65,536 by default), so arrays never move.
+Objects are slower than arrays, and that matters in two places. The solvers of physics copy bodies into arrays for each step, so they
+count as before and give the same numbers. Drawing goes through a flat list of the tree, which is made again only when something comes or goes.
+Together, games are as fast as they were.
+
+`z` counts from the parent, and at the same `z` the order of adding decides. Before, the kind of thing did, which nobody could guess.
 
 ## Hearing and shaking
 
@@ -118,7 +127,7 @@ the old one with numbers from before there was a second. Upright bodies among tu
 - A round body rolls from piece to piece, and takes along what it remembers. Its contact does not turn with it, or a quick
   wheel would sink in.
 - Parts of polygons have a fragment program of their own (`gl_piece`), and each batch says which one it needs. As one more branch of the common program they made every game a quarter slower on a software GPU.
-- `polygon` cuts a shape into triangles, once. A side between two of them is computed the same for both, whichever way around, so each
+- A `Polygon` cuts its shape into triangles, once. A side between two of them is computed the same for both, whichever way around, so each
   pixel belongs to one. Only outer sides are smooth.
 
 Mass is what the game says, not size times weight: a game knows better what should be heavy. Things that carry much more than
@@ -131,7 +140,7 @@ same as in a game that is seen from the side, and games without a `view` do not 
 - Thin walls did not need new collision code. Each floor has a hidden `TileMap` with four parts to the side of a tile, and a wall
   is a row of solid ones. Walls lie at the north and west edge of their tile, not on the line, so that no part is shared.
 - `low` is a kind of tile that stops bodies, but not rays: tables, water, windows, and the edge of an upper floor.
-- On stairs, a body is on level 0.5. So it meets neither the walls below nor those above, without an exception anywhere.
+- On stairs, a body is on floor 0.5. So it meets neither the walls below nor those above, without an exception anywhere.
 - Sorting by depth alone is wrong for walls, which are long and thin: someone at the end of one is in front of it, although their
   feet are further up. Things that overlap in the picture are compared by their boxes on the ground, and only those.
 - Tall things are cut at the height of each floor, or a tree would be all in front of an upper floor, or all behind it.
@@ -141,7 +150,7 @@ same as in a game that is seen from the side, and games without a `view` do not 
 - A piece of land only keeps what differs from what the game made. That is small to save, and the game can change what it makes.
 
 ## Particles
-Not entities: nobody asks for one of them, and leaving that out makes them cheap. They are not part of what repeats
+Not things of their own: nobody asks for one of them, and leaving that out makes them cheap. They are not part of what repeats
 with a seed.
 
 ## Mistakes
@@ -192,7 +201,7 @@ common shader, but every pixel of every game would have paid for those. A mask i
 cost nothing once they are there. Text on it waits until the atlas has the letters, and `settled` then puts them in their place.
 
 ## Scripts
-A battle is a sequence, and sequences are awkward as systems: each one becomes a state machine with timers. A script is
+A battle is a sequence, and sequences are awkward in a `step`: each one becomes a state machine with timers. A script is
 a generator that the scene advances once per step. Promises would do the same, but they run in real time: they would not
 pause, speed up, or run in `simulate`.
 
@@ -200,9 +209,9 @@ pause, speed up, or run in `simulate`.
 `battle` was written to see where the API strains.
 - Rules, show and UI separate well: `rules.ts` knows no time or drawing, scripts play its results, the UI reads signals.
   300 games run in a fraction of a second, and whole games with animation run in tests without a browser.
-- ECS suits particles. For the six fighters it adds little, so `Actor` is a class that holds an entity.
+- Six fighters are six objects. `Actor` is a class that holds its sprite, and there was never a reason for more.
 - Missing before, now in the engine: scripts, world text, `swap`, arrow keys, `Scene.assets`, padding on text.
-- Parents, `overlay` and color tweens came next: a cut-in was six entities placed and removed by hand, and is now one
+- Parents, `overlay` and color tweens came next: a cut-in was six things placed and removed by hand, and is now one
   stage with children. Tweens still cannot take signals.
 - The world is not in the mirror. The battle announces what happens through a `status` text instead.
 
@@ -217,14 +226,14 @@ With `mirror = false` in the `Window` none of this is there, and `ui/controls.ts
 input remains: only an element can call the keyboard of a phone or an IME. It edits the text, and the engine draws it.
 
 ## New code in a running game
-The usual way, one module after the other with a boundary that accepts, does not fit: a system, a component and a class are held by
-the world, by scenes and by callbacks, which would all keep the old ones. So `tool/hot.ts` makes every name at the top of a
+The usual way, one module after the other with a boundary that accepts, does not fit: a class, a table of data and a function are held by
+things, by scenes and by callbacks, which would all keep the old ones. So `tool/hot.ts` makes every name at the top of a
 file changeable, and after an edit all code of the game runs again next to the old. It is small and takes a few milliseconds. Then
 `dev/hot.ts` points the names in the old code to the new things, and gives old prototypes the new one as their parent, so that
 objects find the new methods. The engine is a file of its own that stays, or there would be two of each class.
 
 - What was made the same way stays the same object, with what happened to it. That is found by comparing what it is made of when it
-  is made, before the game changes it. Components, systems, sheets and plain data are changed in place, because others hold them.
+  is made, before the game changes it. Signals, sheets and plain data are changed in place, because others hold them.
 - Whether the scene has to start again is decided from what its fields, constructor and `enter` use *right away*. A function that
   is only called later does not count, or drawing a wheel differently would put the truck back to the start.
 - When in doubt it keeps the scene: there is a button to start it again, but none to get it back.

@@ -19,9 +19,9 @@ test('every sample in the documentation is valid, and every export is mentioned'
   await mkdir(dir, { recursive: true })
   const code = samples.filter((s) => !s.startsWith('#'))
   await Promise.all(code.map((s, i) => {
-    const has = (n: string) => new RegExp(`(class|const|function\\*?|import .*) \\{?.*\\b${n}\\b`).test(s) && new RegExp(`(class|const) ${n}\\b|import .*\\b${n}\\b`).test(s)
+    const has = (n: string) => new RegExp(`(class|const|type|interface|function\\*?|import .*) \\{?.*\\b${n}\\b`).test(s) && new RegExp(`(class|const|type|interface) ${n}\\b|import .*\\b${n}\\b`).test(s)
     const rest = names.filter(({ name }) => !has(name)).map(({ name, type }) => (type ? 'type ' : '') + name)
-    return writeFile(`${dir}/sample${i}.ts`, `import { ${rest.join(', ')} } from 'glyde'\n${has('world') ? '' : 'declare const world: World\n'}${s}\nexport {}\n`)
+    return writeFile(`${dir}/sample${i}.ts`, `import { ${rest.join(', ')} } from 'glyde'\n${has('scene') ? '' : 'declare const scene: Scene\n'}${has('physics') ? '' : 'declare const physics: Physics\n'}${s}\nexport {}\n`)
   }))
   const config = JSON.parse(await Bun.file('tsconfig.json').text())
   await writeFile(`${dir}/tsconfig.json`, JSON.stringify({ compilerOptions: { ...config.compilerOptions, baseUrl: undefined, paths: { glyde: ['../../../packages/glyde/src/index.ts'], 'glyde/web': ['../../../packages/glyde/src/web/index.ts'] }, typeRoots: ['../../../node_modules/@types', '../../../node_modules'] }, include: ['*.ts', '../../../packages/glyde/files.d.ts'] }))
