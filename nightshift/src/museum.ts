@@ -1,6 +1,6 @@
 // One floor of the museum: the rules, and everything in it.
 
-import { alpha, animate, Backdrop, circle, color, computed, layers, line, Line, Particles, ray, rect, Scene, Shape, signal, Sprite, TileMap, Tiles, trails, Transform, iris, wipe, type Entity, type PlayOptions, type Script } from 'glyde'
+import { alpha, Backdrop, Circle, color, computed, iris, layers, Line, Particles, Physics, random, Rect, Scene, signal, Sprite, TileMap, Tiles, wipe, type PlayOptions, type Script } from 'glyde'
 import { floors, type Floor } from './floors'
 import { Guard } from './guard'
 import { art, cityFar, cityNear, Fan, FRAME, glow, moon, PAINT, pieces, tiles } from './look'
@@ -18,7 +18,7 @@ const THINGS: Record<string, { frame: number; tall?: boolean }> = {
 }
 const WALL = '#WPQLX'
 
-interface Laser { from: { x: number; y: number }; to: { x: number; y: number }; on: number; off: number; shift: number; beams: Entity[]; lit: boolean }
+interface Laser { from: { x: number; y: number }; to: { x: number; y: number }; on: number; off: number; shift: number; beams: Line[]; lit: boolean }
 
 export class Museum extends Scene {
   background = PAINT.night
@@ -28,7 +28,9 @@ export class Museum extends Scene {
   readonly floor: Floor = floors[run.floor.peek()]
   private dust = new Particles({ life: [0.2, 0.45], speed: [10, 50], size: [2, 4], sizeTo: 0, drag: 3, colors: ['#b9bdd0a0', '#b9bdd000'], z: 5 })
   private glints = new Particles({ life: [0.3, 0.7], speed: [30, 120], size: [2, 4], sizeTo: 0, drag: 4, colors: ['#ffffff', '#ffd45c', '#ffd45c00'], round: 0, spin: [-1, 1], glow: true, z: 9 })
-  systems = [animate, trails, this.dust, this.glints]
+  /** Nothing falls or is pushed here. It is asked what is in the way. */
+  readonly physics = new Physics()
+  readonly dice = random()
 
   /** Walls and columns, which stop the eye as well. */
   readonly walls: TileMap
@@ -36,7 +38,7 @@ export class Museum extends Scene {
   readonly plan: TileMap
   readonly hero: Raccoon
   readonly guards: Guard[]
-  private treasure: { entity: Entity; light: Entity; picture: number; taken: boolean }[] = []
+  private treasure: { sprite: Sprite; light: Rect; picture: number; taken: boolean }[] = []
   private lasers: Laser[]
   private door = { x: 0, y: 0, column: 0, row: 0 }
   private stick = new Stick(this)
@@ -53,7 +55,7 @@ export class Museum extends Scene {
 
   constructor() {
     super()
-    const { world, layers } = this
+    const { physics, layers } = this
     const { map, ground, guards, pieces: pictures, lasers = [] } = this.floor
     const rows = map.length, columns = map[0].length
     const at = (c: number, r: number) => map[r]?.[c] ?? '#'
@@ -70,8 +72,8 @@ export class Museum extends Scene {
         const open = (isWall(c, r - 1) ? 0 : 1) + (isWall(c - 1, r) ? 0 : 2) + (isWall(c + 1, r) ? 0 : 4) + (isWall(c, r + 1) ? 0 : 8)
         this.walls.set(c, r, sign === 'W' ? FRAME.window : sign === 'X' ? FRAME.door : open)
         this.plan.set(c, r, 0)
-        if (sign === 'W') world.spawn(Transform.with({ x: here.x + 9, y: here.y + 34 }), Shape.with({ width: 34, height: 52, fill: color('#7fb4ff40'), shader: moon, glow: true, z: 3 }))
-        if (sign === 'P' || sign === 'Q') world.spawn(Transform.with(here), Sprite.with({ sheet: tiles, frame: sign === 'P' ? FRAME.painting : FRAME.painting2, z: 2 }))
+        if (sign === 'W') this.add(new Rect(34, 52, '#7fb4ff40', { x: here.x + 9, y: here.y + 34, shader: moon, glow: true, z: 3 }))
+        if (sign === 'P' || sign === 'Q') this.add(new Sprite(tiles, { ...here, frame: sign === 'P' ? FRAME.painting : FRAME.painting2, z: 2 }))
         if (sign === 'L') this.lamp(here.x, here.y)
         if (sign === 'X') this.door = { x: here.x, y: here.y + TILE, column: c, row: r }
         continue
@@ -83,18 +85,17 @@ export class Museum extends Scene {
     }
     for (const solid of [...Array(16).keys(), FRAME.window, FRAME.door, FRAME.open, FRAME.column]) this.walls.setKind(solid, 'solid')
     for (const { frame, tall } of Object.values(THINGS)) if (!tall) low.setKind(frame, 'solid')
-    world.spawn(Transform, Tiles.with({ map: grounds, z: 0 }))
-    world.spawn(Transform, Tiles.with({ map: this.walls, layer: layers.tall, z: 1 }))
-    world.spawn(Transform, Tiles.with({ map: low, layer: layers.low, z: 1 }))
+    this.add(new Tiles(grounds))
+    this.add(physics.tiles(new Tiles(this.walls, { z: 1 }), layers.tall))
+    this.add(physics.tiles(new Tiles(low, { z: 1 }), layers.low))
 
     // The city, which only the windows show.
     const { width, height } = this.walls
-    const sky = { x: width / 2, y: 8 }
-    world.spawn(Transform.with(sky), rect(width, 32, '#1d2a66', { z: -30 }))
-    world.spawn(Transform.with({ x: 0, y: 0 }), Backdrop.with({ sheet: cityFar, follow: 0.75, followY: 1, repeat: 'x', z: -20 }))
-    world.spawn(Transform.with({ x: 0, y: 6 }), Backdrop.with({ sheet: cityNear, follow: 0.88, followY: 1, repeat: 'x', z: -19 }))
+    this.add(new Rect(width, 32, '#1d2a66', { x: width / 2, y: 8, z: -30 }))
+    this.add(new Backdrop(cityFar, { follow: 0.75, followY: 1, repeat: 'x', z: -20 }))
+    this.add(new Backdrop(cityNear, { y: 6, follow: 0.88, followY: 1, repeat: 'x', z: -19 }))
     for (const [x, y, w, h] of [[-1000, height / 2, 2000, 4000], [width + 1000, height / 2, 2000, 4000], [width / 2, -500, width, 1000], [width / 2, height / 2 + 16, width, height - 1]]) {
-      world.spawn(Transform.with({ x, y }), rect(w, h, PAINT.night, { z: -10 }))
+      this.add(new Rect(w, h, PAINT.night, { x, y, z: -10 }))
     }
 
     map.forEach((line, r) => [...line].forEach((sign, c) => {
@@ -103,37 +104,38 @@ export class Museum extends Scene {
       const { x, y } = middle(c, r), picture = pictures[number - 1]
       this.treasure.push({
         picture, taken: false,
-        entity: world.spawn(Transform.with({ x, y: y - 6 }), Sprite.with({ sheet: pieces, frame: picture, z: 7 })),
-        light: world.spawn(Transform.with({ x, y: y - 4 }), glow(26, '#ffd45c90')),
+        sprite: this.add(new Sprite(pieces, { x, y: y - 6, frame: picture, z: 7 })),
+        light: this.add(glow(26, '#ffd45c90', { x, y: y - 4 })),
       })
     }))
     this.lasers = lasers.map(({ from, to, on, off, shift = 0 }) => {
       const a = { x: from[0] * TILE, y: from[1] * TILE }, b = { x: to[0] * TILE, y: to[1] * TILE }
-      const beam = (width: number, light: `#${string}`) => world.spawn(Transform, line([a.x, a.y, b.x, b.y], light, { width, glow: true, z: 7 }))
-      for (const p of [a, b]) world.spawn(Transform.with(p), circle(2.5, '#827d9b', { border: PAINT.ink, borderWidth: 1, z: 7 }))
+      const beam = (width: number, light: `#${string}`) => this.add(new Line([a.x, a.y, b.x, b.y], light, { width, glow: true, z: 7 }))
+      for (const p of [a, b]) this.add(new Circle(2.5, '#827d9b', { ...p, border: PAINT.ink, borderWidth: 1, z: 7 }))
       return { from: a, to: b, on, off, shift, lit: true, beams: [beam(7, '#ff3b4e50'), beam(1.5, '#ff8a94')] }
     })
-    this.hero = new Raccoon(this, start.x, start.y)
-    this.guards = guards.map((route) => new Guard(this, route.map(([c, r]) => middle(c, r))))
+    this.hero = this.add(new Raccoon(this, start.x, start.y))
+    this.guards = guards.map((route) => this.add(new Guard(this, route.map(([c, r]) => middle(c, r)))))
+    this.add(this.dust)
+    this.add(this.glints)
   }
 
   private lamp(x: number, y: number) {
-    const { world } = this
-    world.spawn(Transform.with({ x, y }), Sprite.with({ sheet: tiles, frame: FRAME.lamp, z: 2 }))
-    world.spawn(Transform.with({ x, y }), glow(22, '#ffb85c60'))
+    this.add(new Sprite(tiles, { x, y, frame: FRAME.lamp, z: 2 }))
+    this.add(glow(22, '#ffb85c60', { x, y }))
     // It hangs on a wall, so it shines away from that.
-    new Fan(world, 30, 74, Math.PI, 3).aim(x, y + 9, Math.PI / 2, color('#ffb85c30'), (a) => this.free(x, y + 9, a, 74))
+    new Fan(this, 30, 74, Math.PI, 3).aim(x, y + 9, Math.PI / 2, color('#ffb85c30'), (a) => this.free(x, y + 9, a, 74))
   }
 
   enter() {
-    this.camera.follow(this.hero.entity, { smooth: 0.1, ahead: 0.25 })
+    this.camera.follow(this.hero, { smooth: 0.1, ahead: 0.25 })
     playMusic(this.audio, 'calm', 1.5)
   }
 
   /** How far light gets. A little into the wall, so that this is lit too. */
   free(x: number, y: number, angle: number, reach: number): number {
     const c = Math.cos(angle), s = Math.sin(angle)
-    const hit = ray(this.world, { x, y }, { x: x + c * reach, y: y + s * reach }, { hits: this.layers.tall })
+    const hit = this.physics.ray({ x, y }, { x: x + c * reach, y: y + s * reach }, { hits: this.layers.tall })
     return hit ? Math.min(reach, hit.distance + 5) : reach
   }
 
@@ -151,38 +153,38 @@ export class Museum extends Scene {
     this.shine()
     for (const t of this.treasure) {
       if (t.taken) continue
-      const at = t.entity.get(Transform)
+      const at = t.sprite
       at.y += Math.sin(this.time * 3 + at.x) * 0.012
-      if (!this.over && Math.hypot(at.x - hero.at.x, at.y + 6 - hero.at.y) < 19) this.take(t)
+      if (!this.over && Math.hypot(at.x - hero.x, at.y + 6 - hero.y) < 19) this.take(t)
     }
-    if (this.ready.peek() && !this.over && Math.hypot(this.door.x - hero.at.x, this.door.y - hero.at.y) < 13) this.leave()
+    if (this.ready.peek() && !this.over && Math.hypot(this.door.x - hero.x, this.door.y - hero.y) < 13) this.leave()
   }
 
   private shine() {
     const { hero } = this
     for (const l of this.lasers) {
       const lit = !l.off || (this.steps / this.stepRate + l.shift) % (l.on + l.off) < l.on
-      if (lit !== l.lit) { l.lit = lit; for (const b of l.beams) b.get(Line).width = lit ? (b === l.beams[0] ? 7 : 1.5) : 0 }
-      if (!lit || this.over || !ray(this.world, l.from, l.to, { hits: this.layers.hero })) continue
+      if (lit !== l.lit) { l.lit = lit; for (const b of l.beams) b.width = lit ? (b === l.beams[0] ? 7 : 1.5) : 0 }
+      if (!lit || this.over || !this.physics.ray(l.from, l.to, { hits: this.layers.hero })) continue
       if (this.guards.every((g) => g.mood === 'chase')) continue
       this.sound('zap')
       this.camera.shake(2, 0.2)
-      for (const g of this.guards) g.alarm(hero.at)
+      for (const g of this.guards) g.alarm(hero)
     }
   }
 
   private take(t: Museum['treasure'][number]) {
     t.taken = true
-    const { x, y } = t.entity.get(Transform)
+    const { x, y } = t.sprite
     this.glints.burst(x, y, 22)
     this.sound('take', { rate: 1 + this.taken.peek().length * 0.12 })
     this.rumble(0.25, 0.1)
-    t.entity.destroy()
-    t.light.destroy()
+    t.sprite.remove()
+    t.light.remove()
     this.taken.value = [...this.taken.peek(), t.picture]
     if (!this.ready.peek()) return
     this.walls.set(this.door.column, this.door.row, FRAME.open)
-    this.world.spawn(Transform.with({ x: this.door.x, y: this.door.y }), glow(48, '#9fd8ffb0'))
+    this.add(glow(48, '#9fd8ffb0', { x: this.door.x, y: this.door.y }))
     this.sound('door')
   }
   private leave() {
@@ -190,7 +192,7 @@ export class Museum extends Scene {
     const n = run.floor.peek(), { open, best } = progress.peek()
     this.record = !best[n] || this.time < best[n]
     progress.value = { open: Math.max(open, Math.min(floors.length, n + 2)), best: best.map((b, i) => (i === n && this.record ? this.time : b)) }
-    this.hero.entity.get(Sprite).sheet = null
+    this.hero.sheet = null
     this.dust.burst(this.door.x, this.door.y - 6, 14)
     this.audio.music(null, { fade: 0.4 })
     this.sound('won')
@@ -204,14 +206,12 @@ export class Museum extends Scene {
     for (const g of this.guards) g.hear({ x, y })
   }
   private *ring(x: number, y: number): Script {
-    const ring = this.world.spawn(Transform.with({ x, y }), circle(4, '#0000', { border: '#7fb4ff80', borderWidth: 1.5, z: 4 }))
-    const shape = ring.get(Shape)
+    const ring = this.add(new Circle(4, '#0000', { x, y, border: '#7fb4ff80', borderWidth: 1.5, z: 4 }))
     for (let t = 0; t < 1; t += (yield) / 0.35) {
-      shape.width = shape.height = 184 * (1 - (1 - t) ** 2)
-      shape.radius = shape.width / 2
-      shape.border = alpha(PAINT.cold, 0.5 * (1 - t))
+      ring.radius = 92 * (1 - (1 - t) ** 2)
+      ring.border = alpha(PAINT.cold, 0.5 * (1 - t))
     }
-    ring.destroy()
+    ring.remove()
   }
 
   /** A guard is sure. */
@@ -240,7 +240,7 @@ export class Museum extends Scene {
   }
   private *again(): Script {
     yield 0.6
-    void this.game?.go(Museum, iris({ at: this.hero.entity, seconds: 0.9, color: PAINT.ink }))
+    void this.game?.go(Museum, iris({ at: this.hero, seconds: 0.9, color: PAINT.ink }))
   }
 
   sound(name: keyof typeof sounds, options?: PlayOptions) { sound(this.audio, name, options) }

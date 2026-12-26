@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
-import { Backdrop, circle, line, Particles, rect, Scene, Sheet, simulate, System, Trail, trails, Transform, World } from '../packages/glyde/src'
+import { Backdrop, Circle, Group, Line, Particles, Rect, Scene, Sheet, simulate, Trail } from '../packages/glyde/src'
 import { GLOW, KIND, Quads, STRIDE } from '../packages/glyde/src/gpu/quads'
 import { stroke } from '../packages/glyde/src/line'
 import { setMeasurer } from '../packages/glyde/src/ui/text'
@@ -32,12 +32,12 @@ describe('lines', () => {
     q.clear(); stroke(q, [], true, false)
     expect(q.count).toBe(0)
   })
-  test('a line follows its Transform, and light is marked', () => {
+  test('a line is where its place says, and light is marked', () => {
     class S extends Scene {
-      a = this.world.spawn(Transform.with({ x: 5, rotation: Math.PI / 2, scale: 2 }), line([0, 0, 10, 0], '#fff', { glow: true }))
-      b = this.world.spawn(Transform, circle(4, '#fff', { glow: true }))
+      a = this.add(new Line([0, 0, 10, 0], '#fff', { x: 5, rotation: Math.PI / 2, scale: 2, glow: true }))
+      b = this.add(new Circle(4, '#fff', { glow: true }))
     }
-    const [dot, l] = drawn(new S())
+    const [l, dot] = drawn(new S())
     expect(dot.kind).toBe(KIND.shape + GLOW)
     expect(l.kind).toBe(KIND.line + GLOW)
     expect([l.x, l.y, l.hx, l.hy, l.from].map((v) => +v.toFixed(3))).toEqual([5, 0, 5, 20, 2])
@@ -46,40 +46,39 @@ describe('lines', () => {
 
 describe('trails', () => {
   class Fly extends Scene {
-    fly = this.world.spawn(Transform, Trail.with({ seconds: 0.25, width: 8 }))
+    fly = this.add(new Group())
+    trail = this.fly.add(new Trail({ seconds: 0.25, width: 8 }))
     fast = 400
-    systems = [new System([Transform], (at, { dt }) => { at.x += this.fast * dt }), trails]
+    step(dt: number) { this.fly.x += this.fast * dt }
   }
-  test('it is as long as its seconds say, and ends where the entity is drawn', () => {
+  test('it is as long as its seconds say, and ends where the thing is drawn', () => {
     const s = simulate(new Fly(), 2)
     const reach = (blend: number) => { const l = drawn(s, blend); return [Math.min(...l.map((q) => q.x)), Math.max(...l.map((q) => q.hx))] }
-    const x = s.fly.get(Transform).x
+    const x = s.fly.x
     expect(reach(1)[1]).toBeCloseTo(x, 1)
     expect(reach(1)[1] - reach(1)[0]).toBeCloseTo(100, 0)
     expect(reach(0.5)[1]).toBeCloseTo(x - 400 / 240, 1)
     expect(reach(0.5)[1] - reach(0.5)[0]).toBeCloseTo(100, 0)
   })
-  test('it goes away when the entity stands still, and never collects points', () => {
+  test('it goes away when the thing stands still, and never collects points', () => {
     const s = simulate(new Fly(), 1)
     s.fast = 0
     simulate(s, 1)
-    expect(s.fly.get(Trail).points.length).toBe(3)
+    expect(s.trail.points.length).toBe(3)
     expect(drawn(s).length).toBe(0)
     s.fast = 60
     simulate(s, 20)
-    expect(s.fly.get(Trail).points.length).toBeLessThan(60)
+    expect(s.trail.points.length).toBeLessThan(60)
   })
-  test('two entities do not share one', () => {
-    const w = new World()
-    const [a, b] = [w.spawn(Transform, Trail), w.spawn(Transform, Trail)]
-    expect(a.get(Trail).points).not.toBe(b.get(Trail).points)
+  test('two things do not share one', () => {
+    expect(new Trail().points).not.toBe(new Trail().points)
   })
 })
 
 describe('backdrops', () => {
   const sheet = Object.assign(new Sheet(''), { width: 100, height: 50 })
   const make = (values: object, x = 0) => {
-    class S extends Scene { enter() { this.world.spawn(Transform, Backdrop.with({ sheet, ...values })) } }
+    class S extends Scene { enter() { this.add(new Backdrop(sheet, values)) } }
     const s = simulate(new S(), 1)
     s.camera.width = 400; s.camera.height = 200; s.camera.x = x
     return drawn(s)
@@ -103,13 +102,13 @@ describe('backdrops', () => {
   })
   test('they are behind everything else', () => {
     class S extends Scene {
-      a = this.world.spawn(Transform, rect(5, 5, '#fff'))
-      b = this.world.spawn(Transform, Backdrop.with({ sheet }))
+      a = this.add(new Rect(5, 5, '#fff'))
+      b = this.add(new Backdrop(sheet))
     }
     expect(drawn(new S()).map((q) => q.kind)).toEqual([KIND.sprite, KIND.shape])
   })
   test('particles can glow', () => {
-    class S extends Scene { p = new Particles({ glow: true }); systems = [this.p] }
+    class S extends Scene { p = this.add(new Particles({ glow: true })) }
     const s = new S()
     s.p.burst(0, 0, 3)
     expect(drawn(s).map((q) => q.kind)).toEqual([8, 8, 8])

@@ -1,4 +1,4 @@
-import { Canvas, circle, Drawn, grid, Mesh, Scene, Sheet, shader, Sprite, Transform, type Game, type Pen, type Window } from 'glyde'
+import { Canvas, Circle, Drawing, grid, Mesh, Scene, Sheet, shader, Sprite, type Game, type Pen, type Window } from 'glyde'
 
 /** Four pixels: red and green over blue and white. */
 const four = Sheet.empty(2, 2)
@@ -12,26 +12,26 @@ export class Pens extends Scene {
   live = Sheet.empty(1, 1)
   words = new Canvas(120, 40)
   override enter() {
-    const { world, floor } = this
+    const { floor } = this
     this.live.setPixel(0, 0, '#ff00ff')
-    world.spawn(Transform.with({ x: -300, y: 130 }), Sprite.with({ sheet: this.live, width: 40, height: 40 }))
+    this.add(new Sprite(this.live, { x: -300, y: 130, width: 40, height: 40 }))
     // On a canvas: paint, a hole in it, and something that shows only through the hole.
     floor.clear('#004080')
     floor.draw((g) => {
       g.rect(50, 50, 60, 60, '#ff8000')
       g.blend('erase', () => g.circle(50, 50, 20, '#fff'))
     })
-    world.spawn(Transform.with({ x: -200, y: 130 }), circle(12, '#00ff00', { z: -1 }))
-    world.spawn(Transform.with({ x: -200, y: 130 }), Sprite.with({ sheet: floor }))
+    this.add(new Circle(12, '#00ff00', { x: -200, y: 130, z: -1 }))
+    this.add(new Sprite(floor, { x: -200, y: 130 }))
     this.words.draw((g) => { g.rect(60, 20, 120, 40, '#fff'); g.text('Hello', 60, 20, { color: '#000', size: 28 }) })
-    world.spawn(Transform.with({ x: -60, y: 130 }), Sprite.with({ sheet: this.words }))
-    // Something behind, a Drawn, and something in front.
-    world.spawn(Transform.with({ x: 60, y: 130 }), circle(30, '#ff0000', { z: 0 }))
-    world.spawn(Transform.with({ x: 60, y: 130, scale: 2 }), Drawn.with({ z: 1, draw: (g) => g.rect(0, 0, 20, 10, '#00ff00') }))
-    world.spawn(Transform.with({ x: 60, y: 130 }), circle(4, '#0000ff', { z: 2 }))
+    this.add(new Sprite(this.words, { x: -60, y: 130 }))
+    // Something behind, a Drawing, and something in front.
+    this.add(new Circle(30, '#ff0000', { x: 60, y: 130 }))
+    this.add(new Drawing((g) => g.rect(0, 0, 20, 10, '#00ff00'), { x: 60, y: 130, scale: 2, z: 1 }))
+    this.add(new Circle(4, '#0000ff', { x: 60, y: 130, z: 2 }))
     // A bent picture, and colors alone.
-    world.spawn(Transform.with({ x: 130, y: 90 }), Mesh.with({ sheet: four, ...grid(8, 8, (u, v) => [u * 80 + v * 20, v * 80]) }))
-    world.spawn(Transform.with({ x: 260, y: 90 }), Mesh.with({ points: [0, 0, 80, 0, 80, 80, 0, 80], colors: ['#000', '#f00', '#ff0', '#0f0'] }))
+    this.add(new Mesh(four, grid(8, 8, (u, v) => [u * 80 + v * 20, v * 80]), { x: 130, y: 90 }))
+    this.add(new Mesh(null, { points: [0, 0, 80, 0, 80, 80, 0, 80], colors: ['#000', '#f00', '#ff0', '#0f0'] }, { x: 260, y: 90 }))
   }
   override draw(g: Pen) {
     // Blending over a square of grey.

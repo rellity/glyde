@@ -1,4 +1,4 @@
-import { Canvas, Drawn, ease, effect, grid, Mesh, Particles, Scene, Transform, tween, type Entity, type Script } from 'glyde'
+import { Canvas, Drawing, ease, effect, grid, Group, Mesh, Particles, Scene, tween, type Script } from 'glyde'
 import { Roller } from './court'
 import { drawRoller, map, TEAMS } from './look'
 import { allSounds, playMusic, sound } from './sounds'
@@ -12,8 +12,7 @@ export class End extends Scene {
   readonly order = ranking()
   private time = 0
   private confetti = TEAMS.map(({ color }) => new Particles({ life: [2, 4], speed: [100, 320], angle: -Math.PI / 2, spread: 1.6, gravity: { x: 0, y: 160 }, drag: 0.8, size: [5, 10], spin: [-2, 2], colors: [color], z: 8 }))
-  systems = this.confetti
-  private flags: { flag: Entity; side: number }[] = []
+  private flags: { flag: Mesh; side: number }[] = []
   private quiet = () => {}
 
   override enter() {
@@ -29,9 +28,10 @@ export class End extends Scene {
       g.image(map, 160, 96, { width: 288, height: 160 })
     })
     for (const side of [-1, 1]) {
-      const pole = this.world.spawn(Transform.with({ x: side * 205, y: 20 }), Drawn.with({ draw: (g) => { g.line([0, -190, 0, 900], '#cfc4e6', { width: 7 }); g.circle(0, -194, 8, '#ffc21a') }, z: 0 }))
-      this.flags.push({ flag: pole.spawn(Transform.with({ y: -182 }), Mesh.with({ sheet: cloth, z: 0 })), side })
+      const pole = this.add(new Drawing((g) => { g.line([0, -190, 0, 900], '#cfc4e6', { width: 7 }); g.circle(0, -194, 8, '#ffc21a') }, { x: side * 205, y: 20 }))
+      this.flags.push({ flag: pole.add(new Mesh(cloth, { points: [] }, { y: -182 })), side })
     }
+    for (const p of this.confetti) this.add(p)
     this.play(this.party())
   }
   override exit() { this.quiet() }
@@ -39,20 +39,20 @@ export class End extends Scene {
   private winner(id: number, place: number) {
     const { color, dark, name } = TEAMS[id], hero = new Roller(id, 0, 0)
     hero.angle = Math.PI / 2
-    const step = this.world.spawn(Transform.with({ x: [0, -118, 118][place], y: 420 }))
-    step.spawn(Transform, Drawn.with({ z: 1, draw: (g) => {
+    const step = this.add(new Group({ x: [0, -118, 118][place], y: 420 }))
+    step.add(new Drawing((g) => {
       g.rect(0, 320, 108, 900, dark, { radius: 8 })
       g.rect(0, -126, 116, 16, color, { radius: 6 })
       g.text(place + 1, 0, -90, { size: 44, weight: 900, color: '#ffffff' })
-    } }))
-    step.spawn(Transform.with({ y: -152, scale: 2 }), Drawn.with({ z: 3, draw: (g) => {
+    }, { z: 1 }))
+    step.add(new Drawing((g) => {
       hero.rolled = this.time * 30
       // The better the place, the higher they jump.
       g.at({ y: -Math.abs(Math.sin(this.time * (5 - place))) * (6 - place * 2) }, () => drawRoller(g, hero, this.time, name, place === 0))
-    } }))
+    }, { y: -152, scale: 2, z: 3 }))
     this.play(this.rise(step, [160, 200, 228][place], 0.5 * (2 - place)))
   }
-  private *rise(step: Entity, y: number, wait: number): Script { yield wait; yield* tween(step.get(Transform), { y }, 0.6, ease.out) }
+  private *rise(step: Group, y: number, wait: number): Script { yield wait; yield* tween(step, { y }, 0.6, ease.out) }
   private *party(): Script {
     yield 1.5
     sound(this.audio, 'won')
@@ -60,7 +60,7 @@ export class End extends Scene {
   }
   override step(dt: number) { this.time += dt }
   override frame() {
-    for (const { flag, side } of this.flags) Object.assign(flag.get(Mesh), grid(14, 6, (u, v) =>
+    for (const { flag, side } of this.flags) Object.assign(flag, grid(14, 6, (u, v) =>
       [side * (u * 138 + Math.cos(u * 6 - this.time * 5) * 3 * u), v * 86 + Math.sin(u * 6 - this.time * 5 + side) * 11 * u]))
   }
   override paint(...args: Parameters<Scene['paint']>) {

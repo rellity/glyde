@@ -1,4 +1,4 @@
-import { Scene, Sprite, Transform, Video, type Game, type Window } from 'glyde'
+import { Scene, Sprite, Video, type Game, type Window } from 'glyde'
 import mp4 from './rgb.mp4'
 import webm from './rgb.webm'
 
@@ -8,7 +8,7 @@ export class Cinema extends Scene {
   film = new Video(typeof document !== 'undefined' && !document.createElement('video').canPlayType('video/mp4; codecs="avc1.42E01E"') ? webm : mp4)
   override assets = [this.film]
   override background = '#ffffff' as const
-  override enter() { this.world.spawn(Transform, Sprite.with({ sheet: this.film })) }
+  override enter() { this.add(new Sprite(this.film)) }
 }
 export default class implements Window {
   title = 'Video'

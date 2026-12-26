@@ -1,4 +1,4 @@
-import { animate, Animated, Backdrop, button, circle, column, effect, heading, live, rect, row, Scene, signal, Sprite, stack, swap, text, Transform, iris, type Child } from 'glyde'
+import { Backdrop, button, Circle, column, effect, heading, iris, live, Rect, row, Scene, signal, Sprite, stack, swap, text, type Child } from 'glyde'
 import { floors } from './floors'
 import { art, cityFar, cityNear, glow, PAINT, raccoon } from './look'
 import { Museum } from './museum'
@@ -10,20 +10,18 @@ import { choice, Options, panel } from './ui'
 export class Menu extends Scene {
   background = '#141b45' as const
   assets = [...art, ...allSounds]
-  systems = [animate]
   private page = signal<'main' | 'floors' | 'options'>('main')
   private done = () => {}
-  private sitting = this.world.spawn(Transform.with({ x: 62, y: 77 }), Sprite.with({ sheet: raccoon.sheet, anchorY: 0.9 }), Animated.with({ clip: raccoon.clips['idle-side'] }))
-  private moon = this.overlay.spawn(Transform.with({ x: 70, y: -72 }), circle(17, '#f3f1e6', { z: -90 }))
+  private sitting = this.add(new Sprite(raccoon.sheet, { x: 62, y: 77, anchorY: 0.9, clip: raccoon.clips['idle-side'] }))
+  private moon = this.overlay.add(new Circle(17, '#f3f1e6', { x: 70, y: -72, z: -90 }))
   private get tall() { return this.camera.height > this.camera.width }
 
   enter() {
-    const { world } = this
-    this.moon.spawn(Transform, glow(90, '#7fb4ff50', -91))
-    world.spawn(Transform.with({ y: 14 }), Backdrop.with({ sheet: cityFar, follow: 0.2, followY: 0.8, repeat: 'x', driftX: -1.5, z: -80 }))
-    world.spawn(Transform.with({ y: 46 }), Backdrop.with({ sheet: cityNear, follow: 0.5, followY: 0.9, repeat: 'x', driftX: -4, z: -70 }))
-    world.spawn(Transform.with({ y: 478 }), rect(4000, 800, PAINT.night, { z: -60 }))
-    world.spawn(Transform.with({ y: 79 }), rect(4000, 3, '#3d4478', { z: -59 }))
+    this.moon.add(glow(90, '#7fb4ff50', { z: -1 }))
+    this.add(new Backdrop(cityFar, { y: 14, follow: 0.2, followY: 0.8, repeat: 'x', driftX: -1.5, z: -80 }))
+    this.add(new Backdrop(cityNear, { y: 46, follow: 0.5, followY: 0.9, repeat: 'x', driftX: -4, z: -70 }))
+    this.add(new Rect(4000, 800, PAINT.night, { y: 478, z: -60 }))
+    this.add(new Rect(4000, 3, '#3d4478', { y: 79, z: -59 }))
     this.done = effect(() => { settings.value.music; playMusic(this.audio, 'calm') })
   }
   exit() { this.done() }
@@ -39,8 +37,8 @@ export class Menu extends Scene {
     camera.zoom = Math.max(2, Math.floor(Math.min(camera.width / 260, camera.height / 170)))
     // On a phone the roof is above the menu, not behind it.
     camera.y = this.tall ? 77 + camera.height * 0.17 / camera.zoom : 0
-    this.sitting.get(Transform).x = this.tall ? 40 : 62
-    this.moon.get(Transform).y = this.tall ? -camera.height * 0.38 / camera.zoom : -72
+    this.sitting.x = this.tall ? 40 : 62
+    this.moon.y = this.tall ? -camera.height * 0.38 / camera.zoom : -72
     return super.paint(...args)
   }
   keyDown(code: string) {

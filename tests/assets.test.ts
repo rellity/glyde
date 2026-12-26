@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { animate, Animated, clip, column, Font, Label, Sheet, Sprite, slice, text, World, type Clip } from '../packages/glyde/src'
+import { clip, column, Font, Label, Sheet, slice, Sprite, text, type Clip } from '../packages/glyde/src'
 import { aseprite } from '../packages/glyde/src/aseprite'
 import { KIND, Quads, STRIDE } from '../packages/glyde/src/gpu/quads'
 import { fontInfo } from '../packages/glyde/src/native/ttf'
@@ -97,8 +97,7 @@ describe('Aseprite', () => {
 })
 
 test('frames can have their own length', () => {
-  const w = new World()
-  const at = (c: Clip, times: number[]) => times.map((t) => { const e = w.spawn(Sprite, Animated.with({ clip: c, time: t })); animate.run(w, 0); return e.get(Sprite).frame })
+  const at = (c: Clip, times: number[]) => times.map((time) => new Sprite(null).play(c, { time }).frame)
   const c = { frames: [7, 8, 9], fps: 10, loop: true, times: [0.1, 0.5, 0.2] }
   expect(at(c, [0, 0.09, 0.1, 0.59, 0.6, 0.79, 0.8, 0.91, 8.65])).toEqual([7, 7, 8, 8, 9, 9, 7, 8, 9])
   expect(at({ ...c, loop: false }, [0.7, 5])).toEqual([9, 9])
@@ -118,7 +117,7 @@ describe('fonts', () => {
     layout(column({ font: title, weight: 700 }, [inner, plain]), 100, 100)
     expect([inner.font.weight, ...inner.marks!.map((m) => m.font.weight)]).toEqual([400, 400, 400, 900])
     expect([plain.font.family, plain.font.weight]).toEqual(['serif', 400])
-    expect(new World().spawn(Label.with({ font: title })).get(Label).font).toBe(title)
+    expect(new Label('', { font: title }).font).toBe(title)
   })
 })
 

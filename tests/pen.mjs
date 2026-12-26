@@ -67,7 +67,7 @@ all('polygons and bent pictures are masked too', [['piece', [0, 255, 255]], ['be
 all('places count from places', [['turned', [255, 0, 0]], ['turnedPicture', [0, 0, 255]], ['turnedCorner', [0, 255, 0]]])
 all('lines and shaders', [['line', [128, 255, 128]], ['border', [255, 0, 0]], ['clear', back]])
 all('a canvas keeps paint, and can lose it', [['paint', [255, 128, 0]], ['ground', [0, 64, 128]], ['through', [0, 255, 0]], ['empty', back]])
-all('a Drawn is between the others', [['drawn', [0, 255, 0]], ['front', [0, 0, 255]], ['back', [255, 0, 0]]])
+all('a Drawing is between the others', [['drawn', [0, 255, 0]], ['front', [0, 0, 255]], ['back', [255, 0, 0]]])
 all('a bent picture has all four of its pixels', [['a', [255, 0, 0]], ['b', [0, 255, 0]], ['c', [0, 0, 255]], ['d', [255, 255, 255]]])
 check(seen.corner[0] < 8 && seen.far[0] > 240 && seen.far[1] > 240, `colors go over from corner to corner (${seen.corner} to ${seen.far})`)
 check(same(seen.live, [255, 0, 255]), 'a picture can be made of pixels')

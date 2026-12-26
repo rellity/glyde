@@ -58,7 +58,7 @@ for (const dpr of dprs) {
   await page.goto(url)
   await page.waitForFunction(() => window.game?.frames > 5, null, { timeout: 20000 })
   const steps = () => page.evaluate(() => game.scene.steps)
-  const bodies = () => page.evaluate(() => game.scene.world.count)
+  const bodies = () => page.evaluate(() => game.scene.physics.bodies.length)
 
   // Sandbox
   await page.waitForTimeout(1200)
@@ -148,7 +148,7 @@ for (const dpr of dprs) {
   await page.getByText('3 notes').waitFor({ timeout: 2000 }).catch(() => {})
   check(await page.getByText('3 notes').isVisible() && await page.getByRole('textbox').inputValue() === '', 'adding a note updates the list')
   await page.getByRole('textbox').focus()
-  await page.evaluate(() => game.scene.remove(1))
+  await page.evaluate(() => game.scene.removeNote(1))
   await page.waitForTimeout(100)
   check(await page.evaluate(() => document.activeElement?.localName) === 'input', 'focus survives a list change')
   const removers = await settle(() => page.getByRole('button', { name: /^Remove/ }).count(), 2)

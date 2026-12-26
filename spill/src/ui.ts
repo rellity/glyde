@@ -1,4 +1,4 @@
-import { box, button, column, fade, heading, image, live, row, signal, stack, style, swap, text, when, type Child, type Game, type Scene, type SceneClass } from 'glyde'
+import { box, button, column, fade, heading, image, live, row, signal, stack, style, swap, text, when, type Child, type Game, type Scene, type SceneSource } from 'glyde'
 import type { End } from './end'
 import { DIM, INK, map, PAPER, TEAMS } from './look'
 import type { Play } from './play'
@@ -15,8 +15,8 @@ export const small = style({ size: 15, lineHeight: 1.45, color: DIM })
 const percent = (share: number) => `${Math.round(share * 100)}%`
 
 /** The scenes put themselves here, because they need this file. */
-export const scenes: { menu: SceneClass | null; play: SceneClass | null } = { menu: null, play: null }
-const go = (game: Game, to: SceneClass | null) => { if (to) void game.go(to, fade({ color: INK, seconds: 0.5 })) }
+export const scenes: { menu: SceneSource | null; play: SceneSource | null } = { menu: null, play: null }
+const go = (game: Game, to: SceneSource | null) => { if (to) void game.go(to, fade({ color: INK, seconds: 0.5 })) }
 export const start = (game: Game) => { newMatch(); go(game, scenes.play) }
 
 const Over = (child: Child): Child => column({ width: 'grow', height: 'grow', fill: '#1a103088', scroll: true, padding: 16, align: 'center', justify: 'center' }, child)

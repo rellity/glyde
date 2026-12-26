@@ -1,4 +1,4 @@
-import { animate, Drawn, Particles, Scene, Transform, type Entity, type Pen } from 'glyde'
+import { Drawing, Particles, Scene, type Pen } from 'glyde'
 import { HEIGHT, WIDTH, type Arena } from './arenas'
 import { Bot, type Level } from './bot'
 import { Court, type Events, type Roller } from './court'
@@ -11,24 +11,25 @@ export class Floor extends Scene {
   background = '#3a2c5c' as const
   readonly court: Court
   readonly bots: Bot[]
-  protected bodies: Entity[]
+  /** Where each roller is drawn. */
+  protected pictures: Drawing[]
   protected time = 0
   /** Splashes light up the dark for a moment. */
   private flashes: { x: number; y: number; radius: number; left: number }[] = []
   protected drops = TEAMS.map(({ color }) => new Particles({ life: [0.25, 0.6], speed: [60, 260], drag: 4, size: [3, 8], sizeTo: 0, colors: [color], round: 1, z: 6 }))
-  systems = [animate, ...this.drops]
 
   constructor(readonly arena: Arena, levels: readonly (Level | null | undefined)[], seed = Math.floor(Math.random() * 1e9)) {
     super()
     // Undefined is nobody, null somebody who is not a bot.
     this.court = new Court(arena, levels.flatMap((l, i) => (l === undefined ? [] : [i])), seed)
     this.bots = this.court.rollers.flatMap((r) => { const level = levels[r.id]; return level ? [new Bot(this.court, r, level)] : [] })
-    this.world.spawn(Transform, Drawn.with({ draw: (g) => drawFloor(g, arena), z: -10 }))
-    this.world.spawn(Transform, Drawn.with({ draw: (g) => { for (const i of this.court.items) drawItem(g, i, this.time) }, z: 0 }))
-    this.world.spawn(Transform, Drawn.with({ draw: (g) => drawWalls(g, arena), z: 1 }))
-    this.bodies = this.court.rollers.map((r) => this.world.spawn(Transform.with({ x: r.x, y: r.y }), Drawn.with({ z: 3, draw: (g) => { if (!r.pipe) drawRoller(g, r, this.time, this.tag(r), this.leads(r)) } })))
+    this.add(new Drawing((g) => drawFloor(g, arena), { z: -10 }))
+    this.add(new Drawing((g) => { for (const i of this.court.items) drawItem(g, i, this.time) }))
+    this.add(new Drawing((g) => drawWalls(g, arena), { z: 1 }))
+    this.pictures = this.court.rollers.map((r) => this.add(new Drawing((g) => { if (!r.pipe) drawRoller(g, r, this.time, this.tag(r), this.leads(r)) }, { x: r.x, y: r.y, z: 3 })))
     const { sweeper } = this.court
-    if (sweeper) this.world.spawn(Transform, Drawn.with({ z: 4, draw: (g) => drawSweeper(g, sweeper.x, sweeper.y, this.time) }))
+    if (sweeper) this.add(new Drawing((g) => drawSweeper(g, sweeper.x, sweeper.y, this.time), { z: 4 }))
+    for (const d of this.drops) this.add(d)
     this.court.events = this.events
   }
   /** Written above a roller. */
@@ -58,7 +59,7 @@ export class Floor extends Scene {
   protected advance(dt: number): void {
     for (const b of this.bots) b.step(dt)
     this.court.step(dt)
-    this.court.rollers.forEach((r, i) => Object.assign(this.bodies[i].get(Transform), { x: r.pipe?.x ?? r.x, y: r.pipe?.y ?? r.y }))
+    this.court.rollers.forEach((r, i) => Object.assign(this.pictures[i], { x: r.pipe?.x ?? r.x, y: r.pipe?.y ?? r.y }))
   }
   override step(dt: number) {
     this.time += dt
@@ -71,7 +72,7 @@ export class Floor extends Scene {
     g.mask((m) => {
       // In rings, so that the light ends softly.
       for (const [radius, light] of [[92, '#ffffff50'], [80, '#ffffff70'], [66, '#ffffff']] as const) {
-        this.court.rollers.forEach((r, i) => { const { x, y } = g.place(this.bodies[i]); m.circle(x, y, radius * (r.pipe ? 0.5 : 1) + Math.sin(this.time * 9 + i * 2) * 1.5, light) })
+        this.court.rollers.forEach((r, i) => { const { x, y } = g.place(this.pictures[i]); m.circle(x, y, radius * (r.pipe ? 0.5 : 1) + Math.sin(this.time * 9 + i * 2) * 1.5, light) })
         for (const f of this.flashes) m.circle(f.x, f.y, f.radius * f.left * radius / 80, light)
       }
       for (const i of this.court.items) m.circle(i.x, i.y, 22, '#ffffff70')

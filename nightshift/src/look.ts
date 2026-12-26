@@ -1,4 +1,4 @@
-import { alpha, clamp, color, Font, shader, Shape, Sheet, slice, smoothstep, Transform, type Entity, type World } from 'glyde'
+import { alpha, clamp, Font, Rect, shader, Sheet, slice, smoothstep, type Scene, type ShapeOptions } from 'glyde'
 import buttonPng from '../art/button.png'
 import buttonLitPng from '../art/button-lit.png'
 import farPng from '../art/city-far.png'
@@ -48,9 +48,9 @@ const wedge = shader(({ x, y, height, color, opacity, value }) => {
 
 /** Light that stops at walls. It is a fan of thin pieces, each as long as a ray gets. */
 export class Fan {
-  private parts: Entity[]
-  constructor(world: World, private count: number, private reach: number, private spread: number, z: number) {
-    this.parts = Array.from({ length: count }, () => world.spawn(Transform, Shape.with({ shader: wedge, glow: true, z })))
+  private parts: Rect[]
+  constructor(scene: Scene, private count: number, private reach: number, private spread: number, z: number) {
+    this.parts = Array.from({ length: count }, () => scene.add(new Rect(10, 10, '#fff', { shader: wedge, glow: true, z })))
   }
   /** `free` says how far the light gets in a direction. */
   aim(x: number, y: number, angle: number, light: number, free: (angle: number) => number): void {
@@ -58,13 +58,12 @@ export class Fan {
     this.parts.forEach((part, i) => {
       const a = angle + (i + 0.5 - this.count / 2) * wide
       const long = free(a)
-      const at = part.get(Transform), shape = part.get(Shape)
-      at.x = x + Math.cos(a) * long / 2; at.y = y + Math.sin(a) * long / 2; at.rotation = a
-      shape.width = long; shape.height = Math.tan(wide / 2) * long * 2
-      shape.value = long / this.reach
-      shape.fill = light
+      part.x = x + Math.cos(a) * long / 2; part.y = y + Math.sin(a) * long / 2; part.rotation = a
+      part.width = long; part.height = Math.tan(wide / 2) * long * 2
+      part.value = long / this.reach
+      part.fill = light
     })
   }
 }
 
-export const glow = (radius: number, light: `#${string}`, z = 3) => Shape.with({ width: radius * 2, height: radius * 2, fill: color(light), shader: pool, glow: true, z })
+export const glow = (radius: number, light: `#${string}`, options: ShapeOptions = {}) => new Rect(radius * 2, radius * 2, light, { shader: pool, glow: true, z: 3, ...options })

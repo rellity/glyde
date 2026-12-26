@@ -98,10 +98,11 @@ export class Trail extends Group {
   get [MOVES](): boolean { return true }
   [STEP](dt: number): void {
     const { points } = this
-    const now = (this.clock += dt)
+    // It is where the last step left it, so that is its time.
+    const at = this.clock, now = (this.clock += dt)
     const { x, y } = placeOf(this)
     const last = points.length - 3
-    if (last < 0 || Math.hypot(x - points[last], y - points[last + 1]) >= NEAR) points.push(x, y, now)
+    if (last < 0 || Math.hypot(x - points[last], y - points[last + 1]) >= NEAR) points.push(x, y, at)
     // Standing still, the newest one stays young, or the trail would let go of what it follows.
     else if (last === 0) points[2] = now
     let old = 0

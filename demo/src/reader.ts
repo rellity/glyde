@@ -15,12 +15,12 @@ export class Reader extends Scene {
   draft = signal('')
   private nextId = 3
 
-  add() {
+  addNote() {
     if (!this.draft.value.trim()) return
     this.notes.value = [...this.notes.value, { id: this.nextId++, name: this.draft.value.trim() }]
     this.draft.value = ''
   }
-  remove(id: number) { this.notes.value = this.notes.value.filter((n) => n.id !== id) }
+  removeNote(id: number) { this.notes.value = this.notes.value.filter((n) => n.id !== id) }
 
   ui() { return Page(this) }
 }
@@ -49,10 +49,10 @@ const Notes = (scene: Reader) =>
     each(() => scene.notes.value, (n) => n.id, (note) =>
       row({ width: 'grow', align: 'center', justify: 'between', gap: 8 }, [
         text(() => note.value.name),
-        button(control, () => scene.remove(note.value.id), 'Remove').label(`Remove ${note.value.name}`),
+        button(control, () => scene.removeNote(note.value.id), 'Remove').label(`Remove ${note.value.name}`),
       ])),
     row({ width: 'grow', gap: 8 }, [
       input(scene.draft, field).placeholder('New note').label('New note'),
-      button(primary, () => scene.add(), 'Add').disabled(() => !scene.draft.value.trim()),
+      button(primary, () => scene.addNote(), 'Add').disabled(() => !scene.draft.value.trim()),
     ]),
   ])

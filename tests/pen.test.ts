@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
-import { Canvas, circle, color, Drawn, grid, isometric, Mesh, Pen, rect, Scene, Sheet, Transform } from '../packages/glyde/src'
+import { Canvas, Circle, color, Drawing, grid, isometric, Mesh, Pen, Rect, Scene, Sheet } from '../packages/glyde/src'
 import type { Atlas } from '../packages/glyde/src/gpu/atlas'
 import { GLOW, KIND, PROGRAM, Quads, settled, STRIDE } from '../packages/glyde/src/gpu/quads'
 import { setMeasurer } from '../packages/glyde/src/ui/text'
@@ -66,12 +66,12 @@ describe('a pen', () => {
 
 describe('in a scene', () => {
   class Hand extends Scene {
-    low = this.world.spawn(Transform, rect(1, 1, '#fff', { z: 0 }))
-    mid = this.world.spawn(Transform.with({ x: 7, scale: 2 }), Drawn.with({ z: 1, draw: (g) => g.rect(1, 0, 2, 2, '#fff') }))
-    high = this.world.spawn(Transform, circle(3, '#fff', { z: 2 }))
+    low = this.add(new Rect(1, 1, '#fff'))
+    mid = this.add(new Drawing((g) => g.rect(1, 0, 2, 2, '#fff'), { x: 7, scale: 2, z: 1 }))
+    high = this.add(new Circle(3, '#fff', { z: 2 }))
     override draw(g: Pen) { const { x, y } = g.place(this.mid); g.rect(x, y, 20, 20, '#fff') }
   }
-  test('a Drawn is between the others, and `draw` over all of them', () => {
+  test('a Drawing is between the others, and `draw` over all of them', () => {
     const quads = new Quads()
     expect(new Hand().paint(quads, 1)).toBe(true)
     expect([0, 1, 2, 3].map((i) => row(quads, i))).toEqual([[0, 0, 0.5, 0.5], [9, 0, 2, 2], [0, 0, 3, 3], [7, 0, 10, 10]])
@@ -89,7 +89,7 @@ describe('in a scene', () => {
 describe('bent pictures', () => {
   test('a net has soft edges only around it', () => {
     const net = grid(3, 2, (u, v) => [u * 30, v * 20]), quads = new Quads(), scene = new Scene()
-    scene.world.spawn(Transform, Mesh.with(net))
+    scene.add(new Mesh(null, net))
     scene.paint(quads, 1)
     expect(quads.count).toBe(12)
     let sides = 0

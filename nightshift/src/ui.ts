@@ -1,4 +1,4 @@
-import { box, button, circle, column, fade, heading, image, live, row, Shape, signal, stack, style, swap, text, Transform, when, type Child, type Entity, type Game } from 'glyde'
+import { box, button, Circle, column, fade, heading, image, live, row, signal, stack, style, swap, text, when, type Child, type Game } from 'glyde'
 import { floors } from './floors'
 import { jersey, PAINT, pieces, plate } from './look'
 import { Menu } from './menu'
@@ -47,7 +47,7 @@ const Touch = (game: Museum): Child => row({ place: 'bottom-right', padding: [30
 /** Wherever a finger goes down is the middle of a stick. */
 export class Stick {
   private finger: { id: number; x: number; y: number } | null = null
-  private parts: Entity[] = []
+  private parts: Circle[] = []
   constructor(private scene: Museum) {}
   private get input() { return this.scene.input }
 
@@ -55,7 +55,7 @@ export class Stick {
     if (this.finger || !this.scene.small || this.scene.paused.peek()) return
     this.finger = { id: p.id, x: p.screenX, y: p.screenY }
     const { overlay } = this.scene
-    this.parts = [overlay.spawn(Transform, circle(1, '#ffffff18', { border: '#ffffff50', z: 20 })), overlay.spawn(Transform, circle(1, '#ffffff70', { z: 21 }))]
+    this.parts = [overlay.add(new Circle(1, '#ffffff18', { border: '#ffffff50', z: 20 })), overlay.add(new Circle(1, '#ffffff70', { z: 21 }))]
     this.move(p)
   }
   move(p: { id: number; screenX: number; screenY: number }) {
@@ -67,15 +67,16 @@ export class Stick {
     for (const [name, v] of [['StickLeft', -x], ['StickRight', x], ['StickUp', -y], ['StickDown', y]] as const) this.input.press(name, Math.max(0, v * value))
     const { width, height, zoom } = this.scene.camera
     this.parts.forEach((part, i) => {
-      Object.assign(part.get(Transform), { x: (finger.x + (i ? x * k : 0) - width / 2) / zoom, y: (finger.y + (i ? y * k : 0) - height / 2) / zoom })
-      const size = (i ? 44 : 112) / zoom
-      Object.assign(part.get(Shape), { width: size, height: size, radius: size / 2, borderWidth: i ? 0 : 2 / zoom })
+      part.x = (finger.x + (i ? x * k : 0) - width / 2) / zoom
+      part.y = (finger.y + (i ? y * k : 0) - height / 2) / zoom
+      part.radius = (i ? 22 : 56) / zoom
+      part.borderWidth = i ? 0 : 2 / zoom
     })
   }
   up(p: { id: number }) {
     if (this.finger?.id !== p.id) return
     this.finger = null
-    for (const part of this.parts.splice(0)) part.destroy()
+    for (const part of this.parts.splice(0)) part.remove()
     for (const name of ['StickLeft', 'StickRight', 'StickUp', 'StickDown']) this.input.release(name)
   }
 }

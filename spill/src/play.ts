@@ -42,7 +42,7 @@ export class Play extends Floor {
   }
   override enter() {
     super.enter()
-    if (this.alone !== null) this.camera.follow(this.bodies[this.alone], { smooth: 0.12, ahead: 0.25 })
+    if (this.alone !== null) this.camera.follow(this.pictures[this.alone], { smooth: 0.12, ahead: 0.25 })
     this.quiet = [
       effect(() => { settings.value.music; playMusic(this.audio, 'round') }),
       effect(() => { closed.value = this.paused.value ? 500 : 20000 }),

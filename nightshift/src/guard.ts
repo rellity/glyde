@@ -1,4 +1,4 @@
-import { alpha, Animated, color, Label, mix, path, ray, Sprite, Transform, type Entity, type Script, type Task } from 'glyde'
+import { alpha, color, Label, mix, path, Sprite, type Script, type Task } from 'glyde'
 import { Fan, guard, jersey, PAINT } from './look'
 import type { Museum } from './museum'
 
@@ -12,15 +12,14 @@ type Mood = 'calm' | 'wary' | 'chase'
 const LIGHT = { calm: color(PAINT.calm), wary: color(PAINT.wary), chase: color(PAINT.chase) }
 
 /** Goes round, looks, hears and runs. What one does is a script, and a change of mood starts another. */
-export class Guard {
-  readonly entity: Entity
+export class Guard extends Sprite {
   mood: Mood = 'calm'
   /** Where they look, as an angle. */
   looks = Math.PI / 2
   /** How sure they are that somebody is there, from 0 to 1. */
   notice = 0
   private mind!: Task
-  private sign: Entity
+  private sign = this.add(new Label('', { y: -27, font: jersey, size: 15, shadow: '#10121fc0', z: 2 }))
   private light: Fan
   private moving = false
   private walked = 0
@@ -28,13 +27,10 @@ export class Guard {
   private last: Point = { x: 0, y: 0 }
 
   constructor(private scene: Museum, private route: readonly Point[]) {
-    const { world } = scene
-    this.entity = world.spawn(Transform.with(route[0]), Sprite.with({ sheet: guard.sheet, anchorY: 0.85, z: 6 }), Animated.with({ clip: guard.clips['idle-down'] }))
-    this.sign = this.entity.spawn(Transform.with({ y: -27 }), Label.with({ font: jersey, size: 15, shadow: color('#10121fc0'), z: 8 }))
-    this.light = new Fan(world, 22, REACH, SPREAD, 4)
+    super(guard.sheet, { ...route[0], anchorY: 0.85, z: 6, clip: guard.clips['idle-down'] })
+    this.light = new Fan(scene, 22, REACH, SPREAD, 4)
     this.begin(this.patrol())
   }
-  get at() { return this.entity.get(Transform) }
   private begin(script: Script) { this.mind?.stop(); this.mind = this.scene.play(script) }
 
   // ------------------------------------------------------- what they do
@@ -59,8 +55,8 @@ export class Guard {
       const dt = yield
       lost = this.sees() ? 0 : lost + dt
       // For a moment they know which way you went.
-      if (lost < 0.35) this.last = { x: this.scene.hero.at.x, y: this.scene.hero.at.y }
-      if ((next -= dt) <= 0) { way = path(this.scene.plan, this.at, this.last, { size: 9 }) ?? []; next = 0.15 }
+      if (lost < 0.35) this.last = { x: this.scene.hero.x, y: this.scene.hero.y }
+      if ((next -= dt) <= 0) { way = path(this.scene.plan, this, this.last, { size: 9 }) ?? []; next = 0.15 }
       while (way.length && this.toward(way[0], RUN, dt)) way.shift()
     }
     this.mood = 'wary'
@@ -73,12 +69,12 @@ export class Guard {
     this.mood = 'calm'
     this.scene.moods()
     // Go on where it is nearest.
-    const far = this.route.map((p) => Math.hypot(p.x - this.at.x, p.y - this.at.y))
+    const far = this.route.map((p) => Math.hypot(p.x - this.x, p.y - this.y))
     this.begin(this.patrol(far.indexOf(Math.min(...far))))
   }
 
   private *walk(to: Point, speed: number): Script {
-    for (const p of path(this.scene.plan, this.at, to, { size: 12 }) ?? []) while (!this.toward(p, speed, yield)) { /* on the way */ }
+    for (const p of path(this.scene.plan, this, to, { size: 12 }) ?? []) while (!this.toward(p, speed, yield)) { /* on the way */ }
   }
   /** To one side, to the other, and back. */
   private *look(wide: number, seconds: number): Script {
@@ -93,16 +89,15 @@ export class Guard {
   }
   /** One step on the way. True when they are there. */
   private toward(to: Point, speed: number, dt: number): boolean {
-    const { at } = this
-    const x = to.x - at.x, y = to.y - at.y, far = Math.hypot(x, y), go = Math.min(far, speed * dt)
+    const x = to.x - this.x, y = to.y - this.y, far = Math.hypot(x, y), go = Math.min(far, speed * dt)
     if (far < 0.01) return true
-    at.x += x / far * go
-    at.y += y / far * go
+    this.x += x / far * go
+    this.y += y / far * go
     this.turn(Math.atan2(y, x), dt * (speed > WALK ? 10 : 5))
     this.moving = true
     if ((this.walked += go) > (speed === RUN ? 24 : 17)) {
       this.walked = 0
-      this.scene.sound('step', { at: this.entity, reach: 210, volume: speed === RUN ? 1 : 0.7, rate: 0.92 + this.scene.world.random() * 0.16 })
+      this.scene.sound('step', { at: this, reach: 210, volume: speed === RUN ? 1 : 0.7, rate: 0.92 + this.scene.dice() * 0.16 })
     }
     return false
   }
@@ -113,20 +108,20 @@ export class Guard {
 
   // --------------------------------------------------- what they notice
 
-  sees(p: Point = this.scene.hero.at): boolean {
-    const { at, scene } = this
-    const x = p.x - at.x, y = p.y - at.y, far = Math.hypot(x, y)
+  sees(p: Point = this.scene.hero): boolean {
+    const { scene } = this
+    const x = p.x - this.x, y = p.y - this.y, far = Math.hypot(x, y)
     if (far > REACH) return false
     const off = Math.atan2(y, x) - this.looks
     if (Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) > SPREAD / 2) return false
-    return !ray(scene.world, at, p, { hits: scene.layers.tall })
+    return !scene.physics.ray(this, p, { hits: scene.layers.tall })
   }
   hear(p: Point) {
-    if (this.mood === 'chase' || Math.hypot(p.x - this.at.x, p.y - this.at.y) > 92) return
+    if (this.mood === 'chase' || Math.hypot(p.x - this.x, p.y - this.y) > 92) return
     this.wonder(p)
   }
   private wonder(p: Point) {
-    if (this.mood === 'calm') this.scene.sound('hmm', { at: this.entity, reach: 400 })
+    if (this.mood === 'calm') this.scene.sound('hmm', { at: this, reach: 400 })
     this.mood = 'wary'
     this.begin(this.check({ x: p.x, y: p.y }))
     this.scene.moods()
@@ -141,38 +136,34 @@ export class Guard {
   }
 
   step(dt: number) {
-    const { scene, at } = this
+    const { scene } = this
     if (!scene.over) {
       if (this.sees()) {
-        const far = Math.hypot(scene.hero.at.x - at.x, scene.hero.at.y - at.y) / REACH
+        const far = Math.hypot(scene.hero.x - this.x, scene.hero.y - this.y) / REACH
         const before = this.notice
         // Near ones are clear at once. Far away it takes a moment.
         this.notice = Math.min(1, before + dt / (0.12 + far * 0.75))
-        if (this.notice >= 1) this.alarm(scene.hero.at)
-        else if (before < 0.4 && this.notice >= 0.4 && this.mood === 'calm') this.wonder(scene.hero.at)
-        else if (this.mood === 'wary') this.turn(Math.atan2(scene.hero.at.y - at.y, scene.hero.at.x - at.x), dt * 4)
+        if (this.notice >= 1) this.alarm(scene.hero)
+        else if (before < 0.4 && this.notice >= 0.4 && this.mood === 'calm') this.wonder(scene.hero)
+        else if (this.mood === 'wary') this.turn(Math.atan2(scene.hero.y - this.y, scene.hero.x - this.x), dt * 4)
       } else this.notice = Math.max(0, this.notice - dt * 0.6)
-      if (Math.hypot(scene.hero.at.x - at.x, scene.hero.at.y - at.y) < GRAB) scene.caught()
+      if (Math.hypot(scene.hero.x - this.x, scene.hero.y - this.y) < GRAB) scene.caught()
     }
 
-    const label = this.sign.get(Label)
-    label.text = this.mood === 'chase' ? '!' : this.mood === 'wary' ? '?' : ''
-    label.color = LIGHT[this.mood]
+    this.sign.text = this.mood === 'chase' ? '!' : this.mood === 'wary' ? '?' : ''
+    this.sign.color = LIGHT[this.mood]
 
-    const sprite = this.entity.get(Sprite), now = this.entity.get(Animated)
     const c = Math.cos(this.looks), s = Math.sin(this.looks)
     const facing = Math.abs(c) > 0.6 ? 'side' : s < 0 ? 'up' : 'down'
-    sprite.flip = facing === 'side' && c < 0
-    sprite.z = 6 + at.y / 1e4
-    const clip = guard.clips[`${this.moving ? 'walk' : 'idle'}-${facing}`]
-    if (now.clip !== clip) { now.clip = clip; now.time = 0 }
-    now.speed = this.mood === 'chase' ? 2 : 1
+    this.flip = facing === 'side' && c < 0
+    this.z = 6 + this.y / 1e4
+    this.play(guard.clips[`${this.moving ? 'walk' : 'idle'}-${facing}`], { speed: this.mood === 'chase' ? 2 : 1 })
     this.moving = false
 
     const { left, right, top, bottom } = scene.camera.bounds
-    if (at.x > left - REACH && at.x < right + REACH && at.y > top - REACH && at.y < bottom + REACH) {
+    if (this.x > left - REACH && this.x < right + REACH && this.y > top - REACH && this.y < bottom + REACH) {
       const tint = this.mood === 'calm' ? mix(LIGHT.calm, LIGHT.wary, this.notice) : LIGHT[this.mood]
-      this.light.aim(at.x, at.y - 3, this.looks, alpha(tint, 0.4), (a) => scene.free(at.x, at.y - 3, a, REACH))
+      this.light.aim(this.x, this.y - 3, this.looks, alpha(tint, 0.4), (a) => scene.free(this.x, this.y - 3, a, REACH))
     }
   }
 }

@@ -31,8 +31,8 @@ const shot = async (page, name) => { await page.waitForTimeout(250); await page.
 /** Puts them somewhere, and moves the clock by hand so that pictures do not depend on this machine. */
 const put = (page, column, row, seconds = 0.5) => page.evaluate(([c, r, s]) => {
   const { scene } = game
-  Object.assign(scene.hero.at, { x: (c + 0.5) * 16, y: (r + 0.5) * 16 })
-  scene.camera.follow(scene.hero.entity, { smooth: 0.1, ahead: 0.25 })
+  Object.assign(scene.hero, { x: (c + 0.5) * 16, y: (r + 0.5) * 16 })
+  scene.camera.follow(scene.hero, { smooth: 0.1, ahead: 0.25 })
   for (let i = 0; i < s * 120; i++) scene.tick()
 }, [column, row, seconds])
 const museum = (page, floor) => until(page, (f) => game.scene.constructor.name === 'Museum' && game.scene.floor.guards.length === f + 2 && game.scene.steps > 5 && !game.curtain, floor)
@@ -57,9 +57,9 @@ async function wide() {
   check(await museum(page, 0), 'the game starts')
   await shot(page, 'start')
 
-  const y = await page.evaluate(() => game.scene.hero.at.y)
+  const y = await page.evaluate(() => game.scene.hero.y)
   await page.keyboard.down('KeyW')
-  check(await until(page, (v) => game.scene.hero.at.y < v - 20, y), 'W sneaks')
+  check(await until(page, (v) => game.scene.hero.y < v - 20, y), 'W sneaks')
   await page.keyboard.up('KeyW')
   check(await page.getByText('Take the three pieces').count() === 0, 'the hint goes away')
 
@@ -68,7 +68,7 @@ async function wide() {
   await put(page, 9, 10, 0)
   const seen = await page.evaluate(() => {
     const { scene } = game, [guard] = scene.guards
-    Object.assign(guard.at, { x: 72, y: 168 }); guard.looks = 0
+    Object.assign(guard, { x: 72, y: 168 }); guard.looks = 0
     for (let i = 0; i < 240 && guard.mood !== 'chase'; i++) { guard.looks = 0; scene.tick() }
     for (let i = 0; i < 12; i++) scene.tick()
     return [guard.mood, scene.sightings, scene.hunted]
@@ -80,7 +80,7 @@ async function wide() {
   await page.screenshot({ path: 'tests/out/nightshift-iris.png' })
   check(await until(page, () => game.scene.steps > 5 && !game.scene.hero.caught && !game.curtain), 'and the floor starts again')
 
-  await page.evaluate(() => { for (const g of game.scene.guards) { g.step = () => {}; Object.assign(g.at, { x: -900, y: -900 }) } })
+  await page.evaluate(() => { for (const g of game.scene.guards) { g.step = () => {}; Object.assign(g, { x: -900, y: -900 }) } })
   await takeAll(page)
   check(await page.getByText('Now get out').waitFor({ timeout: 5000 }).then(() => true, () => false), 'with all three pieces the door opens')
   await put(page, 14, 3, 0.4)
@@ -91,7 +91,7 @@ async function wide() {
   await button(page, 'Next floor').click()
   check(await museum(page, 1), 'the next floor starts')
   for (const [name, c, r] of [['kings', 16, 9], ['kings-2', 5, 13]]) { await put(page, c, r, 0); await page.waitForTimeout(250); await shot(page, name) }
-  await page.evaluate(() => { for (const g of game.scene.guards) { g.step = () => {}; Object.assign(g.at, { x: -900, y: -900 }) } })
+  await page.evaluate(() => { for (const g of game.scene.guards) { g.step = () => {}; Object.assign(g, { x: -900, y: -900 }) } })
   await takeAll(page)
   await put(page, 4, 2, 0.2)
   await button(page, 'Next floor').click()
@@ -119,10 +119,10 @@ async function phone() {
   await shot(page, 'phone')
   const cdp = await page.context().newCDPSession(page)
   const touch = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints })
-  const y = await page.evaluate(() => game.scene.hero.at.y)
+  const y = await page.evaluate(() => game.scene.hero.y)
   await touch('touchStart', { x: 110, y: 640, id: 1 })
   await touch('touchMove', { x: 110, y: 580, id: 1 })
-  check(await until(page, (v) => game.scene.hero.at.y < v - 20, y), 'sliding a finger sneaks')
+  check(await until(page, (v) => game.scene.hero.y < v - 20, y), 'sliding a finger sneaks')
   await shot(page, 'phone-stick')
   const b = await button(page, 'Dash').boundingBox()
   await touch('touchStart', { x: 110, y: 580, id: 1 }, { x: b.x + b.width / 2, y: b.y + b.height / 2, id: 2 })

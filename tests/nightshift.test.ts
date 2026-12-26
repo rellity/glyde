@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { path, Transform } from 'glyde'
+import { path } from 'glyde'
 import { floors } from '../nightshift/src/floors'
 import { GRAB } from '../nightshift/src/guard'
 import { Museum, TILE } from '../nightshift/src/museum'
@@ -18,8 +18,8 @@ const HALF = TILE / 2, MOVE = Math.ceil(HALF / WALK * RATE)
  */
 function sneak(floor: number): { game: Museum; seconds: number } {
   const ghost = open(floor)
-  const start = { x: ghost.hero.at.x, y: ghost.hero.at.y }
-  Object.assign(ghost.hero.at, { x: -500, y: -500 })
+  const start = { x: ghost.hero.x, y: ghost.hero.y }
+  Object.assign(ghost.hero, { x: -500, y: -500 })
   const { plan } = ghost
   const columns = plan.columns * 2, rows = plan.rows * 2
   const at = (i: number) => ({ x: start.x + (i % columns - (Math.floor(start.x / HALF))) * HALF, y: start.y + (Math.floor(i / columns) - Math.floor(start.y / HALF)) * HALF })
@@ -43,7 +43,7 @@ function sneak(floor: number): { game: Museum; seconds: number } {
       let is = lit.get(i)
       if (is === undefined) {
         const p = at(i)
-        is = ghost.guards.some((g) => Math.hypot(p.x - g.at.x, p.y - g.at.y) < GRAB + 9 || [[0, 0], [9, 0], [-9, 0], [0, 9], [0, -9]].some(([x, y]) => g.sees({ x: p.x + x, y: p.y + y })))
+        is = ghost.guards.some((g) => Math.hypot(p.x - g.x, p.y - g.y) < GRAB + 9 || [[0, 0], [9, 0], [-9, 0], [0, 9], [0, -9]].some(([x, y]) => g.sees({ x: p.x + x, y: p.y + y })))
         // The beams are only passed while they are off, with time to spare.
         for (const l of ghost.floor.lasers ?? []) {
           const [x0, y0, x1, y1] = [...l.from, ...l.to].map((v) => v * TILE)
@@ -81,7 +81,7 @@ function sneak(floor: number): { game: Museum; seconds: number } {
   const game = open(floor)
   for (const to of way) {
     for (let i = 0; i < MOVE; i++) {
-      const x = to.x - game.hero.at.x, y = to.y - game.hero.at.y
+      const x = to.x - game.hero.x, y = to.y - game.hero.y
       // As a stick would, so that they stop on the spot.
       const push = (d: number) => Math.min(1, Math.abs(d) / (WALK / RATE))
       const hold = (key: string, d: number) => { game.input.press(key, d > 0.01 ? push(d) : 0) }
@@ -115,11 +115,11 @@ test('the maps are whole: guards and pieces can be reached', () => {
 
 describe('guards', () => {
   const seconds = (m: Museum, s: number) => { for (let i = 0; i < s * RATE; i++) m.tick() }
-  const put = (m: Museum, c: number, r: number) => Object.assign(m.hero.at, { x: (c + 0.5) * TILE, y: (r + 0.5) * TILE })
+  const put = (m: Museum, c: number, r: number) => Object.assign(m.hero, { x: (c + 0.5) * TILE, y: (r + 0.5) * TILE })
   /** Alone with the first guard, who looks to the right along the hall. */
   function hall() {
     const m = open(0)
-    for (const g of m.guards.slice(1)) Object.assign(g.at, { x: -900, y: -900 })
+    for (const g of m.guards.slice(1)) Object.assign(g, { x: -900, y: -900 })
     const [guard] = m.guards
     seconds(m, 0.5)
     return { m, guard }
@@ -127,7 +127,7 @@ describe('guards', () => {
   test('see somebody in front of them, but not behind or through a wall', () => {
     const { m, guard } = hall()
     Object.assign(guard, { looks: 0 })
-    const { x, y } = guard.at
+    const { x, y } = guard
     expect([guard.sees({ x: x + 80, y }), guard.sees({ x: x - 20, y }), guard.sees({ x: x + 120, y }), guard.sees({ x: x + 60, y: y + 60 })]).toEqual([true, false, false, false])
     Object.assign(guard, { looks: -Math.PI / 2 })
     expect(guard.sees({ x, y: y - 60 })).toBe(false)
@@ -143,7 +143,7 @@ describe('guards', () => {
   test('search where they lost them, and go back to work', () => {
     const { m, guard } = hall()
     put(m, 6, 10)
-    guard.alarm(m.hero.at)
+    guard.alarm(m.hero)
     m.tick()
     expect(guard.mood).toBe('chase')
     put(m, 14, 16)
@@ -170,7 +170,7 @@ describe('guards', () => {
   test('a beam calls all of them', () => {
     const m = open(2)
     put(m, 18, 12)
-    Object.assign(m.hero.at, { y: 11.5 * TILE })
+    Object.assign(m.hero, { y: 11.5 * TILE })
     m.tick()
     expect(m.guards.map((g) => g.mood)).toEqual(m.guards.map(() => 'chase'))
   })
@@ -181,5 +181,5 @@ test('the best time is kept, and the next floor opens', () => {
   const { game } = sneak(0)
   expect(progress.peek().open).toBe(2)
   expect(progress.peek().best[0]).toBeCloseTo(game.time)
-  expect(game.guards[0].entity.get(Transform).scale).toBe(1)
+  expect(game.guards[0].scale).toBe(1)
 })
