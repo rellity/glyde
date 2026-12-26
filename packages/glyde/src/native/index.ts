@@ -29,7 +29,6 @@ import { addFont, fontMeasurer } from './text'
 import { clipboard, NativeWindow, readClipboard } from './window'
 
 const plain = shader((p) => p.color)
-const copy = shader((p) => p.screen(p.x, p.y))
 
 export { launch } from '../game'
 
@@ -104,7 +103,7 @@ class NativeHost implements Host {
       closed: () => { this.quitting = true },
     }, { minSize: config.minSize, resizable: config.resizable })
     if (config.icon) void load(config.icon).then((file) => this.window.setIcon(readPng(file))).catch((e) => console.error('The icon of the window has to be a PNG file.', e))
-    this.renderer = new Gpu(this.window.handle, plain, copy)
+    this.renderer = new Gpu(this.window.handle, plain)
   }
 
   async open(): Promise<void> {

@@ -3,7 +3,7 @@
 import { channels, type Color } from '../core/color'
 import { Atlas } from '../gpu/atlas'
 import { Canvas } from '../gpu/canvas'
-import { BLENDS, cover, KIND, NO_CLIP, NO_UV, PROGRAM, Quads, settled, STRIDE, type Mixing } from '../gpu/quads'
+import { BLENDS, cover, PROGRAM, settled, STRIDE, type Mixing, type Quads } from '../gpu/quads'
 import type { Lens } from '../gpu/lens'
 import { Shader } from '../gpu/shader'
 import type { Sheet } from '../gpu/sheet'
@@ -35,7 +35,7 @@ interface Picture { width: number; height: number; texture: Pointer }
 type Size = readonly [number, number]
 interface Show { quads: Quads; view: View; picture?: Pointer; through: readonly Pointer[] | Pointer; at: number }
 /** Everything that is drawn on one picture at once. */
-/** Without `on` it is the window. */
+/** What is drawn in the window has no `on` until the end. */
 interface Pass { on: Pointer | null; size: Size; clear: readonly number[] | null; shows: Show[] }
 
 const must = <T>(what: string, value: T): NonNullable<T> => {
@@ -59,17 +59,19 @@ export class Gpu implements Drawer {
   /** Those that were on screen before. Their pictures are here, and not in the ones above. */
   private canvases = new Map<Canvas, Picture>()
   private masks: (Picture | undefined)[] = []
-  private hasDrawn = false
+  /** What was drawn last, for whoever wants to have it as a picture. */
+  private last: Parameters<Drawer['draw']> | null = null
+  /** That of the window. Everything we draw on has the same, so that one pipeline fits all of it. */
+  private format = RGBA8
   private atlasTexture: { size: number; texture: Pointer } | null = null
   /** All quads of a frame, one list after the other. */
   private vertices: { buffer: Pointer; transfer: Pointer; size: number } | null = null
   /** The finished picture comes first, then the one before a filter, and then those of a lens. */
   private pictures: (Picture | undefined)[] = []
-  private last = new Quads()
-  private width = 1
-  private height = 1
+  width = 1
+  height = 1
 
-  constructor(private window: Pointer, private plain: Shader, private copy: Shader) {}
+  constructor(private window: Pointer, private plain: Shader) {}
 
   start(): void {
     const api = sdl(), wants = api.SDL_CreateProperties()
@@ -99,11 +101,11 @@ export class Gpu implements Drawer {
     this.atlasTexture = null
     this.pictures = []
     this.vertices = null
-    this.hasDrawn = false
+    this.last = null
+    this.format = api.SDL_GetGPUSwapchainTextureFormat(device, this.window)
     this.atlas.reset()
     // Now, rather than in the middle of the game when each is first seen.
     for (const s of Shader.all) this.pipeline(s, PROGRAM.quads, false, 'normal')
-    this.pipeline(this.copy, PROGRAM.quads, false, 'normal', true)
     this.ok = true
   }
 
@@ -119,16 +121,15 @@ export class Gpu implements Drawer {
     return made
   }
 
-  /** The window has a format of its own. */
-  private pipeline(shader: Shader, program: number, masked: boolean, blend: Mixing, window = false): Pointer {
-    const id = (((shader.id * 3 + program) * 2 + (masked ? 1 : 0)) * BLENDS.length + BLENDS.indexOf(blend)) * 2 + (window ? 1 : 0)
+  private pipeline(shader: Shader, program: number, masked: boolean, blend: Mixing): Pointer {
+    const id = ((shader.id * 3 + program) * 2 + (masked ? 1 : 0)) * BLENDS.length + BLENDS.indexOf(blend)
     let made = this.pipelines.get(id)
     if (made) return made
     const [from, to, alpha, rest] = FACTORS[blend]
     const buffers = new Struct(16).u32(0, 0, STRIDE * 4, 1 /* one for each quad */)
     const fields = new Struct(16 * FIELDS.length)
     FIELDS.forEach(([word, format], i) => fields.u32(i * 16, i, 0, format, word * 4))
-    const target = new Struct(36).u32(0, window ? sdl().SDL_GetGPUSwapchainTextureFormat(this.device, this.window) : RGBA8, from, to, ADD, alpha, rest, ADD).u32(28, 1 << 8 /* blends */)
+    const target = new Struct(36).u32(0, this.format, from, to, ADD, alpha, rest, ADD).u32(28, 1 << 8 /* blends */)
     const info = new Struct(168)
       .ptr(0, this.half(shader, VERTICES, ENTRIES[program][0])).ptr(8, this.half(shader, PIXELS, ENTRIES[program][1] + (masked ? '_masked' : '')))
       .ptr(16, buffers.bytes).u32(24, 1).ptr(32, fields.bytes).u32(40, FIELDS.length)
@@ -137,8 +138,8 @@ export class Gpu implements Drawer {
     return made
   }
 
-  private texture(width: number, height: number, use = READ): Pointer {
-    return must('A texture', sdl().SDL_CreateGPUTexture(this.device, new Struct(36).u32(0, 0, RGBA8, use, width, height, 1, 1, 0).bytes)) as Pointer
+  private texture(width: number, height: number, use = READ, format = RGBA8): Pointer {
+    return must('A texture', sdl().SDL_CreateGPUTexture(this.device, new Struct(36).u32(0, 0, format, use, width, height, 1, 1, 0).bytes)) as Pointer
   }
   private transfer(size: number, use = UPLOAD): Pointer {
     return must('Room for the graphics card', sdl().SDL_CreateGPUTransferBuffer(this.device, new Struct(12).u32(0, use, size).bytes)) as Pointer
@@ -180,7 +181,7 @@ export class Gpu implements Drawer {
   }
 
   private drop(p: Picture | undefined): void { if (p) sdl().SDL_ReleaseGPUTexture(this.device, p.texture) }
-  private picture(width: number, height: number): Picture { return { width, height, texture: this.texture(width, height, READ | TARGET) } }
+  private picture(width: number, height: number): Picture { return { width, height, texture: this.texture(width, height, READ | TARGET, this.format) } }
   /** Something to draw on, that is used again for the next frame. */
   private offscreen(i: number, width: number, height: number, list = this.pictures): Picture {
     const old = list[i]
@@ -218,28 +219,21 @@ export class Gpu implements Drawer {
 
   draw(...args: Parameters<Drawer['draw']>): void {
     if (!this.ok) return
-    const front = this.offscreen(0, this.width, this.height), commands = this.commands()
+    const commands = this.commands()
     if (!commands) return this.lost()
-    const there = this.render(commands, front, true, ...args)
-    this.hasDrawn = true
+    const there = this.render(commands, null, ...args)
+    this.last = args
     if (!sdl().SDL_SubmitGPUCommandBuffer(commands) || !there) this.lost()
-  }
-  /** The finished picture, for the window. A list of its own, because a filter may be in the same frame. */
-  private whole(width: number, height: number): { quads: Quads; view: View } {
-    const { last } = this
-    last.clear()
-    last.add(KIND.shape, width / 2, height / 2, width / 2, height / 2, 0xffffffff, NO_CLIP, 0, 0, 0, 0, 0, 0xffffffff, 0, NO_UV, this.copy)
-    return { quads: last, view: { scale: 1, x: 0, y: 0 } }
   }
   private commands(): Pointer | null { return sdl().SDL_AcquireGPUCommandBuffer(this.device) }
 
-  /** False if there is no window any more. */
-  private render(commands: Pointer, front: Picture, visible: boolean, ...[lists, background, time, filter, lens, dpr]: Parameters<Drawer['draw']>): boolean {
-    const { width, height } = front, all: Size = [width, height]
+  /** Into the window if there is no `front`. False if the window is gone. */
+  private render(commands: Pointer, front: Picture | null, ...[lists, background, time, filter, lens, dpr]: Parameters<Drawer['draw']>): boolean {
+    const { width, height }: { width: number; height: number } = front ?? this, all: Size = [width, height]
     const news = this.news(lists)
     const [r, g, b] = channels(background), ground = [r / 255, g / 255, b / 255, 1]
     const passes: Pass[] = []
-    const begin = (on: Picture, size: Size = all, clear: readonly number[] | null = ground) => { passes.push({ on: on.texture, size, clear, shows: [] }) }
+    const begin = (on: Picture | null, size: Size = all, clear: readonly number[] | null = ground) => { passes.push({ on: on?.texture ?? null, size, clear, shows: [] }) }
     /** `through` has the masks of the list, or one for all of it. */
     const show = ({ quads, view }: { quads: Quads; view: View }, picture?: Pointer, through: readonly Pointer[] | Pointer = []) => {
       if (quads.count) passes[passes.length - 1].shows.push({ quads, view, picture, through, at: 0 })
@@ -286,16 +280,15 @@ export class Gpu implements Drawer {
       begin(front)
       show(cover(width, height, filter), screen.texture)
     }
-    // With our own program: that of SDL needs a newer kind of shader, which older drivers do not have.
-    if (visible) passes.push({ on: null, size: all, clear: ground, shows: [{ ...this.whole(width, height), picture: front.texture, through: [], at: 0 }] })
     this.send(commands, passes)
-    if (!visible) { this.run(commands, passes, time); return true }
-    // Waits for the screen, which sets the pace of the game. There is no picture of the window while it is minimized.
-    const window = new BigUint64Array(1)
-    const there = sdl().SDL_WaitAndAcquireGPUSwapchainTexture(commands, this.window, window, null, null)
-    if (there && window[0]) passes[passes.length - 1].on = Number(window[0]) as Pointer
-    else passes.pop()
-    this.run(commands, passes, time, there && window[0] ? passes.length - 1 : -1)
+    let there = true
+    if (!front) {
+      // Waits for the screen, which sets the pace of the game. There is no picture of the window while it is minimized.
+      const window = new BigUint64Array(1)
+      there = sdl().SDL_WaitAndAcquireGPUSwapchainTexture(commands, this.window, window, null, null)
+      for (const p of passes) p.on ??= (Number(window[0]) || null) as Pointer | null
+    }
+    this.run(commands, passes.filter((p) => p.on), time)
     return there
   }
 
@@ -325,12 +318,12 @@ export class Gpu implements Drawer {
     api.SDL_EndGPUCopyPass(copy)
   }
 
-  private run(commands: Pointer, passes: Pass[], time: number, window = -1): void {
+  private run(commands: Pointer, passes: Pass[], time: number): void {
     const api = sdl(), empty = this.image(null), view = new Float32Array(8)
     const target = new Struct(64), start = new Struct(16), textures = new BigUint64Array(TEXTURES * 2)
     textures[2] = BigInt(this.atlasTexture!.texture)
     textures[1] = textures[3] = textures[5] = BigInt(this.sampler)
-    for (const [i, { on, size, clear, shows }] of passes.entries()) {
+    for (const { on, size, clear, shows } of passes) {
       const pass = must('Drawing', api.SDL_BeginGPURenderPass(commands, target.ptr(0, on).f32(16, ...(clear ?? [0, 0, 0, 0])).u32(32, clear ? CLEAR : LOAD).bytes, 1, null)) as Pointer
       for (const { quads, view: { x, y, scale }, picture, through, at } of shows) {
         view.set([size[0], size[1], x, y, scale, time])
@@ -340,7 +333,7 @@ export class Gpu implements Drawer {
         let last: Pointer | null = null
         for (const batch of quads.batches) {
           const mask = typeof through === 'number' ? through : (through as readonly Pointer[])[batch.mask]
-          const pipeline = this.pipeline(batch.program === PROGRAM.quads && batch.shader ? batch.shader : this.plain, batch.program, mask !== undefined, batch.blend, i === window)
+          const pipeline = this.pipeline(batch.program === PROGRAM.quads && batch.shader ? batch.shader : this.plain, batch.program, mask !== undefined, batch.blend)
           if (pipeline !== last) api.SDL_BindGPUGraphicsPipeline(pass, (last = pipeline))
           textures[0] = BigInt(picture ?? this.image(batch.sheet))
           textures[4] = BigInt(mask ?? empty)
@@ -353,16 +346,16 @@ export class Gpu implements Drawer {
   }
 
   async read(canvas: Canvas | null): Promise<Pixels> {
-    if (!this.ok || !this.hasDrawn) throw new Error('There is no picture yet')
+    if (!this.ok || !this.last) throw new Error('There is no picture yet')
     const api = sdl(), commands = must('Reading the picture', this.commands()) as Pointer
-    let from = this.offscreen(0, this.width, this.height)
+    let from: Picture
     if (canvas) {
       // With what is still waiting to be drawn on it.
       const nowhere = this.picture(1, 1)
-      this.render(commands, nowhere, false, [cover(canvas.width, canvas.height, null, canvas)], 0, 0, null, null, 1)
+      this.render(commands, nowhere, [cover(canvas.width, canvas.height, null, canvas)], 0, 0, null, null, 1)
       this.drop(nowhere)
       from = this.canvases.get(canvas)!
-    }
+    } else this.render(commands, (from = this.offscreen(0, this.width, this.height)), ...this.last)
     const { width, height, texture } = from, size = width * height * 4, transfer = this.transfer(size, DOWNLOAD)
     const copy = api.SDL_BeginGPUCopyPass(commands)
     api.SDL_DownloadFromGPUTexture(copy, region(texture, width, height), new Struct(24).ptr(0, transfer).u32(12, width, height).bytes)
@@ -374,6 +367,7 @@ export class Gpu implements Drawer {
     pixels.set(new Uint8Array(toArrayBuffer(must('Reading the picture', api.SDL_MapGPUTransferBuffer(this.device, transfer, false)) as Pointer, 0, size)))
     api.SDL_UnmapGPUTransferBuffer(this.device, transfer)
     api.SDL_ReleaseGPUTransferBuffer(this.device, transfer)
+    if (this.format !== RGBA8) for (let i = 0; i < size; i += 4) { const blue = pixels[i]; pixels[i] = pixels[i + 2]; pixels[i + 2] = blue }
     return { width, height, pixels }
   }
 
