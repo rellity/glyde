@@ -124,7 +124,9 @@ export async function build(options: BuildOptions): Promise<{ files: Map<string,
   return buildProject(await openProject(options.root, { command: 'build', target, dev }), target, dev, out)
 }
 export async function buildProject(project: Project, target: Target, dev: boolean, out?: string): Promise<{ files: Map<string, Blob>; report: string; notes: string }> {
-  const result = await Bun.build({
+  // Machine code can only be made on the system it is for. Elsewhere the program is trimmed, and compiles itself while it runs.
+  const aot = target === 'native' && process.platform === 'win32' && project.config.native?.aot !== false
+  const make = (aot: boolean) => Bun.build({
     entrypoints: [START],
     target: target === 'web' ? 'browser' : 'bun',
     plugins: [...plugins(project), glyde(project, target, dev)],
@@ -135,8 +137,15 @@ export async function buildProject(project: Project, target: Target, dev: boolea
     naming: { entry: 'game.[ext]', asset: '[name]-[hash].[ext]' },
     loader: LOADERS,
     ...(target === 'web' ? { publicPath: './' } : {}),
-    ...(target === 'native' && out ? { compile: { target: 'bun-windows-x64', outfile: resolve(out), autoloadDotenv: false, autoloadBunfig: false } } : {}),
+    ...(target === 'native' && out ? { compile: { target: 'bun-windows-x64', outfile: resolve(out), autoloadDotenv: false, autoloadBunfig: false, trim: true, aot } } : {}),
   } as Bun.BuildConfig)
+  let problem = ''
+  const result = await make(aot && !!out).catch((error) => {
+    if (!aot || !out) throw error
+    // Bun's compiler is new. A game that it cannot do is still a game, but nobody should have to guess why it is large.
+    problem = `Not compiled ahead of time, because Bun could not: ${error instanceof AggregateError ? error.errors.slice(0, 3).join('\n  ') : (error as Error).message}`
+    return make(false)
+  })
   if (!result.success) throw new AggregateError(result.logs, 'The build failed')
 
   // The promise of this tool: nothing from the other platform is in the result.
@@ -153,7 +162,7 @@ export async function buildProject(project: Project, target: Target, dev: boolea
   const report = Object.entries(sizes).map(([k, v]) => `${k} ${(v / 1024).toFixed(1)} kB`).join(', ')
 
   const files = new Map<string, Blob>()
-  if (target === 'native' && out) return { files, report: report + await hideConsole(resolve(out)), notes: '' }
+  if (target === 'native' && out) return { files, report: report + await hideConsole(resolve(out)) + (problem && `\n  ${problem}`), notes: problem }
   for (const o of result.outputs) files.set(basename(o.path), o)
   let notes = ''
   if (target === 'web') {

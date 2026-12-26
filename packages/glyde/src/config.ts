@@ -56,6 +56,8 @@ export interface Config {
     out?: string
     /** What to draw with. Without it, the first that works, and Direct3D 12 before Vulkan. */
     gpu?: 'direct3d12' | 'vulkan'
+    /** Builds that are made on Windows turn the game into machine code, which makes the program smaller. `false` if that causes trouble. */
+    aot?: boolean
   }
   android?: {
     /** The .apk file. */

@@ -449,7 +449,9 @@ describe('glyde.config.ts', () => {
     const { files } = await build({ root, target: 'web', dev: true }), page = await files.get('index.html')!.text(), code = await files.get('game.js')!.text()
     expect(page).toContain('<title>Far</title>')
     expect(page).toContain('Away')
-    for (const part of ['"https://a.b"', 'title: "Far"', 'mirror: !1', 'width: 300']) expect(code.replaceAll('false', '!1')).toContain(part)
+    // Without what the bundler decides: quotes, spaces, and how it writes `false`. The source map would only fill the screen.
+    const plain = code.split('//# sourceMappingURL')[0].replaceAll('false', '!1').replace(/["'`\s]/g, '')
+    expect(['https://a.b', 'title:Far', 'mirror:!1', 'width:300'].filter((part) => !plain.includes(part))).toEqual([])
     expect([...files.keys()].some((name) => /^icon-.*\.png$/.test(name))).toBe(true)
   }))
   test('can depend on what is done, and is read again after an edit', () => game(`${start}defineConfig(({ target, dev }) => ({ main: 'game/start.ts', title: target + dev, android: { key: 'my.keystore' } }))`, async (root, write) => {

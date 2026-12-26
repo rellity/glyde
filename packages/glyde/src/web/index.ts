@@ -359,7 +359,8 @@ setPlatform({
   files: browserFiles,
   threads: {
     inside: inWorker,
-    answer: globalThis as unknown as Threads['answer'],
+    hear(heard) { globalThis.onmessage = heard as typeof globalThis.onmessage },
+    say(message) { (globalThis.postMessage as (message: unknown) => void)(message) },
     // This file has the whole game in it, except while developing.
     start: () => new Worker((globalThis as { glydeCode?: string }).glydeCode ?? import.meta.url, { type: 'module' }),
     most: Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1)),

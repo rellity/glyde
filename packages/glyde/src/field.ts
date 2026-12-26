@@ -23,7 +23,18 @@ export class Rows {
   }
 }
 
-const floats = () => new Float64Array(0), flags = () => new Uint8Array(0)
+// Written out by name: with a loop over names, a compiler cannot know that these are always numbers.
+const places = (n: number) => {
+  const of = () => new Float64Array(n)
+  return { x: of(), y: of(), rotation: of(), scale: of(), floor: of() }
+}
+const bodies = (n: number) => {
+  const of = () => new Float64Array(n), flags = () => new Uint8Array(n)
+  return {
+    vx: of(), vy: of(), spin: of(), radius: of(), width: of(), height: of(), mass: of(), bounce: of(), friction: of(), gravity: of(),
+    shock: of(), layer: of(), hits: of(), turns: flags(), sensor: flags(), oneWay: flags(), points: [] as (readonly number[] | null)[],
+  }
+}
 
 export class Field {
   /** By row. */
@@ -35,11 +46,8 @@ export class Field {
   /** By kind. */
   readonly joints: Joint[][] = Array.from({ length: 8 }, () => [])
   /** Of bodies, hills and maps. */
-  readonly place = { x: floats(), y: floats(), rotation: floats(), scale: floats(), floor: floats() }
-  readonly body = {
-    vx: floats(), vy: floats(), spin: floats(), radius: floats(), width: floats(), height: floats(), mass: floats(), bounce: floats(), friction: floats(), gravity: floats(),
-    shock: floats(), layer: floats(), hits: floats(), turns: flags(), sensor: flags(), oneWay: flags(), points: [] as (readonly number[] | null)[],
-  }
+  place = places(0)
+  body = bodies(0)
   private room = 0
 
   add(thing: Solid, rows: Rows): number {
@@ -58,10 +66,8 @@ export class Field {
 
   private grow(): void {
     this.room = Math.max(256, this.things.length * 2)
-    for (const all of [this.place, this.body] as Record<string, unknown>[]) for (const name in all) {
-      if (all[name] instanceof Float64Array) all[name] = new Float64Array(this.room)
-      else if (all[name] instanceof Uint8Array) all[name] = new Uint8Array(this.room)
-    }
+    this.place = places(this.room)
+    this.body = bodies(this.room)
   }
   read(): void {
     if (this.things.length > this.room) this.grow()

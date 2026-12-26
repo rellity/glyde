@@ -23,7 +23,7 @@ export function findProject(path = '.'): string {
 const KINDS = {
   main: 'string', title: 'string', description: 'string', icon: 'string', version: 'string', out: 'string', define: 'object', plugins: 'object',
   window: { width: 'number', height: 'number', minSize: 'object', resizable: 'boolean' },
-  web: { out: 'string', mirror: 'boolean' }, native: { out: 'string', gpu: ['direct3d12', 'vulkan'] },
+  web: { out: 'string', mirror: 'boolean' }, native: { out: 'string', gpu: ['direct3d12', 'vulkan'], aot: 'boolean' },
   android: { out: 'string', id: 'string', key: 'string', orientation: ['landscape', 'portrait'], internet: 'boolean', microphone: 'boolean' },
   server: { port: 'number' }, relay: { port: 'number' },
 } satisfies Record<keyof Config, unknown>

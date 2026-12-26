@@ -135,7 +135,7 @@ const entries: Entry[] = [
   },
   {
     id: 'getting-started', group: 'Start', title: 'Getting started',
-    lead: 'You need Bun 1.4 or newer. glyde is not on npm yet, so for now a game lives in a copy of the repository.',
+    lead: 'You need Bun 1.5 or newer. glyde is not on npm yet, so for now a game lives in a copy of the repository.',
     body: [
       { code: '# get it\ngit clone https://github.com/rellity/glyde\ncd glyde\nbun install\n\n# play the examples\nbun run dev\nbun run battle' },
       { h: 'Your own game' },
@@ -178,6 +178,7 @@ const entries: Entry[] = [
         ['window.resizable', '`false` keeps it at its size.'],
         ['web.mirror', '`false` leaves out the invisible HTML of the interface. The page about the platforms says what is lost.'],
         ['native.gpu', '`direct3d12` or `vulkan`. Without it, the first that works.'],
+        ['native.aot', '`false` leaves out the machine code. It is only made on Windows, and makes the program smaller.'],
         ['android.id', 'The name of the app for the system.'],
         ['android.key', 'A key of your own to sign it.'],
         ['android.orientation', '`landscape` or `portrait`.'],
@@ -1016,7 +1017,7 @@ const entries: Entry[] = [
         ['Accessibility', 'Screen readers, search and selecting text work on the web, but not yet in native games.'],
       ], plain: true },
       { h: 'The Windows program' },
-      'It is one file of about 115 MB, because it contains the Bun runtime. It is not signed, so Windows may warn about it. The first start puts the three small libraries of SDL into `%APPDATA%/glyde/lib`. F11 and Alt+Enter fill the screen. It needs Windows 10 or later, and a graphics card with Direct3D 12 or Vulkan, which are those of the last ten years.',
+      'It is one file, and contains the parts of Bun that your game needs. Built on Windows, the game becomes machine code before, and the file has about 85 MB, or 35 MB in a .zip. Built on another system it has about 100 MB, or 48 MB in a .zip. It is not signed, so Windows may warn about it. The first start puts the three small libraries of SDL into `%APPDATA%/glyde/lib`. F11 and Alt+Enter fill the screen. It needs Windows 10 or later, and a graphics card with Direct3D 12 or Vulkan, which are those of the last ten years.',
       { h: 'The Android app' },
       'It is the web version in an app of about 0.1 MB plus your pictures and sounds. It fills the screen, works without a network, and keeps saved values. The back button is the Escape key for your game. When nobody looks at it, it stands still and is silent. Gamepads work, and `game.quit()` too.',
       'To build it, you need Java (17 or later) and the Android SDK, which comes with Android Studio. A phone needs Android 12 or later in practice, because older ones have no WebGPU. The page is then shown by the "Android System WebView", which updates itself.',

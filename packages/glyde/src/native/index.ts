@@ -215,9 +215,12 @@ setPlatform({
   files: nativeFiles,
   threads: {
     inside: !Bun.isMainThread,
-    answer: globalThis as unknown as Threads['answer'],
+    // Not `globalThis` itself: then a compiler has to keep everything that is in there.
+    hear(heard) { globalThis.onmessage = heard as typeof globalThis.onmessage },
+    say(message) { (globalThis.postMessage as (message: unknown) => void)(message) },
     // This file has the whole game in it.
-    start: () => new Worker((globalThis as { glydeCode?: string }).glydeCode ?? import.meta.url),
+    // Two lines, because a compiler that cannot tell what a worker runs keeps all of Bun in the program.
+    start: () => (process.env.NODE_ENV === 'development' ? new Worker((globalThis as { glydeCode?: string }).glydeCode ?? import.meta.url) : new Worker(import.meta.url)),
     most: Math.max(1, Math.min(4, availableParallelism() - 1)),
   },
   host: (window, events, settings) => new NativeHost(window, events, settings),

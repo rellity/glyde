@@ -12,9 +12,10 @@ export interface Thread {
   onerror: ((e: any) => void) | null
 }
 export interface Threads {
-  /** Is this one of them? Then `answer` is how it speaks to the game. */
+  /** Is this one of them? Then these are how it hears the game, and speaks to it. */
   inside: boolean
-  answer: { postMessage(message: unknown): void; onmessage: ((e: any) => void) | null }
+  hear(heard: (e: { data: { id: number; args: unknown[] } }) => void): void
+  say(message: unknown): void
   start(): Thread
   /** How many make sense, next to the game. */
   most: number
@@ -106,14 +107,13 @@ export function works(): boolean {
   const threads = platform(true)?.threads
   if (!threads) return false
   if (!threads.inside) { started = true; return false }
-  const { answer } = threads
-  answer.onmessage = async ({ data: { id, args } }) => {
-    try { answer.postMessage({ value: await known[id](...args) }) }
+  threads.hear(async ({ data: { id, args } }) => {
+    try { threads.say({ value: await known[id | 0](...args) }) }
     catch (e) {
       const error = e instanceof Error ? e : new Error(String(e))
-      answer.postMessage({ error: error.message, name: error.name, stack: error.stack })
+      threads.say({ error: error.message, name: error.name, stack: error.stack })
     }
-  }
-  answer.postMessage('ready')
+  })
+  threads.say('ready')
   return true
 }

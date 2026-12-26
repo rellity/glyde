@@ -33,6 +33,12 @@ Everything that is drawn on has the format of the window, so each program needs 
 The three libraries of SDL are 5 MB inside of the .exe. Windows only loads libraries from real files, so the first start puts them
 next to the saved games, and later ones compare them.
 
+Bun leaves out what a program does not use (`trim`), and can compile it to machine code before it runs (`aot`), but only on the system the program is for. Both
+only work if the compiler sees what the code does. One `globalThis` that is handed on as a value, or a name that comes from outside, and all of Bun
+stays in. In the physics two places had cost almost half of the speed: columns that were made in a loop over their names, and bodies out of a `WeakMap`. With both
+written so that the types can be proven, machine code is as fast as the usual compiler after it is warm. `bun build --compile --aot --explain=text` lists such places.
+On Linux, programs like this may not make new machine code, so software renderers such as lavapipe crash in them.
+
 Games write shaders in TypeScript. During the build `tool/shader.ts` compiles them to WGSL, and naga translates that for native builds. The compiler reads the syntax tree, so `+`, `if` and `for` mean what they always do. The usual
 alternative is to record calls such as `x.mul(2).add(1)`, which needs no compiler, but an `if` in it would silently do the wrong thing.
 Only numbers, booleans and colors exist, and types follow from the values. The function also stays in the game as it is, so

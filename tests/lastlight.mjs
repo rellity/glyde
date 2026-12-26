@@ -108,7 +108,7 @@ if (parts.includes('wide')) {
   await page.waitForTimeout(300)
   check(await page.evaluate(() => game.scene.state.night === 2 && game.scene.state.upgrades.length === 1), 'an upgrade can be chosen by keyboard')
   await page.reload()
-  await seen(button(page, 'Continue, night 2'))
+  await button(page, 'Continue, night 2').waitFor({ timeout: 20000 })      // like the first time
   check(await focused(page) === 'Continue, night 2', 'the run can be continued after closing the page')
   await shot(page, 'continue')
   await button(page, 'New game').click()

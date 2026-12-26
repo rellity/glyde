@@ -213,7 +213,10 @@ export class Physics {
     return body
   }
   /** The body of a thing, if it has one. */
-  bodyOf(thing: object): Body | undefined { return this.known.get(thing) }
+  bodyOf(thing: object): Body | undefined {
+    const body = this.known.get(thing)
+    return body instanceof Body ? body : undefined      // the same, and compilers believe it
+  }
   /** All of them. */
   get bodies(): Body[] { return this.field.bodies.entities.map((row) => this.field.things[row] as Body) }
   get joints(): AnyJoint[] { return this.field.joints.flat() as AnyJoint[] }
