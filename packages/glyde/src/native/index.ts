@@ -16,16 +16,14 @@ import type { Quads } from '../gpu/quads'
 import { groundOf } from '../splash'
 import { DrawnSplash } from './splash'
 import { Controls } from '../ui/controls'
-import { decodeSound } from './decode'
 import { Gpu } from './gpu'
-import { ascii } from './ffi'
 import { Pads, type DroppedFile } from '../input'
 import { Gamepads } from './gamepads'
-import { sdl, textAt } from './sdl'
 import { windowsFilm } from './film'
 import { HOME, nativeFiles } from './files'
 import { readPng, writePng } from './png'
 import { recordSound, Speaker } from './speaker'
+import { system } from './system'
 import { addFont, fontMeasurer } from './text'
 import { clipboard, NativeWindow, readClipboard } from './window'
 
@@ -34,7 +32,6 @@ const plain = shader((p) => p.color)
 export { launch } from '../game'
 
 const LINES = 3 * 24
-const PICTURES = 5
 
 class NativeHost implements Host {
   readonly sound = new Speaker()
@@ -104,7 +101,7 @@ class NativeHost implements Host {
       closed: () => { this.quitting = true },
     }, { minSize: settings.minSize, resizable: settings.resizable })
     if (settings.icon) void load(settings.icon).then((file) => this.window.setIcon(readPng(file))).catch((e) => console.error('The icon of the window has to be a PNG file.', e))
-    this.renderer = new Gpu(this.window.handle, plain, settings.gpu)
+    this.renderer = new Gpu(plain, settings.gpu)
   }
 
   async open(): Promise<void> {
@@ -234,13 +231,13 @@ setPlatform({
     return Uint8Array.from(writePng(width, height, plain))
   },
   async save(name, bytes) {
-    const folder = join(textAt(sdl().SDL_GetUserFolder(PICTURES)) || '.', basename(process.execPath).replace(/\.exe$/i, ''))
+    const folder = join(system().picturesFolder() || '.', basename(process.execPath).replace(/\.exe$/i, ''))
     mkdirSync(folder, { recursive: true })
     writeFileSync(join(folder, name), bytes)
     return join(folder, name)
   },
   // Web addresses only: the system would start a program just as happily.
-  openLink: (url) => { if (/^https?:\/\//.test(url)) sdl().SDL_OpenURL(ascii(url)) },
+  openLink: (url) => { if (/^https?:\/\//.test(url)) system().openLink(url) },
   image: async (path) => readPng(await load(path)),
   font: async (path, name) => addFont(name, await load(path)),
   record: recordSound,
@@ -249,6 +246,6 @@ setPlatform({
     const file = await load(path), kind = String.fromCharCode(...file.subarray(0, 4))
     if (kind === 'RIFF') return readWav(file)
     if (kind === 'OggS') return readVorbis(file)
-    try { return decodeSound(file) } catch (error) { throw new Error(`${path} is not a sound that can be played. Use WAV, OGG or MP3 files.`, { cause: error }) }
+    try { return system().decode(file) } catch (error) { throw new Error(`${path} is not a sound that can be played. Use WAV, OGG or MP3 files.`, { cause: error }) }
   },
 })

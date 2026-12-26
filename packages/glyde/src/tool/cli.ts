@@ -31,7 +31,7 @@ try {
     const server = await serve(project, port ?? project.config.server?.port ?? 5173)
     console.log(`${server.url}\n${server.url}glyde-tools  looks inside, or press F1 in the game`)
   } else if (command === 'native') {
-    if (process.platform !== 'win32' && !process.env.GLYDE_LIBS) throw new Error('Native games need Windows. `glyde build native` makes the .exe on any system.')
+    if (process.platform !== 'win32' && !process.env.GLYDE_SYSTEM) throw new Error('Native games need Windows. `glyde build native` makes the .exe on any system.')
     process.exit(await playNative(await openProject(rest[0], { command, target: 'native', dev: true }), port ?? 0))
   } else if (command === 'build' && (rest[0] === 'web' || rest[0] === 'native' || rest[0] === 'android')) {
     const target = rest[0], dev = values.dev ?? false, project = await openProject(rest[1], { command, target, dev })

@@ -377,20 +377,13 @@ describe('the build', () => {
       const { files } = await build({ root: 'battle', target })
       return files.get('game.js')!.text()
     }))
-    for (const word of ['d3dcompiler', 'bun:ffi', 'SV_Position', 'SDL_PollEvent', 'TTF_OpenFont']) { expect(web).not.toContain(word); expect(native).toContain(word) }
+    for (const word of ['.node"', 'SV_Position', 'makePipeline', 'openWindow']) { expect(web).not.toContain(word); expect(native).toContain(word) }
     for (const word of ['requestAdapter', 'createElement', 'AudioContext', 'textureLoad']) { expect(native).not.toContain(word); expect(web).toContain(word) }
   })
-  test('brings SDL along, as it was released', async () => {
-    const { files } = await build({ root: 'battle', target: 'native' })
-    const official = {
-      SDL3: '6cffcf8abea2d0368ac7685e1e9bdf02a4f8d02bc33f623801f5898de70c9aa1', SDL3_ttf: '95a20af07f194f057b6e778bee0ce608d3c90c3dbd64a4b5120dc4879f43a6be',
-      SDL3_mixer: 'a5b00af676355a8f7048e42d949b2418c1c5ed733433360e691c1d6b0a26e9e3',
-    }
-    for (const [name, sum] of Object.entries(official)) {
-      const dll = [...files].find(([file]) => file.startsWith(`${name}-`))![1]
-      expect(new Bun.CryptoHasher('sha256').update(await dll.arrayBuffer()).digest('hex')).toBe(sum)
-    }
-    expect([...(await build({ root: 'battle', target: 'web' })).files.keys()].filter((name) => name.endsWith('.dll'))).toEqual([])
+  test('brings the add-on along, in one file', async () => {
+    const [native, web] = await Promise.all((['native', 'web'] as const).map(async (target) => [...(await build({ root: 'battle', target })).files.keys()]))
+    expect(native.filter((name) => /\.(node|dll)$/.test(name))).toEqual([expect.stringMatching(/^system\.win32-x64.*\.node$/)])
+    expect(web.filter((name) => /\.(node|dll)$/.test(name))).toEqual([])
   })
   test('fails if a game brings in the other platform', async () => {
     const { mkdtemp, mkdir, rm, writeFile } = await import('node:fs/promises')

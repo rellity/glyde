@@ -435,9 +435,10 @@ running one a phone with WebGPU in its WebView. Without `android.key` it is sign
 
 Games import only `glyde`. The build adds one platform, and fails if any code of the other ends up in the result.
 In native games F11 and Alt+Enter switch to the full screen. They need Windows 10 or later.
+The licences of what is inside are in `packages/glyde/src/native/cpp/LICENSES.txt`.
 The .exe has about 100 MB, or 48 MB in a .zip, nearly all of it Bun's runtime. Built on Windows, the game is compiled to machine code before, and it
-has about 85 MB, or 35 MB in a .zip. `native.aot: false` turns that off. At the first start it puts the libraries of SDL into `%APPDATA%/glyde/lib`, because
-Windows only loads libraries from real files. It is not signed, so Windows may warn about it.
+has about 85 MB, or 35 MB in a .zip. `native.aot: false` turns that off. At the first start Bun puts the part with SDL (6 MB) into the folder for temporary files, because
+Windows only loads such code from real files. It is not signed, so Windows may warn about it.
 
 ## Commands
 

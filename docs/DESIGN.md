@@ -18,20 +18,28 @@ from a small generated file that imports one platform and the game. Tree shaking
 the list of files in the bundle and fails if one belongs to the other platform.
 
 Native means SDL 3 for everything: the window, keys, mouse, gamepads, sound, microphone and clipboard, and also drawing (SDL_GPU), letters
-(SDL_ttf) and MP3 (SDL_mixer). Everything is called through Bun's FFI. Until the end of 2026 these were calls to `user32`, `winmm`, XInput, Direct3D 11,
+(SDL_ttf) and MP3 (SDL_mixer). Until the end of 2026 these were calls to `user32`, `winmm`, XInput, Direct3D 11,
 GDI and `msacm32`. They worked, but only on Windows, and each had to be learned and mended by itself. Now `native/` hardly knows on which system
 it runs: development builds draw on Linux as well, which is how the pictures are compared with those of WebGPU. Three things still ask Windows:
-films (`film.ts`, Media Foundation, because SDL reads none), the compiler for shaders below, and the hook for dragging the window.
+films (Media Foundation, because SDL reads none), the compiler for shaders below, and the hook for dragging the window.
+
+TypeScript reaches SDL through a small add-on in C++ (`native/cpp/`) that has SDL inside. For a while we called SDL's DLLs directly with `bun:ffi`. It needed no compiler,
+but Bun itself says not to build on it, and it could not notice mistakes: 110 functions had their types written down a second time, structs were filled
+by counting bytes, and one wrong number was a crash without a message. Now the add-on speaks Node-API, which is stable, and C++ takes every type and field from SDL's
+own headers. `js.h` turns a C++ function into one for TypeScript by looking at its arguments, and checks what it is given. What belongs to SDL is a handle that knows its
+kind and whether it was released. The functions are not those of SDL one by one, but what the engine needs, such as `fillQuads` or `next` for events, so that
+only one side knows how SDL works. TypeScript still decides what happens.
+The add-on is built once with `native/cpp/build.ts` and kept in the repository, so nobody who makes a game needs a C++ compiler. A test compares a mark in it with its code.
 
 SDL_GPU draws with Direct3D 12 or Vulkan. It takes no shader language of its own, but finished programs: naga writes SPIR-V for Vulkan during the build.
-For Direct3D 12 it can only write HLSL, and Windows has the compiler for that (`dxbc.ts`, one function). SDL wants what a program reads at fixed places, which
+For Direct3D 12 it can only write HLSL, and Windows has the compiler for that (`compileShader` in `cpp/media.h`). SDL wants what a program reads at fixed places, which
 are different ones for the half that places corners and the half that colors pixels, so each half is translated by itself. Textures are bound with a sampler that nobody uses,
 because SDL allows drawing on a texture and reading it only that way. Its own function to copy a picture into the window needs a newer kind of
 shader that older drivers do not have. We draw into the window directly, and again into a picture if somebody asks for one.
 Everything that is drawn on has the format of the window, so each program needs only one pipeline.
 
-The three libraries of SDL are 5 MB inside of the .exe. Windows only loads libraries from real files, so the first start puts them
-next to the saved games, and later ones compare them.
+The add-on is 6 MB inside of the .exe. Windows only loads such code from real files, so Bun puts it into the folder for temporary files, by a name made from its contents,
+and uses it again the next time.
 
 Bun leaves out what a program does not use (`trim`), and can compile it to machine code before it runs (`aot`), but only on the system the program is for. Both
 only work if the compiler sees what the code does. One `globalThis` that is handed on as a value, or a name that comes from outside, and all of Bun
@@ -52,7 +60,7 @@ A browser does hit testing, focus and typing for the web version. `ui/controls.t
 only UI nodes, so it is tested without a window.
 
 While the player drags or resizes the window, Windows does not return from its own loop, and SDL waits in there. Its hook for messages still runs, so
-the game goes on from inside of it. That is the only part of `native/window.ts` that knows Windows.
+the game goes on from inside of it. That is `passing` in `cpp/system.cpp`.
 Such a callback must return before the program can exit, so closing sets a flag that the main loop reads.
 
 ## glyde.config.ts

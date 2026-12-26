@@ -1,7 +1,5 @@
-import { FFIType, JSCallback } from 'bun:ffi'
 import type { CursorPixels, Clipboard, Pixels, Screen, SystemCursor } from '../platform'
-import { ascii, read, type Pointer } from './ffi'
-import { idsFrom, init, INIT, lastError, sdl, setHint, textAt, withSurface } from './sdl'
+import { system, type Cursor, type Happened } from './system'
 
 /** Physical keys by their number in SDL, which is that of USB, named as in browsers. */
 const KEYS: Record<number, string> = {
@@ -42,130 +40,68 @@ const CURSORS: Record<Exclude<SystemCursor, 'none'>, number> = {
   // There is no open and closed hand.
   grab: 9, grabbing: 9,
 }
-const FLAG = { hidden: 0x8, resizable: 0x20, minimized: 0x40, focus: 0x200, dense: 0x2000 }
-const SHIFT = 0x3, CONTROL = 0xc0, ALT = 0x300
 /** Left, middle and right, as browsers count them. SDL starts with 1. */
 const BUTTONS = 3
 
 /** The one window of the game. */
 export class NativeWindow {
-  /** That of SDL. */
-  readonly handle: Pointer
-  private event = new Uint8Array(128)
-  private view = new DataView(this.event.buffer)
-  private hook: JSCallback | null = null
-  /** Inside of Windows' own loop, while the player drags or resizes the window. */
-  private dragging = false
   private full = false
   private middle: [number, number] | null = null
   private files: string[] = []
   private scale: number
-  private cursors = new Map<number, Pointer>()
-  private world: SystemCursor | Pointer = 'default'
+  private cursors = new Map<number, Cursor>()
+  private world: SystemCursor | Cursor = 'default'
   /** A picture of the game, to be given back. */
-  private own: Pointer | null = null
+  private own: Cursor | null = null
   /** What is on screen now. */
-  private shown: Pointer | 'none' | null = null
+  private shown: Cursor | 'none' | null = null
 
   constructor(title: string, private width: number, private height: number, private events: WindowEvents, private options: WindowOptions = {}) {
-    const api = sdl()
-    api.SDL_SetMainReady()
-    setHint('SDL_NO_SIGNAL_HANDLERS', '1')
-    // A click on a window that is behind others counts, as for other programs.
-    setHint('SDL_MOUSE_FOCUS_CLICKTHROUGH', '1')
-    // The speed that the player has set for the mouse, as in browsers.
-    setHint('SDL_MOUSE_RELATIVE_SYSTEM_SCALE', '1')
-    setHint('SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS', '0')
-    // Without this a game that has no icon shows the one of Bun, which is inside of every .exe. There is none with this number.
-    setHint('SDL_WINDOWS_INTRESOURCE_ICON', '65000')
-    setHint('SDL_WINDOWS_INTRESOURCE_ICON_SMALL', '65000')
-    // The system shows it next to the sound of the game.
-    api.SDL_SetAppMetadata(ascii(title), null, null)
-    if (!init(INIT.video)) throw new Error(`There is no screen to open a window on: ${lastError()}`)
-    this.handle = api.SDL_CreateWindow(ascii(title), width, height, FLAG.hidden | FLAG.dense | (options.resizable === false ? 0 : FLAG.resizable))
-    if (!this.handle) throw new Error(`The window did not open: ${lastError()}`)
+    // An exception must not pass through Windows.
+    system().openWindow(title, width, height, options.resizable !== false, () => { try { this.receiveAll(true); this.events.tick() } catch (error) { console.error(error) } })
     this.scale = this.dpr
-    this.fit(api.SDL_GetDisplayForWindow(this.handle), Math.round(width * this.scale), Math.round(height * this.scale))
+    system().fitWindow(system().display(), Math.round(width * this.scale), Math.round(height * this.scale))
     this.limit()
-    api.SDL_StartTextInput(this.handle)
-    if (process.platform === 'win32') this.hookUp()
   }
 
-  /** In the middle of a monitor, and never larger than it. The size is that of the inside. */
-  private fit(display: number, w: number, h: number): void {
-    const area = new Int32Array(4), [top, left, bottom, right] = [0, 0, 0, 0].map(() => new Int32Array(1))
-    if (!sdl().SDL_GetDisplayUsableBounds(display, area)) return
-    sdl().SDL_GetWindowBordersSize(this.handle, top, left, bottom, right)
-    const wide = left[0] + right[0], high = top[0] + bottom[0]
-    w = Math.min(w, area[2] - wide)
-    h = Math.min(h, area[3] - high)
-    sdl().SDL_SetWindowSize(this.handle, w, h)
-    sdl().SDL_SetWindowPosition(this.handle, area[0] + left[0] + ((area[2] - wide - w) >> 1), area[1] + top[0] + ((area[3] - high - h) >> 1))
-  }
   private limit(): void {
     const { minSize } = this.options
-    if (minSize) sdl().SDL_SetWindowMinimumSize(this.handle, Math.round(minSize.width * this.dpr), Math.round(minSize.height * this.dpr))
+    if (minSize) system().smallest(Math.round(minSize.width * this.dpr), Math.round(minSize.height * this.dpr))
   }
 
-  /** Windows does not return from its own loop while a window is being moved, but its messages still come through here. */
-  private hookUp(): void {
-    this.hook = new JSCallback((_: Pointer, message: Pointer) => {
-      const what = read.u32(message, 8)
-      if (what === 0x231 || what === 0x211) this.dragging = true
-      else if (what === 0x232 || what === 0x212) this.dragging = false
-      else if (what === 0x113 && this.dragging) {
-        // An exception must not pass through Windows.
-        try {
-          while (sdl().SDL_PeepEvents(this.event, 1, 2, 0x100, 0xffff) > 0) this.receive()
-          this.events.tick()
-        } catch (error) { console.error(error) }
-      }
-      return true
-    }, { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.bool })
-    sdl().SDL_SetWindowsMessageHook(this.hook.ptr, null)
-  }
-
-  private get flags(): number { return Number(sdl().SDL_GetWindowFlags(this.handle)) }
-  get dpr(): number { return sdl().SDL_GetWindowDisplayScale(this.handle) || 1 }
-  get minimized(): boolean { return (this.flags & FLAG.minimized) !== 0 }
-  get focused(): boolean { return (this.flags & FLAG.focus) !== 0 }
+  get dpr(): number { return system().density() }
+  get minimized(): boolean { return system().minimized() }
+  get focused(): boolean { return system().focused() }
   /** Inside, in device pixels. */
-  get size(): [width: number, height: number] {
-    const w = new Int32Array(1), h = new Int32Array(1)
-    sdl().SDL_GetWindowSizeInPixels(this.handle, w, h)
-    return [Math.max(1, w[0]), Math.max(1, h[0])]
-  }
+  get size(): [width: number, height: number] { return system().windowSize() }
 
-  show(): void { sdl().SDL_ShowWindow(this.handle); sdl().SDL_RaiseWindow(this.handle) }
+  show(): void { system().showWindow() }
   close(): void {
     this.lock(false)
-    if (this.hook) sdl().SDL_SetWindowsMessageHook(null, null)
-    sdl().SDL_DestroyWindow(this.handle)
-    sdl().SDL_Quit()
+    system().closeWindow()
   }
 
-  setIcon(picture: Pixels): void { withSurface(picture, 1, (surface) => sdl().SDL_SetWindowIcon(this.handle, surface)) }
+  setIcon({ width, height, pixels }: Pixels): void { system().setIcon(width, height, pixels) }
 
   setCursor(cursor: SystemCursor | CursorPixels): void {
-    const old = this.own, scale = Math.max(1, Math.round(this.dpr))
-    this.own = typeof cursor === 'string' ? null : withSurface(cursor, scale, (surface) => sdl().SDL_CreateColorCursor(surface, cursor.x * scale, cursor.y * scale))
+    const old = this.own
+    this.own = typeof cursor === 'string' ? null : system().cursorPicture(cursor.width, cursor.height, cursor.pixels, Math.max(1, Math.round(this.dpr)), cursor.x, cursor.y)
     this.world = this.own ?? (typeof cursor === 'string' ? cursor : 'default')
     this.showCursor()
-    if (old) sdl().SDL_DestroyCursor(old)
+    if (old) system().freeCursor(old)
   }
   private showCursor(): void {
     const name = this.events.hand() ? 'pointer' : this.world
-    let next: Pointer | 'none'
-    if (name === 'none' || typeof name === 'number') next = name
+    let next: Cursor | 'none'
+    if (name === 'none' || typeof name === 'object') next = name
     else {
       const number = CURSORS[name]
       let made = this.cursors.get(number)
-      if (!made) this.cursors.set(number, (made = sdl().SDL_CreateSystemCursor(number) as Pointer))
+      if (!made) this.cursors.set(number, (made = system().cursorOf(number)))
       next = made
     }
     if (next === this.shown) return
-    if (next === 'none') sdl().SDL_HideCursor()
-    else { sdl().SDL_SetCursor(next); if (this.shown === 'none') sdl().SDL_ShowCursor() }
+    system().showCursor(next === 'none' ? null : next)
     this.shown = next
   }
 
@@ -173,42 +109,36 @@ export class NativeWindow {
   lock(on: boolean): boolean {
     if (on === (this.middle !== null)) return on
     if (on && !this.focused) return false
-    if (!sdl().SDL_SetWindowRelativeMouseMode(this.handle, on) && on) return false
+    if (!system().lockMouse(on) && on) return false
     const [w, h] = this.size
     this.middle = on ? [w >> 1, h >> 1] : null
     this.events.locked(on)
     return on
   }
 
-  private displays(): number[] { return idsFrom((count) => sdl().SDL_GetDisplays(count)) }
   get screens(): Screen[] {
-    const mine = sdl().SDL_GetDisplayForWindow(this.handle)
-    return this.displays().map((id) => {
-      const [x, y, width, height] = this.boundsOf(id)
-      return { x, y, width, height, current: id === mine }
-    })
+    const mine = system().display()
+    return system().displays().map(({ id, ...area }) => ({ ...area, current: id === mine }))
   }
-  private boundsOf(display: number): Int32Array { const r = new Int32Array(4); sdl().SDL_GetDisplayBounds(display, r); return r }
   toScreen(index: number): void {
-    const to = this.displays()[index]
-    if (to === undefined || to === sdl().SDL_GetDisplayForWindow(this.handle)) return
+    const to = system().displays()[index]?.id
+    if (to === undefined || to === system().display()) return
     const { full } = this
     if (full) this.setFullscreen(false)
-    this.fit(to, ...this.size)
+    system().fitWindow(to, ...this.size)
     this.events.resized()
     if (full) this.setFullscreen(true)
   }
 
   /** Handle everything that has happened since the last time. */
   pump(): void {
-    while (sdl().SDL_PollEvent(this.event)) this.receive()
+    this.receiveAll(false)
     this.showCursor()
   }
 
   setFullscreen(on: boolean): void {
     if (on === this.full) return
-    sdl().SDL_SetWindowFullscreen(this.handle, on)
-    sdl().SDL_SyncWindow(this.handle)
+    system().fullscreen(on)
     // SDL tells the new size only later, and the game may look at it right away.
     this.events.resized()
     this.filled(on)
@@ -219,64 +149,58 @@ export class NativeWindow {
     this.events.fullscreen(on)
   }
 
-  private receive(): void {
-    const { events, view } = this
-    const float = (at: number) => view.getFloat32(at, true)
-    // While the mouse is locked, it stays in the middle for the game.
-    const at = (x: number, y: number): [number, number] => this.middle ?? [float(x), float(y)]
-    switch (view.getUint32(0, true)) {
-      case 0x300: case 0x301: {
-        const code = KEYS[view.getUint32(24, true)], held = view.getUint16(32, true), down = this.event[36] !== 0, alt = (held & ALT) !== 0
-        if (down && !this.event[37] && (code === 'F11' || (code === 'Enter' && alt))) this.setFullscreen(!this.full)
-        else if (code) events.key(code, down, (held & SHIFT) !== 0, (held & CONTROL) !== 0 && !alt)
+  private receiveAll(waiting: boolean): void { for (let e = system().next(waiting); e; e = system().next(waiting)) this.receive(e) }
+  private receive(e: Happened): void {
+    const { events } = this
+    switch (e.kind) {
+      case 'key': {
+        const code = KEYS[e.key]
+        if (e.down && !e.again && (code === 'F11' || (code === 'Enter' && e.alt))) this.setFullscreen(!this.full)
+        else if (code) events.key(code, e.down, e.shift, e.control && !e.alt)
         return
       }
-      case 0x303: events.character(textAt(Number(view.getBigUint64(24, true)) as Pointer)); return
-      case 0x400:
-        if (this.middle) events.pointer('move', ...this.middle, -1, { dx: float(36), dy: float(40) })
-        else events.pointer('move', float(28), float(32), -1)
+      case 'text': events.character(e.text); return
+      case 'move':
+        if (this.middle) events.pointer('move', ...this.middle, -1, { dx: e.dx, dy: e.dy })
+        else events.pointer('move', e.x, e.y, -1)
         this.showCursor()
         return
-      case 0x401: case 0x402: {
-        const button = this.event[24] - 1
-        if (button < BUTTONS) events.pointer(this.event[25] ? 'down' : 'up', ...at(28, 32), button, this.middle ? { dx: 0, dy: 0 } : undefined)
+      case 'button': {
+        const button = e.button - 1
+        // While the mouse is locked, it stays in the middle for the game.
+        if (button < BUTTONS) events.pointer(e.down ? 'down' : 'up', ...(this.middle ?? [e.x, e.y] as const), button, this.middle ? { dx: 0, dy: 0 } : undefined)
         return
       }
-      case 0x403: {
-        const [x, y] = at(36, 40), across = float(24), up = float(28)
-        if (up) events.wheel(x, y, up, false)
-        if (across) events.wheel(x, y, across, true)
+      case 'wheel': {
+        const [x, y] = this.middle ?? [e.x, e.y]
+        if (e.up) events.wheel(x, y, e.up, false)
+        if (e.across) events.wheel(x, y, e.across, true)
         return
       }
-      case 0x1002: this.files = []; return
-      case 0x1000: this.files.push(textAt(Number(view.getBigUint64(40, true)) as Pointer)); return
-      case 0x1003: if (this.files.length) events.dropped(this.files, float(20), float(24)); this.files = []; return
-      case 0x207: if (this.middle) { const [w, h] = this.size; this.middle = [w >> 1, h >> 1] } if (!this.minimized) events.resized(); return
-      case 0x214: { // on a monitor with another pixel density
+      case 'drop': this.files = []; return
+      case 'file': this.files.push(e.path); return
+      case 'dropped': if (this.files.length) events.dropped(this.files, e.x, e.y); this.files = []; return
+      case 'resized': if (this.middle) { const [w, h] = this.size; this.middle = [w >> 1, h >> 1] } if (!this.minimized) events.resized(); return
+      case 'density': { // on a monitor with another one
         const before = this.scale
         this.scale = this.dpr
         this.limit()
         // SDL only keeps the size in the hand for windows that the player can resize.
-        if (this.options.resizable === false && !this.full && before !== this.scale) sdl().SDL_SetWindowSize(this.handle, Math.round(this.width * this.scale), Math.round(this.height * this.scale))
+        if (this.options.resizable === false && !this.full && before !== this.scale) system().resizeWindow(Math.round(this.width * this.scale), Math.round(this.height * this.scale))
         events.resized()
         return
       }
-      case 0x20d: events.leave(); return
-      case 0x20e: sdl().SDL_DisableScreenSaver(); return
-      case 0x20f: sdl().SDL_EnableScreenSaver(); this.lock(false); events.blur(); return
-      case 0x217: this.filled(true); return
-      case 0x218: this.filled(false); return
-      case 0x210: case 0x100: events.closed(); return
+      case 'leave': events.leave(); return
+      case 'blur': this.lock(false); events.blur(); return
+      case 'full': this.filled(true); return
+      case 'window': this.filled(false); return
+      case 'close': events.closed()
     }
   }
 }
 
-export const readClipboard = (): string | null => {
-  const at = sdl().SDL_GetClipboardText(), text = textAt(at)
-  if (at) sdl().SDL_free(at)
-  return text || null
-}
+export const readClipboard = (): string | null => system().clipboard() || null
 export const clipboard: Clipboard = {
-  write: async (text) => sdl().SDL_SetClipboardText(ascii(text)),
+  write: async (text) => system().setClipboard(text),
   read: async () => readClipboard(),
 }
