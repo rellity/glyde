@@ -10,7 +10,7 @@ state machine, an ECS. The documentation has [the same small game in eight style
 **[Documentation](https://rellity.github.io/glyde/)**, made with glyde itself, with live examples. Also there:
 [a turn-based battle](https://rellity.github.io/glyde/battle/), [Last Light](https://rellity.github.io/glyde/lastlight/), a small game with menus,
 [Ember](https://rellity.github.io/glyde/platformer/), a platformer, [Night Shift](https://rellity.github.io/glyde/nightshift/), a stealth game,
-[First Snow](https://rellity.github.io/glyde/firstsnow/), a hunting game seen at an angle, [Overland](https://rellity.github.io/glyde/overland/), a truck with loose cargo, [Spill](https://rellity.github.io/glyde/spill/), a paint fight for one to four, and [a sandbox](https://rellity.github.io/glyde/sandbox/).
+[First Snow](https://rellity.github.io/glyde/firstsnow/), a hunting game seen at an angle, [Overland](https://rellity.github.io/glyde/overland/), a truck with loose cargo, [Spill](https://rellity.github.io/glyde/spill/), a paint fight for one to four, [Last Stop](https://rellity.github.io/glyde/laststop/), a shop under a ruined city where you barter, craft by hand and go out for goods, and [a sandbox](https://rellity.github.io/glyde/sandbox/).
 
 ```ts
 // src/main.ts
@@ -452,6 +452,7 @@ bun run nightshift         # a stealth game with drawings of Aseprite
 bun run firstsnow          # a hunting game in a tilted world
 bun run overland           # a truck, hills, bridges and loose cargo
 bun run spill              # paint, lamps, flags and up to four players
+bun run laststop           # a shop underground: barter, handiwork and trips to the surface
 bun run site               # the documentation
 bun run build:native       # battle/dist/battle.exe
 bun run build:web          # battle/dist/web
@@ -470,6 +471,7 @@ CHROME=/path/to/chrome node tests/nightshift.mjs           # Night Shift; or one
 CHROME=/path/to/chrome node tests/firstsnow.mjs            # First Snow; or one part: wide, forest, phone
 CHROME=/path/to/chrome node tests/overland.mjs             # Overland; or one part: wide, phone
 CHROME=/path/to/chrome node tests/spill.mjs                # Spill; or one part: wide, pad, phone
+CHROME=/path/to/chrome node tests/laststop.mjs             # Last Stop; or one part: wide, phone
 CHROME=/path/to/chrome node tests/splash.mjs               # the splash, and a hidden tab
 CHROME=/path/to/chrome node tests/shader.mjs               # shaders, against the same functions in TypeScript
 CHROME=/path/to/chrome node tests/site.mjs                 # the documentation; or one part: wide, phone

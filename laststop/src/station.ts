@@ -221,8 +221,9 @@ export class Station extends Scene {
     return stack({ width: 'grow', height: 'grow' }, [
       swap(() => narrow.value, (tall) => column(() => (size.value, {
         place: tall ? 'bottom' : 'right', width: tall ? 'grow' : this.side, height: tall ? Math.round(this.camera.height * 0.6) : 'grow', padding: tall ? [0, 6, 6, 6] : 10,
-      }), column([panel, { width: 'grow', height: 'grow', padding: 0, gap: 0 }], [this.head(tall), column({ width: 'grow', height: 'grow', scroll: true, padding: tall ? 13 : 18, gap: 12 }, swap(() => this.look.value ?? this.page.value, (p) => (typeof p === 'object' ? this.examine(p) : this.show(p))))]))),
-      when(() => this.toast.value, () => column({ place: 'top', width: 'grow', align: 'center', padding: 12 }, text(() => this.toast.value, { fill: INK, color: PAPER, radius: 8, padding: [10, 14], border: { width: 2, color: AMBER }, maxWidth: 420, lineHeight: 1.35, weight: 700 }))),
+      }), column([panel, { width: 'grow', height: 'grow', padding: 0, gap: 0 }], [this.head(tall), column({ width: 'grow', height: 'grow', scroll: true, padding: tall ? 13 : 18, gap: 12 }, swap(() => this.look.value ?? this.page.value, (p) => (typeof p === 'object' ? this.examine(p) : this.show(p)))),
+        swap(() => (this.page.value === 'shop' && !this.look.value && !this.encounter.value ? this.guest.value : null), (g) => g && this.scales(g))]))),
+      when(() => this.toast.value, () => column(() => (size.value, { place: 'top-left', width: this.tall ? 'grow' : this.camera.width - this.side, align: 'center', padding: 12 }), text(() => this.toast.value, { fill: INK, color: PAPER, radius: 8, padding: [10, 14], border: { width: 2, color: AMBER }, maxWidth: 420, lineHeight: 1.35, weight: 700 }))),
     ])
   }
   private show(p: Page): Child {
@@ -321,7 +322,6 @@ export class Station extends Scene {
     const s = life(), kind = kindOf(g.kind), { offer: o } = this
     const mine = (): Tile[] => { const giving = o.value.give; return shown(life().stock).map((k) => ({ ...k, key: keyOf(k), n: k.n - (giving.find((x) => keyOf(x) === keyOf(k))?.n ?? 0) })).filter((k) => k.n > 0).map((k) => { const want = k.id === g.need ? 2 : ITEMS[k.id].tags.some((t) => g.wants.includes(t)) ? 1 : 0; return { ...k, lit: want === 2, note: want === 2 ? 'wanted' : want ? 'likes' : ' ' } }).sort((a, b) => +(b.note === 'wanted') * 2 + +(b.note === 'likes') - +(a.note === 'wanted') * 2 - +(a.note === 'likes')) }
     const theirs = (): Tile[] => { life(); const got = o.value.get; return g.wares.map((w, i) => ({ key: `${i}`, id: w.id, q: w.looks, n: w.n - (got.find((x) => x.ware === i)?.n ?? 0), hot: w.hot && w.seen, fake: w.known, lit: this.touched.value === i })).filter((w) => w.n > 0) }
-    const state = () => { life(); const v = sides(life(), g, o.value); return { ...v, part: v.theirs || v.yours ? v.ratio / asks(life(), g) : 0 } }
     const onTable = (list: () => Tile[], press: (t: Tile) => void) => tiles(list, press, () => Math.max(2, Math.floor(this.across() / 2)), 'Nothing yet.', 74)
     const picked = () => (this.touched.value >= 0 ? g.wares[this.touched.value] : null)
     return [
@@ -341,20 +341,29 @@ export class Station extends Scene {
         s.member.includes('appraisers') && button([choice, tight], () => { const i = this.touched.peek(), w = g.wares[i]; this.examining({ id: w.id, fake: !!w.fake, seed: g.seed + i * 7, skill: levelOf(s, 'appraisers'), done: (real) => { const r = judgeWare(s, g, i, real); this.said.value = r === 'right' ? 'All right, all right. Not so loud.' : r === 'wrong' ? 'An imitation? How dare you!' : 'You see? As I said.' } }) }, 'Monocle'),
       ])),
       when(() => { life(); return g.wares.some((w) => w.hot && w.seen && w.n) }, () => entry('Call the Wardens', 'For what is stolen here', null, () => this.act(() => { this.tell(report(s)); for (const w of g.wares) if (w.hot && w.seen) w.n = 0; this.next() }))),
+      section('YOURS'), tiles(mine, (t) => this.give({ id: t.id, q: t.q as Quality, n: 1, hot: t.hot, ...(t.fake && { seen: true, fake: true }) }, 1), () => this.across(), 'Your shelves are empty.'),
       column({ width: 'grow', gap: 9, fill: DARK, radius: 8, padding: 11 }, [
         row({ width: 'grow', gap: 10 }, [
           column({ width: '50%', gap: 5 }, [text('You get', { size: 14, weight: 800 }), onTable(() => o.value.get.map((x) => ({ key: `${x.ware}`, id: g.wares[x.ware].id, q: g.wares[x.ware].looks, n: x.n })), (t) => this.get(+t.key, -1))]),
           column({ width: '50%', gap: 5 }, [text('You give', { size: 14, weight: 800 }), onTable(() => o.value.give.map((k) => ({ ...k, key: keyOf(k) })), (t) => this.give({ id: t.id, q: t.q as Quality, n: 1, hot: t.hot, ...(t.key.endsWith('f') && { seen: true, fake: true }) }, -1))]),
         ]),
+        when(() => { life(); return tabLimit(life(), g) > 0 && (o.value.give.length > 0 || o.value.tab > 0) }, () => row({ width: 'grow', gap: 6, align: 'center', justify: 'between' }, [
+          text(() => (o.value.tab ? `${o.value.tab} on the tab, in four days` : `They could pay up to ${tabLimit(life(), g)} later`), [small, { width: 'grow' }]),
+          button([choice, tight, { padding: [6, 10] }], () => { const n = o.peek().tab + 5; o.value = { ...o.peek(), tab: n > tabLimit(s, g) ? 0 : n } }, () => (o.value.tab + 5 > tabLimit(life(), g) ? 'No tab' : '+5 later')),
+        ])),
+      ]),
+    ]
+  }
+  /** Stays in view while the goods scroll. */
+  private scales(g: Guest): Child {
+    const s = life(), { offer: o } = this
+    const state = () => { life(); const v = sides(life(), g, o.value); return { ...v, part: v.theirs || v.yours ? v.ratio / asks(life(), g) : 0 } }
+    return column({ width: 'grow', gap: 8, fill: DARK, radius: 8, padding: this.tall ? [10, 12] : [12, 18] }, [
         row({ width: 'grow', gap: 6, align: 'center', justify: 'between' }, [
           row({ gap: 5 }, [-5, -1].map((n) => button([choice, tight, { padding: [8, 10] }], () => this.chits(n), `${n}`).label(`${-n} chits for them`))),
           text(() => { const n = o.value.chitsGot - o.value.chitsGiven; return n > 0 ? `They pay ${n}` : n < 0 ? `You pay ${-n}` : 'No chits' }, { size: 15, weight: 700, textAlign: 'center' }),
           row({ gap: 5 }, [1, 5].map((n) => button([choice, tight, { padding: [8, 10] }], () => this.chits(n), `+${n}`).label(`${n} chits for you`))),
         ]),
-        when(() => { life(); return tabLimit(life(), g) > 0 && (o.value.give.length > 0 || o.value.tab > 0) }, () => row({ width: 'grow', gap: 6, align: 'center', justify: 'between' }, [
-          text(() => (o.value.tab ? `${o.value.tab} on the tab, in four days` : `They could pay up to ${tabLimit(life(), g)} later`), [small, { width: 'grow' }]),
-          button([choice, tight, { padding: [6, 10] }], () => { const n = o.peek().tab + 5; o.value = { ...o.peek(), tab: n > tabLimit(s, g) ? 0 : n } }, () => (o.value.tab + 5 > tabLimit(life(), g) ? 'No tab' : '+5 later')),
-        ])),
         bar(() => state().part / 1.25, () => (state().part >= 1 ? GREEN : state().part > 0.7 ? AMBER : RED), 'grow', 10),
         text(() => { const { part, theirs, yours } = state(); return !theirs && !yours ? 'Tap what you want, and what you give for it.' : !theirs ? 'You ask for nothing.' : part >= 1.3 ? 'They would be glad. Very glad.' : part >= 1 ? 'They would agree.' : part > 0.8 ? 'Almost.' : 'Not enough.' }, [small, { color: PAPER }]),
         button([choice, strong], () => this.propose(), 'Offer it').disabled(() => { const { theirs } = state(); return !theirs }),
@@ -363,9 +372,7 @@ export class Station extends Scene {
           button([choice, tight, { width: 'grow' }], () => { this.said.value = chat(s, g); sound(this.audio, 'tap'); changed() }, 'Talk'),
           button([choice, tight, { width: 'grow' }], () => this.next(), 'Goodbye'),
         ]),
-      ]),
-      section('YOURS'), tiles(mine, (t) => this.give({ id: t.id, q: t.q as Quality, n: 1, hot: t.hot, ...(t.fake && { seen: true, fake: true }) }, 1), () => this.across(), 'Your shelves are empty.'),
-    ]
+    ])
   }
   private examining(look: Look & { done: (real: boolean) => void }) { this.glass = { x: 60, y: 40 }; sound(this.audio, 'take'); this.look.value = look }
   private examine(look: Look & { done: (real: boolean) => void }): Child {

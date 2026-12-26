@@ -115,6 +115,7 @@ const entries: Entry[] = [
         ['First Snow', './firstsnow/', 'A hunting game seen at an angle: a large valley, a forest that is new each time, tracks, and nights.'],
         ['Overland', './overland/', 'A small truck on five bad roads: loose cargo, hanging bridges, a seesaw, ice, and a piano on a rope.'],
         ['Spill', './spill/', 'One to four players roll through paint. Two at a keyboard, gamepads, bots, a dark cellar and waving flags.'],
+        ['Last Stop', './laststop/', 'A shop under a ruined city: barter, ten guilds, things made by hand, imitations, robbers, and trips to the surface.'],
         ['A sandbox', './sandbox/', 'Physics, and a page of text.'],
         ['Source code', 'https://github.com/rellity/glyde', 'On GitHub.'],
       ] },

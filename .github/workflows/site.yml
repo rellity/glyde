@@ -29,6 +29,7 @@ jobs:
       - run: bunx glyde build web firstsnow --out site/dist/web/firstsnow
       - run: bunx glyde build web overland --out site/dist/web/overland
       - run: bunx glyde build web spill --out site/dist/web/spill
+      - run: bunx glyde build web laststop --out site/dist/web/laststop
       - run: bunx glyde build web demo --out site/dist/web/sandbox
       - uses: actions/upload-pages-artifact@v5
         with:

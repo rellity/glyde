@@ -251,6 +251,16 @@ pause, speed up, or run in `simulate`.
   stage with children. Tweens still cannot take signals.
 - The world is not in the mirror. The battle announces what happens through a `status` text instead.
 
+## What Last Stop showed
+
+A game that is mostly interface. Its rules are functions over one plain `State` that is saved as it is, so a test can play a hundred lives in a few seconds,
+and the screens are only another player of the same rules.
+
+- **Everything made by hand has to be possible.** Each kind of handiwork is an object without a screen: `down`, `move`, `up`, `step`, `score`. Tests play it at every difficulty, with hands that know how and hands that do not.
+- **What decides stays in view.** Goods scroll, but the scales and the offer stand below them. On a phone they were out of sight at first.
+- **The game is kept between things, never in the middle of one.** Leaving during a shift or a trip begins it again with the same luck, so that leaving is no way out.
+- **Items are drawn once, into a `Canvas`,** and each picture in the interface is a frame of it. Under the monocle the same functions draw them large.
+
 ## The mirror does the interaction
 On the web only. Buttons, inputs and scroll areas are real elements, so hit testing, focus, keyboard and scrolling are the browser's.
 Whatever misses them reaches the scene. Inputs also show their own text, because caret, selection and IME belong with it.
