@@ -17,11 +17,11 @@ export class Menu extends Lighthouse {
   private next = 1
   private leaving = false
 
-  step(dt: number) {
+  protected steer(dt: number) {
     this.idle += dt
-    if ((this.next -= dt) < 0 && this.shades < 9) {
-      this.next = 1.2 + this.world.random() * 1.8
-      this.spawnShade(Math.floor(this.world.random() * 4))
+    if ((this.next -= dt) < 0 && this.shades.size < 9) {
+      this.next = 1.2 + this.dice() * 1.8
+      this.spawnShade(Math.floor(this.dice() * 4))
     }
     const item = this.items[this.choice.at.peek()]
     if (this.page.peek() === 'main' && this.idle < 4 && item?.size[0]) {
@@ -32,7 +32,6 @@ export class Menu extends Lighthouse {
       if (shade) this.aim = Math.atan2(shade.y, shade.x)
       else this.aim += dt * 0.5
     }
-    super.step(dt)
   }
   // Playing with the light is allowed.
   pointerMove(p: Pointer) { this.idle = 4; this.aim = Math.atan2(p.y, p.x) }

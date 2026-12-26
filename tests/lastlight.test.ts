@@ -10,15 +10,15 @@ function playRun(weather: Weather, seed: number) {
   change({ weather })
   run.value = newRun()
   const w = new Watch()
-  for (let i = 0; i < seed; i++) w.world.random()
+  for (let i = 0; i < seed; i++) w.dice()
   w.enter()
   const limit = 120 * 60 * 12
   for (let i = 0; i < limit; i++) {
     const phase = w.phase.peek()
     if (phase === 'dawn') w.choose(w.offers.peek()[i % 3])
     else if (phase !== 'night') break
-    if (i % 90 === 0) { const s = w.nearest(); if (s) w.aim = Math.atan2(s.y, s.x) + (w.world.random() - 0.5) * 0.2 }
-    if (w.shades > 5) w.fire()
+    if (i % 90 === 0) { const s = w.nearest(); if (s) w.aim = Math.atan2(s.y, s.x) + (w.dice() - 0.5) * 0.2 }
+    if (w.shades.size > 5) w.fire()
     w.tick()
   }
   return { night: w.phase.peek() === 'won' ? NIGHTS + 1 : w.state.night, phase: w.phase.peek(), score: w.score.peek() }
@@ -71,5 +71,5 @@ test('the menu works without a screen', () => {
   m.enter()
   for (let i = 0; i < 120 * 30; i++) m.tick()
   flush()
-  expect(m.shades).toBeLessThan(10)
+  expect(m.shades.size).toBeLessThan(10)
 })

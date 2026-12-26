@@ -1,7 +1,7 @@
 // The battle itself: who acts, what it does, who has won. No timing, no
 // drawing, so it can be tested alone. Signals let the UI follow it.
 
-import { signal, type World } from 'glyde'
+import { signal } from 'glyde'
 import { attack, items, party, type Item, type Kind, type Skill, type StatusName } from './data'
 
 export interface Hit {
@@ -58,7 +58,7 @@ export class Battle {
   /** The next turns, soonest first. */
   readonly order = signal<Fighter[]>([])
 
-  constructor(private random: World['random']) {}
+  constructor(private random: () => number) {}
 
   get all(): Fighter[] { return [...this.heroes, ...this.foes.value] }
   get won(): boolean { return this.foes.value.every((f) => !f.alive) }

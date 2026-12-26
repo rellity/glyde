@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { animate, Animated, clip, ease, Scene, simulate, Sprite, Transform, tween, type Script, type Task } from '../packages/glyde/src'
+import { clip, ease, Group, random, Scene, simulate, Sprite, tween, type Script, type Task } from '../packages/glyde/src'
 import { Quads, KIND, STRIDE } from '../packages/glyde/src/gpu/quads'
 import { Sheet } from '../packages/glyde/src/gpu/sheet'
 import { Arena } from '../battle/src/arena'
@@ -52,12 +52,12 @@ describe('scripts', () => {
   })
   test('tween ends exactly, and stopping runs finally blocks, also in parallel parts', () => {
     const s = new Scene()
-    const e = s.world.spawn(Transform)
-    s.play(tween(e.get(Transform), { x: 100, y: -3 }, 0.33, ease.out))
+    const e = s.add(new Group())
+    s.play(tween(e, { x: 100, y: -3 }, 0.33, ease.out))
     simulate(s, 0.2)
-    expect(e.get(Transform).x).toBeGreaterThan(60)
+    expect(e.x).toBeGreaterThan(60)
     simulate(s, 0.2)
-    expect([e.get(Transform).x, e.get(Transform).y]).toEqual([100, -3])
+    expect([e.x, e.y]).toEqual([100, -3])
     const cleaned: string[] = []
     function* held(name: string): Script { try { yield 99 } finally { cleaned.push(name) } }
     const t = s.play((function* () { try { yield [held('a'), held('b')] } finally { cleaned.push('c') } })())
@@ -72,11 +72,10 @@ describe('sprites', () => {
     const s = new Scene()
     const sheet = loaded(64, 32, 16)
     expect(sheet.rect(5)).toEqual([16, 16, 32, 32])
-    s.systems = [animate]
-    const once = s.world.spawn(Transform.with({ x: 10, y: 20 }), Sprite.with({ sheet, anchorY: 1, z: 2 }), Animated.with({ clip: clip([1, 2], 10, false) }))
-    const loop = s.world.spawn(Transform, Sprite.with({ sheet, flip: true, z: 1 }), Animated.with({ clip: clip([0, 3], 10) }))
+    const once = s.add(new Sprite(sheet, { x: 10, y: 20, anchorY: 1, z: 2, clip: clip([1, 2], 10, false) }))
+    const loop = s.add(new Sprite(sheet, { flip: true, z: 1, clip: clip([0, 3], 10) }))
     simulate(s, 0.25)
-    expect([once.get(Sprite).frame, loop.get(Sprite).frame]).toEqual([2, 0])
+    expect([once.frame, loop.frame]).toEqual([2, 0])
     const q = new Quads()
     s.paint(q, 1)
     // Drawn by z: the flipped one first, and the feet of the other on its position.
@@ -129,14 +128,15 @@ describe('battle rules', () => {
 })
 
 describe('the whole show, without a browser', () => {
+  const count = (group: Group): number => group.children.reduce((n, thing) => n + 1 + count(thing), 0)
   function play(seed: number) {
     const s = new Arena()
-    ;(s.world as any).seed = seed
+    s.dice = random(seed)
     s.auto.value = true
     let most = 0
     simulate(s, 0.01)
     const cast = new Set<string>()
-    for (let i = 0; i < 1200 && !s.ending.value; i++) { simulate(s, 0.5); most = Math.max(most, s.world.count); cast.add(s.message.value) }
+    for (let i = 0; i < 1200 && !s.ending.value; i++) { simulate(s, 0.5); most = Math.max(most, count(s.things)); cast.add(s.message.value) }
     simulate(s, 3)
     return { s, most, cast }
   }
@@ -149,8 +149,8 @@ describe('the whole show, without a browser', () => {
       expect(s.cinema.value).toBe(false)
       // Sky, ground, 3 markers, the overlay, and the fighters with their shadows. No particles, labels or curtains.
       expect(s.overlay.children).toEqual([])
-      expect(s.world.count).toBe(6 + 2 * (3 + s.battle.foes.value.filter((f) => f.alive).length))
-      for (const h of s.battle.heroes) if (h.alive) expect(s.actor(h).at.x).toBe(s.actor(h).x)
+      expect(count(s.things)).toBe(6 + 2 * (3 + s.battle.foes.value.filter((f) => f.alive).length))
+      for (const h of s.battle.heroes) if (h.alive) expect(s.actor(h).x).toBe(s.actor(h).home.x)
     }
     expect(endings).toContain('won')
     const a = play(3), b = play(3)

@@ -1,6 +1,6 @@
 // The game: seven nights, with a choice at each dawn.
 
-import { box, button, column, computed, heading, live, row, signal, stack, style, swap, text, tween, when, rect, Label, Shape, Transform, type Child, type Pointer, type SceneClass, type Script } from 'glyde'
+import { box, button, column, computed, heading, live, row, signal, stack, style, swap, text, tween, when, Rect, Label, type Child, type Pointer, type SceneSource, type Script } from 'glyde'
 import { Lighthouse } from './lighthouse'
 import { FLAMES, kinds, lampWith, NIGHTS, offer, plan, upgrades, type UpgradeId } from './rules'
 import { sound } from './sounds'
@@ -25,8 +25,8 @@ export class Watch extends Lighthouse {
   offers = signal<UpgradeId[]>([])
   private record = false
   private page = signal<'main' | 'options' | 'help'>('main')
-  private red = this.overlay.spawn(Transform, rect(6000, 6000, '#d9432f00', { z: 90 }))
-  private sun = this.overlay.spawn(Transform, rect(6000, 6000, '#ff9d6b00', { z: 80 }))
+  private red = this.overlay.add(new Rect(6000, 6000, '#d9432f00', { z: 90 }))
+  private sun = this.overlay.add(new Rect(6000, 6000, '#ff9d6b00', { z: 80 }))
 
   enter() {
     super.enter()
@@ -41,12 +41,12 @@ export class Watch extends Lighthouse {
     sound(this.audio, 'horn', { volume: 0.7 })
     yield 1.6
     if (night === 1) this.message.value = 'Hold the beam on the eyes in the dark.'
-    for (const { kind, wait } of plan(night, () => this.world.random())) {
+    for (const { kind, wait } of plan(night, this.dice)) {
       yield wait
       this.spawnShade(kind)
-      if (this.message.value && this.shades > 2) this.message.value = ''
+      if (this.message.value && this.shades.size > 2) this.message.value = ''
     }
-    yield () => this.shades === 0
+    yield () => this.shades.size === 0
     this.message.value = ''
     yield 0.6
     yield* this.dawn()
@@ -54,9 +54,9 @@ export class Watch extends Lighthouse {
 
   private *dawn(): Script {
     sound(this.audio, 'dawn')
-    yield* tween(this.sun.get(Shape), { fill: '#ff9d6b66' }, 1.4)
+    yield* tween(this.sun, { fill: '#ff9d6b66' }, 1.4)
     if (this.state.night >= NIGHTS) { this.finish('won'); return }
-    this.offers.value = offer(this.flames.peek(), () => this.world.random())
+    this.offers.value = offer(this.flames.peek(), this.dice)
     this.phase.value = 'dawn'
   }
 
@@ -69,7 +69,7 @@ export class Watch extends Lighthouse {
     // Now, not when the night begins with the next step, or a second press would count too.
     this.phase.value = 'night'
     this.lamp = lampWith(this.state.upgrades)
-    this.play(tween(this.sun.get(Shape), { fill: '#ff9d6b00' }, 1.2))
+    this.play(tween(this.sun, { fill: '#ff9d6b00' }, 1.2))
     this.play(this.night())
   }
 
@@ -91,9 +91,9 @@ export class Watch extends Lighthouse {
     this.play(this.points(points, x, y))
   }
   private *points(points: number, x: number, y: number): Script {
-    const label = this.world.spawn(Transform.with({ x, y }), Label.with({ text: `+${points}`, size: 19, color: 0xff2eb5ff, shadow: 0xff0f1004, z: 7 }))
-    yield [tween(label.get(Transform), { y: y - 34 }, 0.8), tween(label.get(Label), { opacity: 0 }, 0.8)]
-    label.destroy()
+    const label = this.add(new Label(`+${points}`, { x, y, size: 19, color: 0xff2eb5ff, shadow: 0xff0f1004, z: 7 }))
+    yield [tween(label, { y: y - 34 }, 0.8), tween(label, { opacity: 0 }, 0.8)]
+    label.remove()
   }
 
   protected arrived() {
@@ -108,13 +108,12 @@ export class Watch extends Lighthouse {
     }
   }
   private *hurt(): Script {
-    const look = this.red.get(Shape)
-    if (settings.peek().flashes) look.fill = 0x702f43d9
-    yield* tween(look, { fill: '#d9432f00' }, 0.6)
+    if (settings.peek().flashes) this.red.fill = 0x702f43d9
+    yield* tween(this.red, { fill: '#d9432f00' }, 0.6)
   }
   private *dark(): Script {
     this.message.value = ''
-    this.red.get(Shape).fill = 0x002f43d9
+    this.red.fill = 0x002f43d9
     yield* tween(this as { bright: number }, { bright: 0 }, 1.3)
     yield 0.5
     this.finish('over')
@@ -127,10 +126,9 @@ export class Watch extends Lighthouse {
     this.flare()
   }
 
-  step(dt: number) {
+  protected steer(dt: number) {
     const keys = this.input.axis('left', 'right')
     if (keys) this.aim = this.angle + keys * this.lamp.turn * dt * 1.01
-    super.step(dt)
   }
   private turn(p: Pointer) { this.aim = Math.atan2(p.y, p.x) }
   pointerDown(p: Pointer) { this.turn(p) }
@@ -150,7 +148,7 @@ export class Watch extends Lighthouse {
     this.paused.value = on
     sound(this.audio, 'pick')
   }
-  private leave(to: SceneClass) { sound(this.audio, 'pick'); void this.game?.go(to) }
+  private leave(to: SceneSource) { sound(this.audio, 'pick'); void this.game?.go(to) }
 
   ui(): Child {
     const { phase, paused } = this

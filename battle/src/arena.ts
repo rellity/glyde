@@ -1,8 +1,8 @@
 // Turns the rules into a show: scripts decide what happens when, and wait for
 // the player in between.
 
-import { animate, color, ease, Label, rect, Scene, Shape, signal, Sprite, Transform, tween, type Color, type Entity, type Pointer, type Script } from 'glyde'
-import { Actor, burst, drift, faceSheet, fade, playEffect, sheets, summonSheets } from './actors'
+import { color, ease, Group, Label, random, Rect, Scene, signal, Sprite, tween, type Color, type Pointer, type Script } from 'glyde'
+import { Actor, burst, faceSheet, playEffect, sheets, summonSheets, type Bit } from './actors'
 import { attack, waves, type Item, type Skill } from './data'
 import { Hud, PANEL } from './hud'
 import { Battle, type Fighter, type Hit, type Order } from './rules'
@@ -23,9 +23,10 @@ export class Arena extends Scene {
   // The color at the top of the sky, for tall screens.
   background = '#121233' as const
   assets = [...sheets, ...allSounds]
-  systems = [animate, drift, fade]
 
-  battle = new Battle(() => this.world.random())
+  /** All chance in here comes from it, so that a battle can be repeated. */
+  dice = random()
+  battle = new Battle(() => this.dice())
   menu = signal<Menu | null>(null)
   message = signal('')
   auto = signal(false)
@@ -37,16 +38,17 @@ export class Arena extends Scene {
   cinema = signal(false)
   ending = signal<Ending | null>(null)
 
-  private sky = this.world.spawn(Transform.with({ y: -20 }), Shape.with({ width: 900, height: 420, shader: sky, z: -1000 }))
-  private ground = this.world.spawn(Transform.with({ y: 588 }), rect(900, 800, '#425745', { z: -999 }))
+  private sky = this.add(new Rect(900, 420, '#fff', { y: -20, shader: sky, z: -1000 }))
+  private ground = this.add(new Rect(900, 800, '#425745', { y: 588, z: -999 }))
   private actors = new Map<Fighter, Actor>()
   private marks: Fighter[] = []
-  private markers: Entity[] = []
+  private markers: Rect[] = []
+  private bits = new Set<Bit>()
   private shake = 0
 
   enter() {
-    this.markers = [0, 1, 2].map(() => this.world.spawn(Transform, rect(8, 8, '#ffe066', { border: '#5a3a10', borderWidth: 1.5, z: 900 })))
-    this.battle.heroes.forEach((h, i) => this.actors.set(h, new Actor(this, h, HERO_SPOTS[i][0], HERO_SPOTS[i][1])))
+    this.markers = [0, 1, 2].map(() => this.add(new Rect(8, 8, '#ffe066', { rotation: Math.PI / 4, border: '#5a3a10', borderWidth: 1.5, z: 900 })))
+    this.battle.heroes.forEach((h, i) => this.enlist(h, HERO_SPOTS[i]))
     this.audio.play(music, { loop: true, volume: 0.35 })
     this.play(this.run())
   }
@@ -54,6 +56,9 @@ export class Arena extends Scene {
   ui() { return Hud(this) }
 
   actor(f: Fighter): Actor { return this.actors.get(f)! }
+  private enlist(f: Fighter, [x, y]: number[]) { this.actors.set(f, this.add(new Actor(this, f, x, y))) }
+  /** Let a small thing fly. */
+  throw(bit: Bit, move: { vx?: number; vy?: number; gravity?: number; spin?: number }) { this.bits.add(this.add(Object.assign(bit, move))) }
 
   // ------------------------------------------------------------- the story
 
@@ -64,7 +69,7 @@ export class Arena extends Scene {
       if (w > 0) yield* this.interlude()
       battle.begin(waves[w])
       const spots = FOE_SPOTS[waves[w].length]
-      battle.foes.value.forEach((f, i) => this.actors.set(f, new Actor(this, f, spots[i][0], spots[i][1])))
+      battle.foes.value.forEach((f, i) => this.enlist(f, spots[i]))
       const newcomers = w === 0 ? battle.all : battle.foes.value
       this.message.value = w === waves.length - 1 ? 'The Cinder Wyrm descends!' : 'Enemies approach!'
       yield newcomers.map((f) => this.actor(f).walkIn())
@@ -113,7 +118,7 @@ export class Arena extends Scene {
       yield 0.25
       return yield* this.perform(battle.decide(actor))
     }
-    yield* me.moveTo(me.x - 16, 0.15)
+    yield* me.moveTo(me.home.x - 16, 0.15)
     const order = yield* this.command(actor)
     yield* this.perform(order)
   }
@@ -194,8 +199,7 @@ export class Arena extends Scene {
     const contact = skill.kind === 'physical' && targets.length === 1
     if (contact) {
       const to = this.actor(targets[0])
-      yield* me.moveTo(to.x - me.forward * (to.size + me.size) * 0.42, 0.28, to.y + 1)
-      me.entity.get(Transform).y = to.y + 1
+      yield* me.moveTo(to.home.x - me.forward * (to.size + me.size) * 0.42, 0.28, to.home.y + 1)
       me.pose('strike')
       yield 0.1
     } else {
@@ -210,8 +214,8 @@ export class Arena extends Scene {
       if (part) {
         // Dash through to the other side.
         const to = this.actor(targets[0])
-        me.entity.get(Sprite).flip = part % 2 === 1
-        yield* tween(me.at, { x: to.x + (part % 2 ? 1 : -1) * me.forward * (to.size + me.size) * 0.42 }, 0.09)
+        me.flip = part % 2 === 1
+        yield* tween(me, { x: to.home.x + (part % 2 ? 1 : -1) * me.forward * (to.size + me.size) * 0.42 }, 0.09)
         me.pose('strike')
       }
       yield targets.map((t) => playEffect(this, skill.effect, me, this.actor(t)))
@@ -224,14 +228,14 @@ export class Arena extends Scene {
       }
     }
     if (skill.ultimate) this.cinema.value = false
-    me.entity.get(Sprite).flip = false
+    me.flip = false
     me.settle()
     yield [this.goHome(me), this.followUps(order, hits)]
     yield 0.2
   }
 
   private *goHome(a: Actor): Script {
-    if (a.fighter.alive && (a.at.x !== a.x || a.at.y !== a.y)) yield* a.moveTo(a.x, 0.22)
+    if (a.fighter.alive && (a.x !== a.home.x || a.y !== a.home.y)) yield* a.moveTo(a.home.x, 0.22)
   }
 
   /** Allies jump in one after another, for as long as the rules allow. */
@@ -247,11 +251,11 @@ export class Arena extends Scene {
       this.play(this.float(me, 'Follow-up!', 11, ink.weak, 8))
       me.pose('ready')
       yield 0.12
-      const side = to.x - me.forward * (to.size + me.size) * 0.4
+      const side = to.home.x - me.forward * (to.size + me.size) * 0.4
       // Leap in, and come down on the target.
-      yield* tween(me.at, { x: (me.x + side) / 2, y: Math.min(me.y, to.y) - 46 }, 0.14, ease.out)
+      yield* tween(me, { x: (me.home.x + side) / 2, y: Math.min(me.home.y, to.home.y) - 46 }, 0.14, ease.out)
       me.pose('strike')
-      yield* tween(me.at, { x: side, y: to.y + 1 }, 0.12, ease.in)
+      yield* tween(me, { x: side, y: to.home.y + 1 }, 0.12, ease.in)
       yield* playEffect(this, 'slash', me, to)
       hits = this.battle.act(next)
       yield* this.show(hits)
@@ -271,31 +275,31 @@ export class Arena extends Scene {
     const width = right - left
     const tone = { knight: '#3f7cff', mage: '#ff5a3a', cleric: '#35c98a' }[hero.kind.look as 'knight'] as `#${string}`
     const row = ['knight', 'mage', 'cleric'].indexOf(hero.kind.look)
-    // Everything is a child of the stage, so that one destroy() clears it.
-    const stage = this.overlay.spawn(Transform)
-    const flash = this.overlay.spawn(Transform, rect(width * 2, 900, '#ffffff00', { z: 990 }))
-    const veil = stage.spawn(Transform, rect(width * 2, 900, '#05030f00', { z: 940 }))
-    const band = stage.spawn(Transform.with({ x: width * 1.6, rotation: -0.09 }), rect(width * 1.5, 116, tone, { z: 950, shader: speed, border: '#ffffff', borderWidth: 2 }))
-    const face = stage.spawn(Transform.with({ x: width, y: 58 - width * 0.04 }), Sprite.with({ sheet: faceSheet, frame: row, width: 150, height: 150, anchorY: 1, z: 960 }))
-    const words = stage.spawn(Transform.with({ x: -width }))
-    words.spawn(Transform.with({ y: -4 }), Label.with({ text: skill.name, size: 30, weight: 900, shadow: ink.dark, z: 970 }))
-    words.spawn(Transform.with({ y: 22 }), Label.with({ text: hero.name, size: 14, weight: 700, shadow: ink.dark, z: 970 }))
+    // Everything is a child of the stage, so that one remove() clears it.
+    const stage = this.overlay.add(new Group())
+    const flash = this.overlay.add(new Rect(width * 2, 900, '#ffffff00', { z: 990 }))
+    const veil = stage.add(new Rect(width * 2, 900, '#05030f00', { z: 940 }))
+    const band = stage.add(new Rect(width * 1.5, 116, tone, { x: width * 1.6, rotation: -0.09, z: 950, shader: speed, border: '#ffffff', borderWidth: 2 }))
+    const face = stage.add(new Sprite(faceSheet, { x: width, y: 58 - width * 0.04, frame: row, width: 150, height: 150, anchorY: 1, z: 960 }))
+    const words = stage.add(new Group({ x: -width }))
+    words.add(new Label(skill.name, { y: -4, size: 30, weight: 900, shadow: ink.dark, z: 970 }))
+    words.add(new Label(hero.name, { y: 22, size: 14, weight: 700, shadow: ink.dark, z: 970 }))
     try {
       const faceX = width * 0.24
       const textX = -width * 0.2
       yield [
-        tween(veil.get(Shape), { fill: '#05030fbf' }, 0.15), tween(band.get(Transform), { x: 0 }, 0.2, ease.out),
-        tween(face.get(Transform), { x: faceX }, 0.28, ease.out), tween(words.get(Transform), { x: textX }, 0.28, ease.out),
+        tween(veil, { fill: '#05030fbf' }, 0.15), tween(band, { x: 0 }, 0.2, ease.out),
+        tween(face, { x: faceX }, 0.28, ease.out), tween(words, { x: textX }, 0.28, ease.out),
       ]
       // Keep moving a little, so that it does not look frozen.
-      yield [tween(face.get(Transform), { x: faceX - 12 }, 0.85, ease.linear), tween(words.get(Transform), { x: textX + 9 }, 0.85, ease.linear)]
-      yield* tween(flash.get(Shape), { fill: '#ffffff' }, 0.07)
-      stage.destroy()
+      yield [tween(face, { x: faceX - 12 }, 0.85, ease.linear), tween(words, { x: textX + 9 }, 0.85, ease.linear)]
+      yield* tween(flash, { fill: '#ffffff' }, 0.07)
+      stage.remove()
       this.audio.play(sounds.boom, { volume: 0.8 })
-      yield* tween(flash.get(Shape), { fill: '#ffffff00' }, 0.2)
+      yield* tween(flash, { fill: '#ffffff00' }, 0.2)
     } finally {
-      stage.destroy()
-      flash.destroy()
+      stage.remove()
+      flash.remove()
     }
   }
 
@@ -309,41 +313,36 @@ export class Arena extends Scene {
     this.cinema.value = true
     this.audio.play(sounds.rise, { rate: ice ? 1 : 0.75, volume: 0.7 })
     const me = this.actor(actor)
-    const veil = this.overlay.spawn(Transform, rect((right - left) * 2, 900, `${night}00`, { z: -500 }))
+    const veil = this.overlay.add(new Rect((right - left) * 2, 900, `${night}00`, { z: -500 }))
     const spot = { x: 40, y: 96 }
-    const ring = this.world.spawn(Transform.with(spot))
-    const rune = ring.spawn(Transform.with({ scale: 0 }), rect(190, 190, tone, { z: -400, shader: circle }))
-    const beast = ring.spawn(
-      Transform.with({ y: 14 }),
-      Sprite.with({ sheet: summonSheets[skill.summon!], width: 0.01, height: 0.01, anchorY: 1, z: 300, flash: color('#ffffff') }),
-    )
-    const body = beast.get(Sprite)
-    const at = beast.get(Transform)
+    const ring = this.add(new Group(spot))
+    const rune = ring.add(new Rect(190, 190, tone, { scale: 0, z: -400, shader: circle }))
+    const beast = ring.add(new Sprite(summonSheets[skill.summon!], { y: 14, width: 0.01, height: 0.01, anchorY: 1, z: 300, flash: '#ffffff' }))
     try {
       me.pose('ready')
       const others = this.battle.heroes.filter((h) => h !== actor && h.alive).map((h) => this.actor(h))
-      yield [tween(veil.get(Shape), { fill: `${night}cc` }, 0.4), tween(rune.get(Transform), { scale: 1 }, 0.5, ease.out), ...others.map((o) => o.moveTo(o.x + 46, 0.4))]
+      yield [tween(veil, { fill: `${night}cc` }, 0.4), tween(rune, { scale: 1 }, 0.5, ease.out), ...others.map((o) => o.moveTo(o.home.x + 46, 0.4))]
       const glow = this.play(this.motes(spot, tone))
       this.play(this.quake())
-      yield* tween(body, { width: 170, height: 170 }, 0.45, ease.out)
+      yield* tween(beast, { width: 170, height: 170 }, 0.45, ease.out)
       this.play(this.float({ chest: { x: spot.x, y: spot.y + 62 } }, skill.name, 20, color(tone)))
-      yield* tween(body, { flash: '#ffffff00' }, 0.33)
-      yield* tween(at, { y: 4 }, 0.35)
+      yield* tween(beast, { flash: '#ffffff00' }, 0.33)
+      yield* tween(beast, { y: 4 }, 0.35)
       glow.stop()
       // Charge, strike, and hold
-      yield* tween(at, { x: 26 }, 0.22, ease.out)
-      body.frame = 1
-      yield* tween(at, { x: -60 }, 0.14, ease.in)
+      yield* tween(beast, { x: 26 }, 0.22, ease.out)
+      beast.frame = 1
+      yield* tween(beast, { x: -60 }, 0.14, ease.in)
       this.audio.play(sounds.boom, { volume: 0.8 })
       yield targets.map((t) => playEffect(this, skill.effect, me, this.actor(t)))
       yield* this.show(this.battle.act(order), true)
       yield [
-        tween(body, { height: 300, width: 20 }, 0.3, ease.in), tween(veil.get(Shape), { fill: `${night}00` }, 0.4), tween(rune.get(Transform), { scale: 0 }, 0.35),
-        ...others.map((o) => o.moveTo(o.x, 0.4)),
+        tween(beast, { height: 300, width: 20 }, 0.3, ease.in), tween(veil, { fill: `${night}00` }, 0.4), tween(rune, { scale: 0 }, 0.35),
+        ...others.map((o) => o.moveTo(o.home.x, 0.4)),
       ]
     } finally {
-      veil.destroy()
-      ring.destroy()
+      veil.remove()
+      ring.remove()
       this.cinema.value = false
     }
     me.settle()
@@ -353,7 +352,7 @@ export class Arena extends Scene {
 
   private *motes(at: { x: number; y: number }, tone: `#${string}`): Script {
     for (;;) {
-      burst(this, { x: at.x + (this.world.random() - 0.5) * 150, y: at.y }, 2, [tone, '#ffffff'], { speed: 14, rise: 90, size: 5, life: 0.9 })
+      burst(this, { x: at.x + (this.dice() - 0.5) * 150, y: at.y }, 2, [tone, '#ffffff'], { speed: 14, rise: 90, size: 5, life: 0.9 })
       yield 0.04
     }
   }
@@ -385,11 +384,11 @@ export class Arena extends Scene {
 
   private *float(a: { chest: { x: number; y: number } }, text: string, size: number, c: Color, above = 0): Script {
     const { x, y } = a.chest
-    const label = this.world.spawn(Transform.with({ x, y: y - 6 - above }), Label.with({ text, size, color: c, shadow: ink.dark, z: 800, weight: 800 }))
-    yield* tween(label.get(Transform), { y: y - 26 - above }, 0.3, ease.out)
+    const label = this.add(new Label(text, { x, y: y - 6 - above, size, color: c, shadow: ink.dark, z: 800, weight: 800 }))
+    yield* tween(label, { y: y - 26 - above }, 0.3, ease.out)
     yield 0.25
-    yield* tween(label.get(Label), { opacity: 0 }, 0.25)
-    label.destroy()
+    yield* tween(label, { opacity: 0 }, 0.25)
+    label.remove()
   }
 
   private *quake(): Script {
@@ -402,7 +401,11 @@ export class Arena extends Scene {
 
   // ---------------------------------------------------------- every step
 
-  step() {
+  step(dt: number) {
+    for (const bit of this.bits) {
+      bit.step(dt)
+      if (!bit.alive) this.bits.delete(bit)
+    }
     this.speed = this.fast.peek() ? 3 : 1
     this.audio.volume.value = this.sound.peek() ? 1 : 0
     if (this.input.pressed('KeyM')) this.sound.value = !this.sound.peek()
@@ -410,12 +413,10 @@ export class Arena extends Scene {
     const lift = Math.sin(this.steps / this.stepRate * 7) * 2
     this.markers.forEach((m, i) => {
       const f = this.marks[i]
-      const t = m.get(Transform)
       const a = f && this.actor(f)
-      const shown = a?.entity.alive
-      t.scale = shown ? 1 : 0
-      t.rotation = Math.PI / 4
-      if (shown) { t.x = a.at.x; t.y = a.at.y - a.size - 6 + lift }
+      const shown = a?.alive
+      m.scale = shown ? 1 : 0
+      if (shown) { m.x = a.x; m.y = a.y - a.size - 6 + lift }
     })
   }
 
@@ -426,7 +427,7 @@ export class Arena extends Scene {
     camera.fit(WIDTH, HEIGHT, camera.width, free)
     camera.x = this.shake
     const { left, right } = camera.bounds
-    this.sky.get(Shape).width = this.ground.get(Shape).width = Math.max(900, right - left + 40)
+    this.sky.width = this.ground.width = Math.max(900, right - left + 40)
     camera.y = (camera.height - free) / 2 / camera.zoom + 5
   }
 }

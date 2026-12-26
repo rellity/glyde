@@ -32,8 +32,8 @@ async function open(options) {
 }
 const until = (page, fn, arg) => page.waitForFunction(fn, arg, { timeout: 15000 }).then(() => true, () => false)
 const button = (page, name) => page.getByRole('button', { name })
-const x = (page) => page.evaluate(() => game.scene.hero.at.x)
-const put = (page, column, row, seconds = 0.5) => page.evaluate(([c, r, s]) => { game.scene.hero.put(c * 16 + 8, r * 16); game.scene.camera.follow(game.scene.hero.entity, { smooth: 0.09, ahead: 0.35, restY: 14 }); for (let i = 0; i < s * 120; i++) game.scene.tick() }, [column, row, seconds])
+const x = (page) => page.evaluate(() => game.scene.hero.x)
+const put = (page, column, row, seconds = 0.5) => page.evaluate(([c, r, s]) => { game.scene.hero.put(c * 16 + 8, r * 16); game.scene.camera.follow(game.scene.hero, { smooth: 0.09, ahead: 0.35, restY: 14 }); for (let i = 0; i < s * 120; i++) game.scene.tick() }, [column, row, seconds])
 const shot = async (page, name) => { await page.waitForTimeout(300); await page.screenshot({ path: `tests/out/platformer-${name}.png` }) }
 
 async function wide() {
@@ -41,19 +41,19 @@ async function wide() {
   await shot(page, 'start')
   const start = await x(page)
   await page.keyboard.down('ArrowRight')
-  check(await until(page, (s) => game.scene.hero.at.x > s + 40, start), 'arrow keys run')
+  check(await until(page, (s) => game.scene.hero.x > s + 40, start), 'arrow keys run')
   await page.keyboard.up('ArrowRight')
   await page.keyboard.down('Space')
   check(await until(page, () => game.scene.hero.mover.vy < 0), 'Space jumps')
   await page.keyboard.up('Space')
-  check(await page.evaluate(() => Math.abs(game.scene.camera.viewX - game.scene.hero.at.x) < 500 && game.scene.camera.bounds.left >= -0.01), 'the camera follows and stays in the level')
+  check(await page.evaluate(() => Math.abs(game.scene.camera.viewX - game.scene.hero.x) < 500 && game.scene.camera.bounds.left >= -0.01), 'the camera follows and stays in the level')
 
   // The gamepad.
   await page.evaluate(() => { pad.on = true; dispatchEvent(new Event('gamepadconnected')) })
   await put(page, 5, 13)
   await page.evaluate(() => { pad.axes[0] = 1 })
   const from = await x(page)
-  check(await until(page, (s) => game.scene.hero.at.x > s + 30, from), 'the stick of a gamepad runs')
+  check(await until(page, (s) => game.scene.hero.x > s + 30, from), 'the stick of a gamepad runs')
   await page.evaluate(() => { pad.axes[0] = 0; pad.buttons[9].value = 1 })
   check(await button(page, 'Go on').waitFor({ timeout: 8000 }).then(() => true, () => false), 'Start pauses')
   await page.evaluate(() => { pad.buttons[9].value = 0; pad.buttons[13].value = 1 })
@@ -94,7 +94,7 @@ async function wide() {
   check(await button(page, 'Play again').waitFor({ timeout: 8000 }).then(() => true, () => false), 'the last fire ends the level')
   await shot(page, 'won')
   await button(page, 'Play again').click()
-  check(await until(page, () => !game.scene.won.peek() && game.scene.hero.at.x < 100), 'and it can be played again')
+  check(await until(page, () => !game.scene.won.peek() && game.scene.hero.x < 100), 'and it can be played again')
   await page.close()
 }
 
@@ -106,7 +106,7 @@ async function phone() {
   const middle = (b, id) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2, id })
   const start = await x(page)
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [middle(right, 1)] })
-  check(await until(page, (s) => game.scene.hero.at.x > s + 25, start), 'holding a button on the screen runs')
+  check(await until(page, (s) => game.scene.hero.x > s + 25, start), 'holding a button on the screen runs')
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [middle(right, 1), middle(jump, 2)] })
   check(await until(page, () => game.scene.hero.mover.vy < -50 && game.scene.hero.mover.vx > 50), 'two fingers run and jump')
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })

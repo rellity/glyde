@@ -72,6 +72,9 @@ export const ease = {
  * Move values of an object, such as a `Sprite`, to new ones. Use it with `yield*`.
  * Colors are recognised by being written as text: `tween(shape, { fill: '#fff0' }, 0.2)`.
  */
+export function tween<T extends object>(target: T, to: Partial<Record<keyof T, number | Hex>>, seconds: number, easing?: Ease): Script
+/** The same for `this`, whose fields TypeScript only knows one by one. */
+export function tween<K extends string>(target: NoInfer<Record<K, number | string>>, to: Record<K, number | Hex>, seconds: number, easing?: Ease): Script
 export function* tween<T extends object>(target: T, to: Partial<Record<keyof T, number | Hex>>, seconds: number, easing: Ease = ease.inOut): Script {
   const names = Object.keys(to) as (keyof T)[]
   const object = target as Record<keyof T, number>

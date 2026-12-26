@@ -1,4 +1,4 @@
-import { column, ease, rect, Scene, Shape, text, Transform, tween, type Child, type Script } from 'glyde'
+import { alpha, column, ease, Rect, Scene, text, tween, type Child, type Script } from 'glyde'
 import { web } from 'glyde/web'
 import { beamValue, SEA, sea } from './fills'
 import { title } from './ui'
@@ -14,7 +14,7 @@ export class Intro extends Scene {
   background = '#04100f' as const
   private light = { bright: 0, angle: 2.85 }
   // Below the name, so that this stays readable.
-  private water = this.world.spawn(Transform.with({ y: 210 }), rect(SEA, SEA, '#ffe2a000', { shader: sea, z: -10 }))
+  private water = this.add(new Rect(SEA, SEA, '#ffe2a000', { y: 210, shader: sea, z: -10 }))
 
   enter() { this.play(this.show()) }
   private *show(): Script {
@@ -22,9 +22,8 @@ export class Intro extends Scene {
     yield 0.2
   }
   step() {
-    const look = this.water.get(Shape)
-    look.value = beamValue(this.light.angle, 0.32)
-    look.fill = ((look.fill & 0xffffff) | (Math.round(this.light.bright * 255) << 24)) >>> 0
+    this.water.value = beamValue(this.light.angle, 0.32)
+    this.water.fill = alpha('#ffe2a0', this.light.bright)
   }
 
   @web(page)
