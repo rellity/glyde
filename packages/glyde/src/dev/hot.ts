@@ -306,6 +306,7 @@ export async function swap(load: () => Promise<unknown>): Promise<Swapped> {
     await game.go(loose ? tops.get(written)!.bind![0]() as SceneSource : own[0].versions.at(-1) as new () => Scene)
     return 'scene'
   }
+  if (loose) game.sources.set(scene, tops.get(written)!.bind![0]() as SceneSource)
   if (game.broken) game.mend()
   else rebuild(game, scene)
   return 'kept'

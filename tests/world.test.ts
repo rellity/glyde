@@ -1,72 +1,57 @@
 // Collisions, tiles, characters, actions, gamepads, the camera and particles.
 import { describe, expect, test } from 'bun:test'
-import { ALL, Body, Camera, Component, Input, layers, Mover, Particles, Physics, Scene, simulate, tiled, TileMap, Tiles, Transform, World, type Entity } from 'glyde'
+import { ALL, Body, Camera, Input, layers, Mover, Particles, Physics, placeOf, random, Scene, simulate, Sheet, Sprite, tiled, TileMap, Tiles, type At, type BodyOptions, type PhysicsOptions } from 'glyde'
 import { Quads } from '../packages/glyde/src/gpu/quads'
-import { Sheet } from 'glyde'
+import { PAINT, STEP, type Painting } from '../packages/glyde/src/thing'
 import { Pads } from '../packages/glyde/src/input'
 
 const dt = 1 / 120
-const run = (w: World, p: Physics, seconds: number) => { for (let i = Math.round(seconds / dt); i > 0; i--) p.run(w, dt) }
+const run = (p: Physics, seconds: number) => { for (let i = Math.round(seconds / dt); i > 0; i--) p.step(dt) }
 const none = { x: 0, y: 0 }
-const at = (e: Entity) => { const { x, y } = e.get(Transform); return { x, y } }
-const box = (x: number, y: number, width: number, height: number, more = {}) => [Transform.with({ x, y }), Body.with({ width, height, bounce: 0, ...more })] as const
+const at = (b: Body) => b.at
+const box = (p: Physics, x: number, y: number, width: number, height: number, more: BodyOptions = {}, thing: At = { x, y }) => p.add(Object.assign(thing, { x, y }), { width, height, bounce: 0, ...more })
 
-describe('defaults', () => {
-  test('lists and objects are not shared by entities', () => {
-    const shared = new World()
-    const Bag = new Component({ items: [] as string[], at: { x: 0, deep: [1] }, world: shared })
-    const w = new World()
-    const a = w.spawn(Bag), b = w.spawn(Bag)
-    a.get(Bag).items.push('key')
-    a.get(Bag).at.deep.push(2)
-    expect(b.get(Bag).items).toEqual([])
-    expect(b.get(Bag).at).toEqual({ x: 0, deep: [1] })
-    // Things with a class are meant to be shared, such as a sheet.
-    expect(b.get(Bag).world).toBe(shared)
-  })
-  test('without a platform the numbers repeat, and the seed can be read', () => {
-    expect(new World().random()).toBe(new World().random())
-    const w = new World({ seed: 5 })
-    const first = w.random()
-    expect(new World({ seed: w.seed }).random()).toBe(first)
-  })
+test('without a platform the numbers of `random` repeat, and the seed can be read', () => {
+  expect(random()()).toBe(random()())
+  const dice = random(5), first = dice()
+  expect(random(dice.seed)()).toBe(first)
 })
 
 // As soon as something can turn, another solver does the work, which has to do all of this too.
 for (const turning of [false, true]) describe(turning ? 'with turning bodies' : 'upright', () => {
-const make = (options = {}) => {
-  const w = new World(options)
-  if (turning) w.spawn(Transform.with({ x: 1e6, y: 1e6 }), Body.with({ mass: 0, turns: true }))
-  return w
+const make = (options: PhysicsOptions = {}) => {
+  const p = new Physics(options)
+  if (turning) p.add({ x: 1e6, y: 1e6 }, { mass: 0, turns: true })
+  return p
 }
 describe('boxes', () => {
   test('a stack of boxes rests on the ground, and stays there', () => {
-    const w = make()
-    w.spawn(...box(0, 110, 400, 20, { mass: 0 }))
-    const stack = Array.from({ length: 5 }, (_, i) => w.spawn(...box(i % 2, 80 - i * 45, 40, 40, { friction: 0.6 })))
-    run(w, new Physics(), 6)
+    const p = make()
+    box(p, 0, 110, 400, 20, { mass: 0 })
+    const stack = Array.from({ length: 5 }, (_, i) => box(p, i % 2, 80 - i * 45, 40, 40, { friction: 0.6 }))
+    run(p, 6)
     stack.forEach((b, i) => {
       expect(Math.abs(at(b).y - (80 - i * 40))).toBeLessThan(1.5)
       expect(Math.abs(at(b).x - i % 2)).toBeLessThan(1)
     })
   })
   test('circles roll off the corner of a box, and rest on its top', () => {
-    const w = make()
-    w.spawn(...box(0, 100, 100, 20, { mass: 0 }))
-    const ball = w.spawn(Transform.with({ x: 10 }), Body.with({ radius: 10, bounce: 0 }))
-    const edge = w.spawn(Transform.with({ x: 55 }), Body.with({ radius: 10, bounce: 0 }))
-    run(w, new Physics(), 2)
+    const p = make()
+    box(p, 0, 100, 100, 20, { mass: 0 })
+    const ball = p.add({ y: 0, x: 10 }, { radius: 10, bounce: 0 })
+    const edge = p.add({ y: 0, x: 55 }, { radius: 10, bounce: 0 })
+    run(p, 2)
     expect(at(ball).y).toBeCloseTo(80, 0)
     expect(at(edge).x).toBeGreaterThan(60)
     expect(at(edge).y).toBeGreaterThan(300)
   })
   test('friction brings a sliding box to a stop, and without it nothing does', () => {
     const slide = (friction: number) => {
-      const w = make()
-      w.spawn(...box(0, 100, 4000, 20, { mass: 0, friction }))
-      const b = w.spawn(...box(0, 80, 20, 20, { vx: 200, friction }))
-      run(w, new Physics(), 2)
-      return { v: b.get(Body).vx, x: at(b).x }
+      const p = make()
+      box(p, 0, 100, 4000, 20, { mass: 0, friction })
+      const b = box(p, 0, 80, 20, 20, { vx: 200, friction })
+      run(p, 2)
+      return { v: b.vx, x: at(b).x }
     }
     expect(slide(0).v).toBeCloseTo(200, 0)
     // v² / 2μg
@@ -76,18 +61,18 @@ describe('boxes', () => {
     expect(x).toBeLessThan(50)
   })
   test('gravity: 0 floats', () => {
-    const w = make()
-    const b = w.spawn(...box(0, 0, 10, 10, { gravity: 0 }))
-    run(w, new Physics(), 1)
+    const p = make()
+    const b = box(p, 0, 0, 10, 10, { gravity: 0 })
+    run(p, 1)
     expect(at(b)).toEqual({ x: 0, y: 0 })
   })
   test('layers decide who meets', () => {
     const { hero, ghost } = layers('hero', 'ghost')
     const fall = (layer: number, hits: number) => {
-      const w = make()
-      w.spawn(...box(0, 100, 100, 20, { mass: 0, layer: ghost, hits: ALL }))
-      const b = w.spawn(...box(0, 0, 10, 10, { layer, hits }))
-      run(w, new Physics(), 1)
+      const p = make()
+      box(p, 0, 100, 100, 20, { mass: 0, layer: ghost, hits: ALL })
+      const b = box(p, 0, 0, 10, 10, { layer, hits })
+      run(p, 1)
       return at(b).y
     }
     expect(fall(hero, ALL)).toBeCloseTo(85, 0)
@@ -95,12 +80,11 @@ describe('boxes', () => {
     expect(fall(hero, hero | ghost)).toBeCloseTo(85, 0)
   })
   test('a one-way body is passed from below and stood on from above', () => {
-    const w = make()
-    w.spawn(...box(0, 0, 100, 10, { mass: 0, oneWay: true }))
-    const b = w.spawn(...box(0, 60, 10, 10, { vy: -500 }))
+    const p = make()
+    box(p, 0, 0, 100, 10, { mass: 0, oneWay: true })
+    const b = box(p, 0, 60, 10, 10, { vy: -500 })
     let top = 0
-    const p = new Physics()
-    for (let i = 0; i < 360; i++) { p.run(w, dt); top = Math.min(top, at(b).y) }
+    for (let i = 0; i < 360; i++) { p.step(dt); top = Math.min(top, at(b).y) }
     expect(top).toBeLessThan(-40)
     expect(at(b).y).toBeCloseTo(-10, 0)
   })
@@ -111,24 +95,24 @@ describe('speed', () => {
     test(`nothing passes through a small obstacle at ${speed} per second`, () => {
       let through = 0
       for (let i = 0; i < 100; i++) {
-        const w = make()
-        w.spawn(Transform.with({ x: 300 }), Body.with({ radius: 5, mass: 0 }))
-        const b = w.spawn(Transform.with({ x: i * 1.7 }), Body.with({ radius: 3, vx: speed, bounce: 0 }))
-        run(w, new Physics({ gravity: none }), 0.3)
+        const p = make({ gravity: none })
+        p.add({ y: 0, x: 300 }, { radius: 5, mass: 0 })
+        const b = p.add({ y: 0, x: i * 1.7 }, { radius: 3, vx: speed, bounce: 0 })
+        run(p, 0.3)
         if (at(b).x > 300) through++
       }
       expect(through).toBe(0)
     })
   }
   test('nor through tiles or thin boxes, and it bounces back', () => {
-    const w = make()
-    w.spawn(...box(300, 0, 2, 200, { mass: 0 }))
+    const p = make()
+    box(p, 300, 0, 2, 200, { mass: 0 })
     const map = new TileMap({ columns: 1, rows: 10, tileWidth: 4, tiles: new Array(10).fill(0), kinds: { 0: 'solid' } })
-    w.spawn(Transform.with({ x: 300, y: 500 }), Tiles.with({ map }))
-    const a = w.spawn(Transform, Body.with({ radius: 2, vx: 30_000, bounce: 0.5 }))
-    const b = w.spawn(Transform.with({ y: 520 }), Body.with({ radius: 2, vx: 30_000, bounce: 0.5 }))
-    run(w, new Physics({ gravity: none }), 0.025)
-    for (const e of [a, b]) { expect(at(e).x).toBeLessThan(300); expect(e.get(Body).vx).toBeLessThan(-10_000) }
+    p.tiles(new Tiles(map, { x: 300, y: 500 }))
+    const a = p.add({ x: 0, y: 0 }, { radius: 2, vx: 30_000, bounce: 0.5 })
+    const b = p.add({ x: 0, y: 520 }, { radius: 2, vx: 30_000, bounce: 0.5 })
+    run(p, 0.025)
+    for (const e of [a, b]) { expect(at(e).x).toBeLessThan(300); expect(e.vx).toBeLessThan(-10_000) }
   })
   test('one huge body does not slow down thousands of small ones', () => {
     // In a process of its own: after hundreds of other tests, the compiler of JavaScript knows too many kinds of worlds to be fast.
@@ -138,55 +122,73 @@ describe('speed', () => {
     expect(huge).toBeLessThan(plain * 2 + 10)
   })
   test('the huge one still collides', () => {
-    const w = make()
-    w.spawn(Transform.with({ y: 1000 }), Body.with({ radius: 900, mass: 0 }))
-    const all = Array.from({ length: 20 }, (_, i) => w.spawn(Transform.with({ x: i * 12 - 120 }), Body.with({ radius: 4, bounce: 0 })))
-    run(w, new Physics(), 0.6)
+    const p = make()
+    p.add({ x: 0, y: 1000 }, { radius: 900, mass: 0 })
+    const all = Array.from({ length: 20 }, (_, i) => p.add({ y: 0, x: i * 12 - 120 }, { radius: 4, bounce: 0 }))
+    run(p, 0.6)
     for (const b of all) expect(Math.hypot(at(b).x, at(b).y - 1000)).toBeGreaterThan(903)
   })
 })
 
 describe('touching', () => {
-  const Hero = new Component({ life: 3 }), Coin = new Component({ worth: 1 })
+  class Hero { x = 0; y = 0 }
+  class Coin { x = 0; y = 0 }
   test('tells once when it starts and once when it ends', () => {
-    const w = make()
+    const p = make({ gravity: none })
     const log: string[] = []
-    const p = new Physics({ gravity: none })
-      .touch(Hero, Coin, (h, c, n) => log.push(`touch ${h.has(Hero)} ${c.has(Coin)} ${n.x}`))
-      .part(Coin, Hero, (c, h) => log.push(`part ${c.has(Coin)} ${h.has(Hero)}`))
-    w.spawn(...box(0, 0, 20, 20, { mass: 0, sensor: true }), Coin)
-    const hero = w.spawn(...box(-60, 0, 20, 20, { vx: 100 }), Hero)
-    run(w, p, 1.5)
+    p.touch(Hero, Coin, (h, c, n) => log.push(`touch ${h instanceof Hero} ${c instanceof Coin} ${n.x}`))
+      .part(Coin, Hero, (c, h) => log.push(`part ${c instanceof Coin} ${h instanceof Hero}`))
+    box(p, 0, 0, 20, 20, { mass: 0, sensor: true }, new Coin())
+    const hero = box(p, -60, 0, 20, 20, { vx: 100 }, new Hero())
+    run(p, 1.5)
     expect(log).toEqual(['touch true true -1', 'part true true'])
     // A sensor lets it pass without slowing it down.
     expect(at(hero).x).toBeCloseTo(90, 0)
   })
-  test('both can stand still, things can be destroyed, and new ones in their place count as new', () => {
-    const w = make()
+  test('objects without a class are found by a test, and one alone by itself', () => {
+    const p = make({ gravity: none }), log: string[] = []
+    const coin = { x: 0, y: 0, kind: 'coin' }, hero = { x: -60, y: 0, kind: 'hero' }
+    const is = (kind: string) => (o: object): o is { kind: string } => (o as { kind?: string }).kind === kind
+    p.touch(is('hero'), is('coin'), (h, c) => log.push(`${h.kind} ${c.kind}`)).touch(coin, hero, (c, h) => log.push(`${c.kind} ${h.kind}`)).touch(is('stone'), is('coin'), () => log.push('stone'))
+    p.add(coin, { radius: 10, mass: 0, sensor: true })
+    p.add(hero, { radius: 10, vx: 100 })
+    run(p, 1.5)
+    expect(log).toEqual(['hero coin', 'coin hero'])
+  })
+  test('both can stand still, things can be removed, and new ones in their place count as new', () => {
+    const p = make(), before = p.bodies.length
     let coins = 0
-    const p = new Physics().touch(Hero, Coin, (_, c) => { coins++; c.destroy(); if (coins < 3) w.spawn(...box(0, 0, 5, 5, { mass: 0, sensor: true }), Coin) })
-    w.spawn(...box(0, 0, 10, 10, { mass: 0 }), Hero)
-    w.spawn(...box(0, 0, 5, 5, { mass: 0, sensor: true }), Coin)
-    run(w, p, 0.5)
+    const put = () => box(p, 0, 0, 5, 5, { mass: 0, sensor: true }, new Coin())
+    p.touch(Hero, Coin, (_, c) => { coins++; p.remove(c); if (coins < 3) put() })
+    box(p, 0, 0, 10, 10, { mass: 0 }, new Hero())
+    put()
+    run(p, 0.5)
     expect(coins).toBe(3)
-    expect(w.count).toBe(make().count + 1)
+    expect(p.bodies.length).toBe(before + 1)
+  })
+  test('a thing of the scene takes its body along when it is removed', () => {
+    const p = make(), before = p.bodies.length, coin = new Sprite(null)
+    p.add(coin, { radius: 5 })
+    expect(p.bodyOf(coin)?.at).toBe(coin)
+    coin.remove()
+    expect([p.bodies.length, p.bodyOf(coin)]).toEqual([before, undefined])
   })
   test('a fast one is noticed by a sensor it passes between two steps', () => {
-    const w = make()
+    const p = make({ gravity: none })
     let seen = 0
-    const p = new Physics({ gravity: none }).touch(Hero, Coin, () => { seen++ })
-    w.spawn(Transform.with({ x: 300 }), Body.with({ radius: 2, mass: 0, sensor: true }), Coin)
-    w.spawn(Transform, Body.with({ radius: 2, vx: 20_000 }), Hero)
-    run(w, p, 0.1)
+    p.touch(Hero, Coin, () => { seen++ })
+    p.add(Object.assign(new Coin(), { x: 300 }), { radius: 2, mass: 0, sensor: true })
+    p.add(new Hero(), { radius: 2, vx: 20_000 })
+    run(p, 0.1)
     expect(seen).toBe(1)
   })
   test('resting on the ground is one touch, not many', () => {
-    const w = make()
+    const p = make()
     let n = 0
-    const p = new Physics().touch(Hero, Tiles, () => { n++ })
-    w.spawn(Transform.with({ y: 50 }), Tiles.with({ map: new TileMap({ columns: 10, rows: 1, tileWidth: 16, tiles: new Array(10).fill(0), kinds: { 0: 'solid' } }) }))
-    w.spawn(...box(40, 0, 10, 10), Hero)
-    run(w, p, 4)
+    p.touch(Hero, Tiles, () => { n++ })
+    p.tiles(new Tiles(new TileMap({ columns: 10, rows: 1, tileWidth: 16, tiles: new Array(10).fill(0), kinds: { 0: 'solid' } }), { y: 50 }))
+    box(p, 40, 0, 10, 10, {}, new Hero())
+    run(p, 4)
     expect(n).toBe(1)
   })
 })
@@ -202,18 +204,18 @@ describe('tiles', () => {
     expect(() => new TileMap({ columns: 2, rows: 2, tileWidth: 1, tiles: [1] })).toThrow('needs 4 tiles')
   })
   test('boxes slide over the edges between tiles without stopping', () => {
-    const w = new World()
-    w.spawn(Transform, Tiles.with({ map }))
-    const b = w.spawn(...box(15, 74, 12, 12, { vx: 100 }))
-    run(w, new Physics(), 1.2)
+    const p = new Physics()
+    p.tiles(map)
+    const b = box(p, 15, 74, 12, 12, { vx: 100 })
+    run(p, 1.2)
     expect(at(b).x).toBeCloseTo(135, 0)
     expect(at(b).y).toBeCloseTo(74, 0)
   })
   test('circles too', () => {
-    const w = new World()
-    w.spawn(Transform, Tiles.with({ map }))
-    const b = w.spawn(Transform.with({ x: 15, y: 74 }), Body.with({ radius: 6, vx: 100, bounce: 0 }))
-    run(w, new Physics(), 1.2)
+    const p = new Physics()
+    p.tiles(map)
+    const b = p.add({ x: 15, y: 74 }, { radius: 6, vx: 100, bounce: 0 })
+    run(p, 1.2)
     expect(at(b).x).toBeCloseTo(135, 0)
   })
   test('draws only what can be seen, without gaps', () => {
@@ -262,14 +264,13 @@ describe('tiles', () => {
 describe('characters', () => {
   const legend = { '#': { tile: 0, kind: 'solid' }, '=': { tile: 1, kind: 'one-way' } } as const
   function stage(rows: string[]) {
-    const w = new World()
-    const map = TileMap.fromText(rows, legend, { tileWidth: 20 })
-    w.spawn(Transform, Tiles.with({ map }))
-    const hero = w.spawn(...box(map.find('h')[0].x, map.find('h')[0].y, 12, 18, { mass: 0 }))
-    const m = new Mover(hero)
     const p = new Physics()
-    const go = (seconds: number, vx = 0) => { for (let i = Math.round(seconds / dt); i > 0; i--) { p.run(w, dt); m.vx = vx; m.vy += 900 * dt; m.move(dt) } }
-    return { w, map, hero, m, go, p }
+    const map = TileMap.fromText(rows, legend, { tileWidth: 20 })
+    p.tiles(map)
+    const hero = box(p, map.find('h')[0].x, map.find('h')[0].y, 12, 18, { mass: 0 })
+    const m = new Mover(hero)
+    const go = (seconds: number, vx = 0) => { for (let i = Math.round(seconds / dt); i > 0; i--) { p.step(dt); m.vx = vx; m.vy += 900 * dt; m.move(dt) } }
+    return { map, hero, m, go, p }
   }
   test('stands, runs into walls and hits its head', () => {
     const { hero, m, go } = stage(['##########', '#h.......#', '#........#', '##########'])
@@ -298,11 +299,11 @@ describe('characters', () => {
     expect(at(hero).y).toBe(71)
   })
   test('rides on what moves, also up, and is pushed out of what moves into it', () => {
-    const { w, hero, m, go } = stage(['..........', '..........', '..h.......', '..........', '..........'])
-    const lift = w.spawn(...box(50, 80, 40, 10, { mass: 0 }))
-    const move = (dx: number, dy: number, steps: number) => { for (let i = 0; i < steps; i++) { const t = lift.get(Transform); t.x += dx; t.y += dy; go(dt) } }
+    const { p, hero, m, go } = stage(['..........', '..........', '..h.......', '..........', '..........'])
+    const lift = box(p, 50, 80, 40, 10, { mass: 0 })
+    const move = (dx: number, dy: number, steps: number) => { for (let i = 0; i < steps; i++) { lift.at.x += dx; lift.at.y += dy; go(dt) } }
     go(0.5)
-    expect(m.ground?.is(lift)).toBe(true)
+    expect(m.ground).toBe(lift.at)
     move(0.5, 0, 100)
     expect(at(hero).x).toBeCloseTo(100, 5)
     move(0, -0.3, 100)
@@ -313,10 +314,10 @@ describe('characters', () => {
   })
   test('never ends up inside a wall, however fast', () => {
     const { map, hero, m, go } = stage(['###########', '#h........#', '#..#...#..#', '#......#..#', '#.##......#', '###########'])
-    const w = new World({ seed: 9 })
+    const dice = random(9)
     for (let i = 0; i < 3000; i++) {
-      if (w.random() < 0.1) m.vy = -w.random() * 3000
-      go(dt, (w.random() - 0.5) * 8000)
+      if (dice() < 0.1) m.vy = -dice() * 3000
+      go(dt, (dice() - 0.5) * 8000)
       const { x, y } = at(hero)
       for (const [cx, cy] of [[-5.9, -8.9], [5.9, -8.9], [-5.9, 8.9], [5.9, 8.9], [0, 0]]) {
         const t = map.at(x + cx, y + cy)
@@ -325,8 +326,8 @@ describe('characters', () => {
     }
   })
   test('pushes loose boxes', () => {
-    const { w, go } = stage(['..........', '.h........', '##########'])
-    const crate = w.spawn(...box(70, 30, 18, 18, { friction: 0.5 }))
+    const { p, go } = stage(['..........', '.h........', '##########'])
+    const crate = box(p, 70, 30, 18, 18, { friction: 0.5 })
     go(1.5, 100)
     expect(at(crate).x).toBeGreaterThan(100)
   })
@@ -387,14 +388,13 @@ describe('input', () => {
 
 describe('camera', () => {
   test('follows, keeps to the limits and shakes', () => {
-    const w = new World()
-    const e = w.spawn(Transform.with({ x: 500, y: 100 }))
+    const e = new Sprite(null, { x: 500, y: 100 })
     const c = new Camera()
     c.follow(e, { smooth: 0.1 })
-    const go = (seconds: number) => { for (let i = 0; i < seconds * 60; i++) c.update(1 / 60, at) }
+    const go = (seconds: number) => { for (let i = 0; i < seconds * 60; i++) c.update(1 / 60, placeOf) }
     go(1 / 60)
     expect([c.viewX, c.viewY]).toEqual([500, 100])
-    e.get(Transform).x = 700
+    e.x = 700
     go(0.1)
     expect(c.viewX).toBeCloseTo(600, 0)
     go(2)
@@ -406,25 +406,24 @@ describe('camera', () => {
     expect(c.toWorld(400, 300)).toEqual({ x: 600, y: 150 })
     c.shake(10, 0.5)
     let most = 0
-    for (let i = 0; i < 40; i++) { c.update(1 / 60, at); most = Math.max(most, Math.abs(c.viewX - 600)) }
+    for (let i = 0; i < 40; i++) { c.update(1 / 60, placeOf); most = Math.max(most, Math.abs(c.viewX - 600)) }
     expect(most).toBeGreaterThan(2)
     expect(most).toBeLessThanOrEqual(10)
     expect(c.viewX).toBe(600)
-    e.destroy()
+    e.remove()
     go(1)
     expect(c.viewX).toBe(600)
   })
   test('rests while the target is near', () => {
-    const w = new World()
-    const e = w.spawn(Transform)
+    const e = { x: 0, y: 0 }
     const c = new Camera()
     c.follow(e, { restX: 50 })
-    c.update(dt, at)
-    e.get(Transform).x = 40
-    c.update(dt, at)
+    c.update(dt, placeOf)
+    e.x = 40
+    c.update(dt, placeOf)
     expect(c.x).toBe(0)
-    e.get(Transform).x = 80
-    c.update(dt, at)
+    e.x = 80
+    c.update(dt, placeOf)
     expect(c.x).toBe(30)
   })
 })
@@ -432,20 +431,19 @@ describe('camera', () => {
 describe('particles', () => {
   test('live, fade and stay within the limit', () => {
     const p = new Particles({ life: [0.2, 0.4], limit: 50, colors: ['#ffffff', '#ff0000', '#ff000000'], gravity: { x: 0, y: 100 } })
-    const w = new World()
     p.burst(0, 0, 80)
     expect(p.count).toBe(50)
     const quads = new Quads()
-    p.draw(quads, { left: -100, top: -100, right: 100, bottom: 100 }, 0)
+    p[PAINT]({ quads, view: { left: -100, top: -100, right: 100, bottom: 100 }, ago: 0 } as Painting)
     expect(quads.count).toBe(50)
-    for (let i = 0; i < 60; i++) p.run(w, dt)
+    for (let i = 0; i < 60; i++) p[STEP](dt)
     expect(p.count).toBe(0)
     for (let i = 0; i < 120; i++) p.stream(0, 0, 30, dt)
     expect(p.count).toBeGreaterThanOrEqual(29)
     expect(p.count).toBeLessThanOrEqual(30)
   })
-  test('are drawn between entities by z', () => {
-    class S extends Scene { dust = new Particles({ z: 1 }); systems = [this.dust] }
+  test('are drawn between other things by z', () => {
+    class S extends Scene { dust = this.add(new Particles({ z: 1 })) }
     const s = new S()
     s.dust.burst(0, 0, 3)
     const quads = new Quads()

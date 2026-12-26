@@ -1,11 +1,13 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
 import {
-  alpha, Body, box, button, column, Component, computed, each, effect, flush, hsl, live, mix, Physics, color, rgb, row, Scene, scope, signal, simulate,
-  stack, style, System, text, Transform, when, World, type UINode,
+  alpha, box, button, Circle, column, computed, each, effect, flush, Group, hsl, live, mix, Physics, color, random, Rect, rgb, row, Scene, Sprite, scope, signal, simulate,
+  stack, style, text, when, type Body, type UINode,
 } from '../packages/glyde/src'
 import { layout } from '../packages/glyde/src/ui/layout'
 import { P, paintColor } from '../packages/glyde/src/ui/style'
 import { setMeasurer } from '../packages/glyde/src/ui/text'
+import { sceneOf } from '../packages/glyde/src/scene'
+import { everything } from '../packages/glyde/src/thing'
 
 // Every character is 10 wide, so layouts can be worked out by hand.
 beforeAll(() => setMeasurer({ width: (t) => t.length * 10, baseline: () => 18 }))
@@ -64,123 +66,105 @@ describe('signals', () => {
   })
 })
 
-describe('world', () => {
-  const Pos = new Component({ x: 0, y: 0 })
-  const Tag = new Component({ on: true, name: 'none', data: null as object | null })
-
-  test('spawn, get, add, remove, destroy', () => {
-    const w = new World({ capacity: 4 })
-    const e = w.spawn(Pos.with({ x: 5 }), Tag)
-    expect([e.get(Pos).x, e.get(Pos).y, e.get(Tag).on, e.get(Tag).name]).toEqual([5, 0, true, 'none'])
-    e.get(Pos).y = 7
-    e.get(Tag).on = false
-    expect(w.store(Pos).y[e.index]).toBe(7)
-    expect(e.get(Tag).on).toBe(false)
-    e.remove(Tag)
-    expect(() => e.get(Tag)).toThrow('does not have')
-    e.destroy()
-    const other = w.spawn(Pos)
-    expect(other.index).toBe(e.index)
-    expect([e.alive, other.alive, other.get(Pos).x]).toEqual([false, true, 0])
-    expect(() => e.get(Pos)).toThrow('destroyed')
-    e.destroy()
-    expect(other.alive).toBe(true)
-    w.spawn(); w.spawn(); w.spawn()
-    expect(() => w.spawn()).toThrow('full')
-    expect(w.count).toBe(4)
+describe('things', () => {
+  test('come and go, with what is in them', () => {
+    const top = new Group(), a = top.add(new Group({ x: 1 })), b = a.add(new Circle(5)), c = b.add(new Rect(1, 2))
+    expect([a.parent, b.parent, top.children, a.children]).toEqual([top, a, [a], [b]])
+    b.remove()
+    expect([a.alive, b.alive, c.alive, b.parent, a.children.length]).toEqual([true, false, false, null, 0])
+    top.add(b)
+    expect([b.alive, c.alive]).toEqual([true, true])
+    a.add(b)
+    expect([top.children, a.children]).toEqual([[a], [b]])
+    top.clear()
+    expect([top.children.length, a.alive, c.alive]).toEqual([0, false, false])
+    // Twice does no harm.
+    a.remove()
   })
-
-  test('systems see each entity once while entities come and go', () => {
-    const w = new World()
-    for (let i = 0; i < 10; i++) w.spawn(Pos.with({ x: i }))
-    const seen: number[] = []
-    const cull = new System([Pos], (p, { entity, world }) => {
-      seen.push(p.x)
-      if (p.x % 2) entity.destroy()
-      else if (p.x < 100) world.spawn(Pos.with({ x: 100 }))
-    })
-    cull.run(w, 0)
-    expect(seen).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
-    expect(w.count).toBe(10)
-    seen.length = 0
-    cull.run(w, 0)
-    expect(seen.sort((a, b) => a - b)).toEqual([0, 2, 4, 6, 8, 100, 100, 100, 100, 100])
+  test('fields of a game never get in the way of those of the engine', () => {
+    class Hero extends Sprite { before = 1; step = 2; paint = 3; kids = [4]; gone = true; ends = 5; body = 6; level = 7 }
+    const scene = new Scene(), hero = scene.add(new Hero(null))
+    simulate(scene, 0.1)
+    expect([hero.alive, hero.children, hero.step, hero.level]).toEqual([true, [], 2, 7])
   })
-
-  test('fuzz: queries match a plain search', () => {
-    const w = new World({ capacity: 200 })
-    const A = new Component({ v: 0 }), B = new Component({ v: 0 })
-    const model = new Map<any, { a: boolean; b: boolean }>()
-    const both = w.query([A, B]), onlyA = w.query([A], [B])
-    for (let step = 0; step < 5000; step++) {
-      const all = [...model.keys()]
-      const pick = all[Math.floor(w.random() * all.length)]
-      const r = w.random()
-      if (!pick || (r < 0.3 && all.length < 150)) model.set(w.spawn(A), { a: true, b: false })
-      else if (r < 0.5) { pick.add(B); model.get(pick)!.b = true }
-      else if (r < 0.7) { pick.remove(B); model.get(pick)!.b = false }
-      else if (r < 0.8) { pick.remove(A); model.get(pick)!.a = false }
-      else { pick.destroy(); model.delete(pick) }
-      const want = (f: (m: { a: boolean; b: boolean }) => boolean) => [...model].filter(([, m]) => f(m)).map(([e]) => e.index).sort()
-      if (step % 50 === 0) {
-        expect([...both.entities.slice(0, both.count)].sort()).toEqual(want((m) => m.a && m.b))
-        expect([...onlyA.entities.slice(0, onlyA.count)].sort()).toEqual(want((m) => m.a && !m.b))
-      }
+  test('fuzz: the list of everything is what a plain walk finds', () => {
+    const dice = random(4), top = new Group()
+    let all: Group[] = []
+    const walk = (g: Group): Group[] => g.children.flatMap((k) => [k, ...walk(k)])
+    for (let i = 0; i < 3000; i++) {
+      const pick = all[Math.floor(dice() * all.length)], other = all[Math.floor(dice() * all.length)]
+      if (!pick || dice() < 0.4) (pick && dice() < 0.7 ? pick : top).add(new Group())
+      else if (dice() < 0.5) try { other.add(pick) } catch { /* It was in there. */ }
+      else if (dice() < 0.4) pick.remove()
+      all = walk(top)
+      expect([...everything(top)]).toEqual(all)
+      expect(all.every((g) => g.alive)).toBe(true)
+      if (all.length > 60) all[0].remove()
+      all = walk(top)
     }
+  })
+})
+
+describe('scenes can be made in three ways', () => {
+  test('a class, one that is made, and a function', () => {
+    class Level extends Scene { constructor(readonly number = 1) { super() } }
+    expect(sceneOf(Level)).toBeInstanceOf(Level)
+    const third = new Level(3)
+    expect(sceneOf(third)).toBe(third)
+    let x = 0
+    const made = simulate((scene) => ({ stepRate: 60, step(dt: number) { x += scene.input.axis('KeyA', 'KeyD') * 60 * dt } }), 0)
+    made.input.press('KeyD')
+    simulate(made, 1)
+    expect(x).toBeCloseTo(60)
   })
 })
 
 describe('physics', () => {
   const bounds = { left: -200, top: -400, right: 200, bottom: 200 }
   function pile(count: number, seconds: number) {
-    const w = new World({ seed: 3 })
-    const run = new Physics({ bounds })
-    for (let i = 0; i < count; i++) w.spawn(Transform.with({ x: w.random() * 300 - 150, y: w.random() * -300 }), Body.with({ radius: 6 + w.random() * 6 }))
-    for (let i = 0; i < seconds * 120; i++) run.run(w, 1 / 120)
-    return w
+    const dice = random(3), p = new Physics({ bounds })
+    for (let i = 0; i < count; i++) p.add({ x: dice() * 300 - 150, y: dice() * -300 }, { radius: 6 + dice() * 6 })
+    for (let i = 0; i < seconds * 120; i++) p.step(1 / 120)
+    return p.bodies
   }
   test('a pile settles inside the walls with little overlap', () => {
-    const w = pile(200, 10)
-    const { x, y } = w.store(Transform), b = w.store(Body)
+    const all = pile(200, 10)
     let deepest = 0, fastest = 0
-    for (let i = 0; i < 200; i++) {
-      expect(x[i] - b.radius[i]).toBeGreaterThan(bounds.left - 1)
-      expect(x[i] + b.radius[i]).toBeLessThan(bounds.right + 1)
-      expect(y[i] + b.radius[i]).toBeLessThan(bounds.bottom + 1)
-      fastest = Math.max(fastest, Math.hypot(b.vx[i], b.vy[i]))
-      for (let j = 0; j < i; j++) deepest = Math.max(deepest, b.radius[i] + b.radius[j] - Math.hypot(x[i] - x[j], y[i] - y[j]))
-    }
+    all.forEach(({ at: { x, y }, radius, vx, vy }, i) => {
+      expect(x - radius).toBeGreaterThan(bounds.left - 1)
+      expect(x + radius).toBeLessThan(bounds.right + 1)
+      expect(y + radius).toBeLessThan(bounds.bottom + 1)
+      fastest = Math.max(fastest, Math.hypot(vx, vy))
+      for (const b of all.slice(0, i)) deepest = Math.max(deepest, radius + b.radius - Math.hypot(x - b.at.x, y - b.at.y))
+    })
     expect(deepest).toBeLessThan(2)
     expect(fastest).toBeLessThan(30)
   })
   test('the same seed gives exactly the same result', () => {
-    const at = (w: World) => [...w.store(Transform).x.slice(0, 100), ...w.store(Transform).y.slice(0, 100)]
+    const at = (bodies: Body[]) => bodies.map((b) => [b.at.x, b.at.y])
     expect(at(pile(100, 2))).toEqual(at(pile(100, 2)))
   })
   test('free fall and bounce match the maths', () => {
-    const w = new World()
-    const ball = w.spawn(Transform, Body.with({ radius: 10, bounce: 0.5 }))
-    const run = new Physics({ gravity: { x: 0, y: 1000 }, bounds: { ...bounds, bottom: 510 } })
-    for (let i = 0; i < 60; i++) run.run(w, 1 / 120)
-    expect(ball.get(Transform).y).toBeCloseTo(125, -1)
+    const p = new Physics({ gravity: { x: 0, y: 1000 }, bounds: { ...bounds, bottom: 510 } })
+    const at = { x: 0, y: 0 }, ball = p.add(at, { radius: 10, bounce: 0.5 })
+    for (let i = 0; i < 60; i++) p.step(1 / 120)
+    expect(at.y).toBeCloseTo(125, -1)
     let top = Infinity, hit = false
-    for (let i = 0; i < 180; i++) { run.run(w, 1 / 120); hit ||= ball.get(Body).vy < 0; if (hit) top = Math.min(top, ball.get(Transform).y) }
+    for (let i = 0; i < 180; i++) { p.step(1 / 120); hit ||= ball.vy < 0; if (hit) top = Math.min(top, at.y) }
     // Half the speed gives a quarter of the 500 drop.
     expect(500 - top).toBeGreaterThan(110)
     expect(500 - top).toBeLessThan(140)
   })
   test('equal balls swap speed, and static ones hold', () => {
-    const w = new World()
-    const none = { x: 0, y: 0 }
-    const a = w.spawn(Transform.with({ x: -50 }), Body.with({ vx: 100, bounce: 1 })), b = w.spawn(Transform, Body.with({ bounce: 1 }))
-    const run = new Physics({ gravity: none })
-    for (let i = 0; i < 120; i++) run.run(w, 1 / 120)
-    expect(a.get(Body).vx).toBeCloseTo(0, 0)
-    expect(b.get(Body).vx).toBeCloseTo(100, 0)
-    const wall = w.spawn(Transform.with({ x: 200 }), Body.with({ mass: 0 }))
-    for (let i = 0; i < 240; i++) run.run(w, 1 / 120)
-    expect(wall.get(Transform).x).toBe(200)
-    expect(b.get(Body).vx).toBeLessThan(0)
+    const p = new Physics({ gravity: { x: 0, y: 0 } })
+    const a = p.add({ x: -50, y: 0 }, { vx: 100, bounce: 1 }), b = p.add({ x: 0, y: 0 }, { bounce: 1 })
+    for (let i = 0; i < 120; i++) p.step(1 / 120)
+    expect(a.vx).toBeCloseTo(0, 0)
+    expect(b.vx).toBeCloseTo(100, 0)
+    const wall = p.add({ x: 200, y: 0 }, { mass: 0 })
+    for (let i = 0; i < 240; i++) p.step(1 / 120)
+    expect(wall.at.x).toBe(200)
+    expect(b.vx).toBeLessThan(0)
   })
 })
 
@@ -266,19 +250,20 @@ describe('layout', () => {
 describe('scenes', () => {
   class Jumper extends Scene {
     stepRate = 60
-    systems = [new Physics({ gravity: { x: 0, y: 600 }, bounds: () => this.camera.bounds })]
+    physics = new Physics({ gravity: { x: 0, y: 600 }, bounds: () => this.camera.bounds })
     jumps = 0
-    player = this.world.spawn(Transform, Body.with({ radius: 10, bounce: 0 }))
-    step() { if (this.input.pressed('Space')) { this.jumps++; this.player.get(Body).vy = -300 } }
+    player = this.add(new Circle(10))
+    body = this.physics.add(this.player, { radius: 10, bounce: 0 })
+    step(dt: number) { this.physics.step(dt); if (this.input.pressed('Space')) { this.jumps++; this.body.vy = -300 } }
   }
   test('run without a browser, and see each key press once', () => {
     const s = simulate(new Jumper(), 3)
-    expect(s.player.get(Transform).y).toBeCloseTo(290, 0)
+    expect(s.player.y).toBeCloseTo(290, 0)
     s.input.press('Space')
     s.input.press('Space') // key repeat
     simulate(s, 0.5)
     expect(s.jumps).toBe(1)
-    expect(s.player.get(Transform).y).toBeLessThan(230)
+    expect(s.player.y).toBeLessThan(230)
     expect(s.steps).toBe(210)
   })
 })

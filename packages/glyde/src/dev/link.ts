@@ -11,7 +11,7 @@ import { DebugView, type DebugNumbers } from '../debug'
 import type { Game } from '../game'
 import { KIND, NO_CLIP, type Quads } from '../gpu/quads'
 import { Scene } from '../scene'
-import { everything, Group, Label, Sprite } from '../thing'
+import { BEFORE, everything, Group, Label, Sprite } from '../thing'
 import { assign, current, nameOf, values } from './hot'
 
 /** One value, in a form that can be sent. */
@@ -219,6 +219,8 @@ export function connect(engine: object, url: string, what: string, edited?: (cod
     } else if (w.set === 'part') {
       const o = picked && partsOf(picked).find(([name]) => name === w.part)?.[1] as Record<string, unknown> | undefined
       if (o) o[w.name] = read(w.value, o[w.name])
+      // It is there at once, and not on its way from where it was.
+      if (picked) picked[BEFORE] = null
     }
     game.wake()
     send()

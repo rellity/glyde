@@ -50,8 +50,8 @@ try {
   await edit('things.ts', 'SPEED = 60', 'SPEED = 240')
   check(Math.abs(await speed() - 240) < 4 && await state() === 'kept', 'a number at the top of a file')
   check(await page.evaluate((x) => game.scene.placeOf(game.scene.walker).x > x, x), 'and it goes on from where it was')
-  await edit('things.ts', 't.x += w.way', 't.x -= w.way')
-  check(Math.abs(await speed() + 240) < 4 && await state() === 'kept', 'a system')
+  await edit('things.ts', 'w.x += w.way', 'w.x -= w.way')
+  check(Math.abs(await speed() + 240) < 4 && await state() === 'kept', 'a function')
   await edit('things.ts', "'Points'", "'Score'")
   check((await words()).includes('Score: 5') && await state() === 'kept', 'a function of the interface. The signal keeps its value')
   await page.evaluate(() => { document.querySelector('.scroll').scrollTop = 40 })
@@ -69,15 +69,15 @@ try {
   check(await page.evaluate(() => game.scene.told.at(-1) === 'Rex barks' && game.scene.told[0] === 'Rex says hello') && await state() === 'kept', 'a method, called by a script that still runs')
   await edit('things.ts', "name = 'Rex'", "name = 'Rex'\n  age = 7")
   check(await page.evaluate(() => game.scene.pet.age === 7 && game.scene.pet.steps > 50) && await state() === 'kept', 'a new field of an object that lives')
-  await edit('things.ts', 'way: 1 }', 'way: 1, tired: 3 }')
+  await edit('things.ts', 'way = 1', 'way = 1; tired = 3')
   await edit('things.ts', 'w.way * SPEED', 'w.way * SPEED / w.tired')
-  check(Math.abs(await speed() + 80) < 3 && await state() === 'kept', 'a new field of a component')
+  check(Math.abs(await speed() + 80) < 3 && await state() === 'kept', 'a new field of a thing')
   await edit('room.ts', 'this.pet.steps++', 'this.pet.steps = -1')
   await page.waitForTimeout(100)
   check(await page.evaluate(() => game.scene.pet.steps === -1) && await state() === 'kept', 'a method of the scene')
   await edit('things.ts', "size: 20, color: '#ffd60a'", "size: 90, color: '#ff0000'")
   await page.waitForTimeout(200)
-  await page.evaluate(() => { game.scene.walker.get(glyde.Transform).x = 0 })
+  await page.evaluate(() => { game.scene.walker.x = 0 })
   await page.screenshot({ path: 'tests/out/hot.png' })
   const color = await page.evaluate(async () => {
     const at = game.scene.camera.toScreen(game.scene.placeOf(game.scene.walker).x - 10, 0), p = (await game.picture()).get(at.x, at.y) >>> 0
@@ -103,7 +103,7 @@ try {
   await mark()
 
   // Mistakes.
-  let undo = await edit('room.ts', 'step() {', 'step() { ((')
+  let undo = await edit('room.ts', 'step(dt: number) {', 'step(dt: number) { ((')
   const steps = await page.evaluate(() => game.scene.steps)
   await page.waitForTimeout(200)
   check(/room.ts:\d+:[^]*Fix it/.test(await words()) && await page.evaluate((s) => game.scene.steps > s, steps), 'code that is none is shown, and the game goes on')
@@ -111,7 +111,7 @@ try {
   await page.waitForFunction(() => !document.getElementById('glyde-problem'), null, { timeout: 5000 }).then(() => check(true, 'and it leaves'), () => check(false, 'and it leaves'))
   check(await state() === 'kept', 'with everything still there')
   errors.length = 0
-  undo = await edit('room.ts', 'step() {', 'step() { null.x;')
+  undo = await edit('room.ts', 'step(dt: number) {', 'step(dt: number) { null.x;')
   await page.waitForFunction(() => document.body.innerText.includes('The game stopped'), null, { timeout: 5000 })
   check(errors.length === 1, 'a mistake in a step stops it')
   errors.length = 0
@@ -124,6 +124,17 @@ try {
   await edit('main.ts', "'Hot'", "'Cold'")
   await page.waitForFunction(() => document.title === 'Cold' && globalThis.game?.scene, null, { timeout: 10000 })
   check(await state() === 'page', 'the window starts everything again')
+
+  // A scene that is a function.
+  await edit('main.ts', "import { Room } from './room'", "import { plain } from './plain'\nimport { Room } from './room'")
+  await edit('main.ts', 'game.go(Room)', 'game.go(plain)')
+  await page.waitForFunction(() => globalThis.game?.scene?.state?.x > 1, null, { timeout: 10000 })
+  await mark()
+  const pace = () => page.evaluate(async () => { const { state } = game.scene, x = state.x, s = game.scene.steps; await new Promise((r) => setTimeout(r, 300)); return (state.x - x) / (game.scene.steps - s) * 120 })
+  await edit('plain.ts', '60 * dt', '300 * dt')
+  check(Math.abs(await pace() - 300) < 8 && await state() === 'kept', 'what a scene without a class calls')
+  await edit('plain.ts', 'left: 5', 'left: 9')
+  check(await page.evaluate(() => game.scene.state.left === 9) && await state() === 'scene', 'and where it is made, it starts again')
   check(errors.length === 0, `no errors ${errors.slice(0, 3).join(' | ')}`)
 } catch (error) { check(false, error.stack) } finally {
   await browser.close()

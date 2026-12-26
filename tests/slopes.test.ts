@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { Body, layers, Mover, path, Physics, ray, tiled, Sheet, TileMap, Tiles, Transform, World } from '../packages/glyde/src'
+import { layers, Mover, path, Physics, random, tiled, Sheet, TileMap, type BodyOptions } from '../packages/glyde/src'
 
 const dt = 1 / 120
 const legend = {
@@ -10,10 +10,10 @@ const legend = {
 } as const
 const hill = ['....................', '....................', '....../\\............', '...../##\\...........', '.h../####\\...ab#cd..', '####################']
 const make = (rows: string[]) => {
-  const world = new World()
+  const p = new Physics()
   const map = TileMap.fromText(rows, legend, { tileWidth: 20 })
-  world.spawn(Transform, Tiles.with({ map }))
-  return { world, map }
+  p.tiles(map)
+  return { p, map }
 }
 /** The highest ground under a span, found by looking at each point of it. */
 const ground = (map: TileMap, left: number, right: number, from: number): number => {
@@ -45,9 +45,9 @@ describe('slopes', () => {
     expect(() => tiled(level('up'), new Sheet('x'))).toThrow('"0,1"')
   })
   for (const speed of [20, 100, 333, 1500, 6000]) test(`a character stays on them at ${speed} per second, both ways`, () => {
-    const { world, map } = make(hill)
-    const hero = world.spawn(Transform.with({ x: 30, y: 91 }), Body.with({ width: 12, height: 18, mass: 0 }))
-    const m = new Mover(hero), at = hero.get(Transform)
+    const { p, map } = make(hill)
+    const hero = p.add({ x: 30, y: 91 }, { width: 12, height: 18, mass: 0 })
+    const m = new Mover(hero), at = hero.at
     const go = (vx: number) => { m.vx = vx; m.vy += 900 * dt; m.move(dt) }
     go(0); go(0)
     for (const way of [1, -1]) {
@@ -61,9 +61,9 @@ describe('slopes', () => {
     }
   })
   test('it leans, and can jump off and land on them', () => {
-    const { world, map } = make(hill)
-    const hero = world.spawn(Transform.with({ x: 90, y: 50 }), Body.with({ width: 12, height: 18, mass: 0 }))
-    const m = new Mover(hero), at = hero.get(Transform)
+    const { p, map } = make(hill)
+    const hero = p.add({ x: 90, y: 50 }, { width: 12, height: 18, mass: 0 })
+    const m = new Mover(hero), at = hero.at
     const go = (n: number, vx = 0) => { for (let i = 0; i < n; i++) { m.vx = vx; m.vy += 900 * dt; m.move(dt) } }
     go(100)
     expect([m.floor, m.lean]).toEqual([true, -Math.PI / 4])
@@ -76,29 +76,29 @@ describe('slopes', () => {
     expect(at.y + 9).toBeCloseTo(ground(map, at.x - 6, at.x + 6, at.y - 9), 1)
   })
   test('the high side is a wall, and so is a low ceiling', () => {
-    const { world } = make(['......', '.h./..', '######'])
-    const hero = world.spawn(Transform.with({ x: 110, y: 31 }), Body.with({ width: 12, height: 18, mass: 0 }))
+    const { p } = make(['......', '.h./..', '######'])
+    const hero = p.add({ x: 110, y: 31 }, { width: 12, height: 18, mass: 0 })
     const m = new Mover(hero)
     const go = (n: number, vx: number) => { for (let i = 0; i < n; i++) { m.vx = vx; m.vy += 900 * dt; m.move(dt) } }
     go(100, -100)
-    expect([hero.get(Transform).x, m.wall]).toEqual([86, -1])
+    expect([hero.at.x, m.wall]).toEqual([86, -1])
     const low = make(['######', '.h..../', '#######'])
-    const other = low.world.spawn(Transform.with({ x: 30, y: 31 }), Body.with({ width: 12, height: 18, mass: 0 }))
+    const other = low.p.add({ x: 30, y: 31 }, { width: 12, height: 18, mass: 0 })
     low.map.set(5, 1, 2)
     const n = new Mover(other)
     for (let i = 0; i < 200; i++) { n.vx = 100; n.vy += 900 * dt; n.move(dt) }
     expect(n.wall).toBe(1)
-    expect(other.get(Transform).y - 9).toBeGreaterThanOrEqual(20)
-    expect(other.get(Transform).x).toBeLessThan(97)
+    expect(other.at.y - 9).toBeGreaterThanOrEqual(20)
+    expect(other.at.x).toBeLessThan(97)
   })
   test('a character never ends up in the ground, whatever it does', () => {
-    const { world, map } = make(['############', '#h.........#', '#..../##\\..#', '#=../####\\.#', '#..ab####cd#', '#/.....\\..##', '############'])
-    const hero = world.spawn(Transform.with({ x: 30, y: 30 }), Body.with({ width: 12, height: 18, mass: 0 }))
-    const m = new Mover(hero), at = hero.get(Transform), random = new World({ seed: 5 })
+    const { p, map } = make(['############', '#h.........#', '#..../##\\..#', '#=../####\\.#', '#..ab####cd#', '#/.....\\..##', '############'])
+    const hero = p.add({ x: 30, y: 30 }, { width: 12, height: 18, mass: 0 })
+    const m = new Mover(hero), at = hero.at, dice = random(5)
     let landed = 0
     for (let i = 0; i < 6000; i++) {
-      if (random.random() < 0.1) m.vy = -random.random() * 2000
-      m.vx = (random.random() - 0.5) * (i % 500 < 250 ? 300 : 6000); m.vy += 900 * dt; m.move(dt)
+      if (dice() < 0.1) m.vy = -dice() * 2000
+      m.vx = (dice() - 0.5) * (i % 500 < 250 ? 300 : 6000); m.vy += 900 * dt; m.move(dt)
       if (m.lean) landed++
       for (let j = 0; j <= 12; j++) for (const y of [at.y - 8.8, at.y, at.y + 8.8]) {
         const x = at.x - 5.9 + 11.8 * j / 12
@@ -109,17 +109,16 @@ describe('slopes', () => {
     }
     expect(landed).toBeGreaterThan(100)
   })
-  const slide = (body: Parameters<typeof Body.with>[0], seconds: number, rows = ['........', '.......', './......', '/#......', '##......', '########']) => {
-    const { world, map } = make(rows)
-    const e = world.spawn(Transform.with({ x: 28, y: 30 }), Body.with(body))
-    const p = new Physics()
+  const slide = (body: BodyOptions, seconds: number, rows = ['........', '.......', './......', '/#......', '##......', '########']) => {
+    const { p, map } = make(rows)
+    const e = p.add({ x: 28, y: 30 }, body)
     let low = -Infinity
     for (let i = 0; i < seconds / dt; i++) {
-      p.run(world, dt)
-      const t = e.get(Transform), half = (body.radius ?? body.height! / 2)
+      p.step(dt)
+      const t = e.at, half = (body.radius ?? body.height! / 2)
       low = Math.max(low, t.y + half - map.height)
     }
-    return { e, at: e.get(Transform), low }
+    return { e, at: e.at, low }
   }
   test('balls roll down, boxes slide unless they are rough, and nothing sinks in', () => {
     const down = ['', '', '#', '#\\', '##\\', '#'.repeat(40), '#'.repeat(40)].map((r) => r.padEnd(40, '.'))
@@ -135,31 +134,29 @@ describe('slopes', () => {
     for (const body of [{ radius: 3 }, { width: 6, height: 6 }]) {
       const { e, low } = slide({ ...body, vx: 900, vy: 5000, bounce: 0 }, 1, ['', '', '.../', '../#', ''].map((r, i) => r.padEnd(60, i < 2 ? '.' : '#')))
       expect(low).toBeLessThan(-15)
-      expect(e.get(Transform).y).toBeLessThan(100)
+      expect(e.at.y).toBeLessThan(100)
     }
   })
   test('a box slides over the joint of two slopes and onto flat ground without a stop', () => {
-    const { world } = make(['................', '................', '#...............', '#cd.............', '################'])
-    const e = world.spawn(Transform.with({ x: 10, y: 30 }), Body.with({ width: 10, height: 10, bounce: 0, friction: 0, vx: 80 }))
-    const p = new Physics()
+    const { p } = make(['................', '................', '#...............', '#cd.............', '################'])
+    const e = p.add({ x: 10, y: 30 }, { width: 10, height: 10, bounce: 0, friction: 0, vx: 80 })
     let least = Infinity
-    for (let i = 0; i < 240; i++) { p.run(world, dt); least = Math.min(least, e.get(Body).vx) }
+    for (let i = 0; i < 240; i++) { p.step(dt); least = Math.min(least, e.vx) }
     expect(least).toBeGreaterThan(70)
-    expect(e.get(Transform).x).toBeGreaterThan(160)
+    expect(e.at.x).toBeGreaterThan(160)
   })
 })
 
 describe('rays', () => {
   test('agree with a slow look at each point, on random maps', () => {
-    const random = new World({ seed: 11 })
-    const pick = (n: number) => Math.floor(random.random() * n)
+    const dice = random(11)
+    const pick = (n: number) => Math.floor(dice() * n)
     let hits = 0
     for (let round = 0; round < 40; round++) {
       const rows = Array.from({ length: 9 }, () => Array.from({ length: 12 }, () => '.....#/\\ab'[pick(10)]).join(''))
-      const { world, map } = make(rows)
-      world.query([Tiles]).count
-      const boxes = Array.from({ length: 3 }, () => ({ x: pick(240), y: pick(180), w: 6 + pick(20), h: 6 + pick(20), r: random.random() < 0.5 ? 4 + pick(12) : 0 }))
-      for (const o of boxes) world.spawn(Transform.with(o), o.r ? Body.with({ radius: o.r }) : Body.with({ width: o.w, height: o.h }))
+      const { p, map } = make(rows)
+      const boxes = Array.from({ length: 3 }, () => ({ x: pick(240), y: pick(180), w: 6 + pick(20), h: 6 + pick(20), r: dice() < 0.5 ? 4 + pick(12) : 0 }))
+      for (const o of boxes) p.add({ x: o.x, y: o.y }, o.r ? { radius: o.r } : { width: o.w, height: o.h })
       const inside = (x: number, y: number) => {
         const { column, row } = map.at(x, y), kind = map.kind(column, row)
         if (kind === 'solid') return true
@@ -167,12 +164,12 @@ describe('rays', () => {
         return boxes.some((o) => (o.r ? Math.hypot(x - o.x, y - o.y) < o.r : Math.abs(x - o.x) < o.w / 2 && Math.abs(y - o.y) < o.h / 2))
       }
       for (let i = 0; i < 60; i++) {
-        const a = { x: random.random() * 300 - 30, y: random.random() * 240 - 30 }, b = { x: random.random() * 300 - 30, y: random.random() * 240 - 30 }
+        const a = { x: dice() * 300 - 30, y: dice() * 240 - 30 }, b = { x: dice() * 300 - 30, y: dice() * 240 - 30 }
         if (inside(a.x, a.y)) continue
         const long = Math.hypot(b.x - a.x, b.y - a.y), n = Math.ceil(long * 20)
         let slow = Infinity
         for (let j = 1; j < n; j++) if (inside(a.x + (b.x - a.x) * j / n, a.y + (b.y - a.y) * j / n)) { slow = long * j / n; break }
-        const hit = ray(world, a, b)
+        const hit = p.ray(a, b)
         const { x: hx = 0, y: hy = 0 } = hit ?? {}
         if (hit) {
           hits++
@@ -191,21 +188,21 @@ describe('rays', () => {
     expect(hits).toBeGreaterThan(500)
   })
   test('layers, sensors, the one who looks, and one-way ground', () => {
-    const { world } = make(['....', '.==.', '....'])
+    const { p } = make(['....', '.==.', '....'])
     const { walls, folk } = layers('walls', 'folk')
     const [a, b] = [{ x: 5, y: 45 }, { x: 75, y: 45 }]
-    const eye = world.spawn(Transform.with(a), Body.with({ radius: 4, layer: folk }))
-    const other = world.spawn(Transform.with({ x: 40, y: 45 }), Body.with({ radius: 5, layer: folk }))
-    expect(ray(world, a, b)!.entity.is(other)).toBe(true)
-    expect(ray(world, a, b)!.distance).toBeCloseTo(30, 6)
-    expect(ray(world, b, a, { ignore: other })!.entity.is(eye)).toBe(true)
-    expect(ray(world, a, b, { hits: walls })).toBeNull()
-    other.get(Body).sensor = true
-    expect(ray(world, a, b)).toBeNull()
-    expect(ray(world, a, b, { sensors: true })).not.toBeNull()
-    expect(ray(world, { x: 30, y: 38 }, { x: 30, y: 0 })).toBeNull()
-    expect(ray(world, { x: 30, y: 0 }, { x: 30, y: 38 })!.normal).toEqual({ x: 0, y: -1 })
-    expect(ray(world, a, a)).toBeNull()
+    const eye = p.add({ ...a }, { radius: 4, layer: folk })
+    const other = p.add({ x: 40, y: 45 }, { radius: 5, layer: folk })
+    expect(p.ray(a, b)!.thing).toBe(other.at)
+    expect(p.ray(a, b)!.distance).toBeCloseTo(30, 6)
+    expect(p.ray(b, a, { ignore: other.at })!.thing).toBe(eye.at)
+    expect(p.ray(a, b, { hits: walls })).toBeNull()
+    other.sensor = true
+    expect(p.ray(a, b)).toBeNull()
+    expect(p.ray(a, b, { sensors: true })).not.toBeNull()
+    expect(p.ray({ x: 30, y: 38 }, { x: 30, y: 0 })).toBeNull()
+    expect(p.ray({ x: 30, y: 0 }, { x: 30, y: 38 })!.normal).toEqual({ x: 0, y: -1 })
+    expect(p.ray(a, a)).toBeNull()
   })
 })
 
@@ -231,10 +228,10 @@ describe('paths', () => {
     expect(path(map, a, { x: 70, y: 50 }, { size: 12 })!.at(-1)!.x).toBe(50)
   })
   test('never cut a wall, and are found whenever there is one', () => {
-    const random = new World({ seed: 3 })
+    const dice = random(3)
     let found = 0, none = 0
     for (let round = 0; round < 300; round++) {
-      const map = TileMap.fromText(Array.from({ length: 14 }, () => Array.from({ length: 18 }, () => (random.random() < 0.28 ? '#' : '.')).join('')), legend, { tileWidth: 20 })
+      const map = TileMap.fromText(Array.from({ length: 14 }, () => Array.from({ length: 18 }, () => (dice() < 0.28 ? '#' : '.')).join('')), legend, { tileWidth: 20 })
       const size = [0, 12, 20, 34][round % 4], half = size / 2 - 0.001
       const fits = (x: number, y: number) => {
         for (let r = Math.floor((y - Math.max(0, half)) / 20); r <= Math.floor((y + Math.max(0, half)) / 20); r++) for (let c = Math.floor((x - Math.max(0, half)) / 20); c <= Math.floor((x + Math.max(0, half)) / 20); c++) {
@@ -242,7 +239,7 @@ describe('paths', () => {
         }
         return true
       }
-      const place = () => { for (let i = 0; i < 500; i++) { const p = { x: random.random() * 360, y: random.random() * 280 }; if (fits(p.x, p.y)) return p } return null }
+      const place = () => { for (let i = 0; i < 500; i++) { const p = { x: dice() * 360, y: dice() * 280 }; if (fits(p.x, p.y)) return p } return null }
       const a = place(), b = place()
       if (!a || !b) continue
       // Everything that can be reached in steps of half a tile.

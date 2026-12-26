@@ -23,7 +23,9 @@ export interface PhysicsOptions {
 /** Which way the first of two bodies is pushed: `y` is -1 when it is on top. */
 export interface Normal { x: number; y: number }
 /** Which things: all of a class, those for which a function says yes, or only this one. */
-export type Which<T> = (abstract new (...args: any) => T) | ((thing: any) => boolean) | T
+export type Which = (abstract new (...args: any) => object) | ((thing: any) => boolean) | object
+/** What is found by it. */
+export type Found<W> = W extends abstract new (...args: any) => infer T ? T : W extends (thing: any) => thing is infer T ? T : W extends (thing: any) => boolean ? any : W
 type Test = (thing: unknown) => boolean
 type Tell = (a: any, b: any, normal: Normal) => void
 interface Rule { a: Test; b: Test; touch: Tell | null; part: Tell | null }
@@ -294,9 +296,9 @@ export class Physics {
    * Call `fn` when one of the first starts to touch one of the second: `physics.touch(Hero, Coin, (hero, coin) => coin.remove())`.
    * Each is a class, a function that says yes or no, or a single thing.
    */
-  touch<A, B>(first: Which<A>, second: Which<B>, fn: (a: A, b: B, normal: Normal) => void): this { this.rules.push({ a: test(first), b: test(second), touch: fn, part: null }); return this }
+  touch<A extends Which, B extends Which>(first: A, second: B, fn: (a: Found<A>, b: Found<B>, normal: Normal) => void): this { this.rules.push({ a: test(first), b: test(second), touch: fn, part: null }); return this }
   /** Call `fn` when they no longer touch. Not when one of them was removed. */
-  part<A, B>(first: Which<A>, second: Which<B>, fn: (a: A, b: B) => void): this { this.rules.push({ a: test(first), b: test(second), touch: null, part: fn }); return this }
+  part<A extends Which, B extends Which>(first: A, second: B, fn: (a: Found<A>, b: Found<B>) => void): this { this.rules.push({ a: test(first), b: test(second), touch: null, part: fn }); return this }
   /** Call `fn` when a joint had to hold more than its `breaks`. It is gone already. */
   broke(fn: (joint: AnyJoint) => void): this { this.breaks.push(fn); return this }
   /** The first thing on a straight way: can they see each other, how far is the wall? */

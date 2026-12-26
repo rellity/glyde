@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
 import { deflateSync } from 'node:zlib'
 import {
-  Audio, button, color, column, flush, input, rect, row, Scene, Shape, signal, simulate, span, stack, synth, text, Transform, tween, World, worldPlace, type UINode,
+  Audio, button, color, column, flush, Group, input, placeOf, Rect, row, Scene, signal, simulate, span, stack, synth, text, tween, type UINode,
 } from '../packages/glyde/src'
 import { Quads, STRIDE } from '../packages/glyde/src/gpu/quads'
 import { Controls } from '../packages/glyde/src/ui/controls'
@@ -14,73 +14,66 @@ import { setMeasurer } from '../packages/glyde/src/ui/text'
 
 beforeAll(() => setMeasurer({ width: (t) => t.length * 10, baseline: () => 18 }))
 
-describe('parents', () => {
+describe('things in things', () => {
   test('a child moves, turns and grows with its parent', () => {
-    const w = new World()
-    const ship = w.spawn(Transform.with({ x: 100, y: 50, rotation: Math.PI / 2, scale: 2 }))
-    const gun = ship.spawn(Transform.with({ x: 10 }))
-    const tip = gun.spawn(Transform.with({ x: 5, scale: 3 }))
-    const at = worldPlace(tip)
+    const ship = new Group({ x: 100, y: 50, rotation: Math.PI / 2, scale: 2 })
+    const gun = ship.add(new Group({ x: 10 })), tip = gun.add(new Group({ x: 5, scale: 3 }))
+    const at = placeOf(tip)
     expect(at.x).toBeCloseTo(100)
     expect(at.y).toBeCloseTo(80)
     expect(at.rotation).toBeCloseTo(Math.PI / 2)
     expect(at.scale).toBeCloseTo(6)
-    expect(tip.parent!.parent!.index).toBe(ship.index)
   })
-  test('destroying a parent takes its children, and a reused row starts without any', () => {
-    const w = new World()
-    const a = w.spawn(Transform), b = a.spawn(Transform), c = b.spawn(Transform), free = a.spawn(Transform)
-    free.attachTo(null)
-    a.destroy()
-    expect([a, b, c, free].map((e) => e.alive)).toEqual([false, false, false, true])
-    expect(w.count).toBe(1)
-    for (let i = 0; i < 5; i++) {
-      const e = w.spawn(Transform)
-      expect(e.parent).toBeNull()
-      expect(e.children).toEqual([])
-    }
-  })
-  test('an entity cannot become its own ancestor', () => {
-    const w = new World()
-    const a = w.spawn(Transform), b = a.spawn(Transform), c = b.spawn(Transform)
-    expect(() => a.attachTo(c)).toThrow()
-    expect(() => a.attachTo(a)).toThrow()
+  test('nothing can be inside itself', () => {
+    const a = new Group(), b = a.add(new Group()), c = b.add(new Group())
+    expect(() => c.add(a)).toThrow()
+    expect(() => a.add(a)).toThrow()
     expect(a.parent).toBeNull()
+  })
+  test('what is higher is drawn later, counted from the parent, and then what came later', () => {
+    class S extends Scene {
+      a = this.add(new Rect(1, 1)); low = this.add(new Rect(2, 2, '#fff', { z: -1 }))
+      b = this.add(new Rect(3, 3, '#fff', { z: 2 })); in = this.b.add(new Rect(4, 4, '#fff', { z: -3 }))
+      c = this.add(new Rect(5, 5))
+    }
+    const q = new Quads()
+    new S().paint(q, 1)
+    expect(Array.from({ length: q.count }, (_, i) => q.floats[i * STRIDE + 2] * 2)).toEqual([2, 4, 1, 5, 3])
   })
   test('children are drawn between two steps where their parent is, but never on the way to a new one', () => {
     class S extends Scene {
-      mover = this.world.spawn(Transform)
-      kid = this.mover.spawn(Transform.with({ x: 5 }), rect(2, 2, '#fff'))
-      far = this.world.spawn(Transform.with({ x: 60 }))
-      step() { this.mover.get(Transform).x += 10 }
+      mover = this.add(new Group())
+      kid = this.mover.add(new Rect(2, 2, '#fff', { x: 5 }))
+      far = this.add(new Group({ x: 60 }))
+      step() { this.mover.x += 10 }
     }
     const s = new S()
     const x = (blend: number) => { const q = new Quads(); s.paint(q, blend); return q.floats[0] }
     simulate(s, 2 / s.stepRate)
     expect(x(1)).toBeCloseTo(25)
     expect(x(0.5)).toBeCloseTo(20)
-    s.kid.attachTo(s.far)
+    s.far.add(s.kid)
     expect(x(0.5)).toBeCloseTo(65)
     expect(STRIDE).toBe(21)
   })
   test('the overlay stays with the camera', () => {
     class S extends Scene {}
     const s = new S()
-    s.overlay.spawn(Transform.with({ x: 3 }), rect(2, 2, '#fff'))
+    s.overlay.add(new Rect(2, 2, '#fff', { x: 3 }))
     s.camera.x = 400; s.camera.y = -70
     const q = new Quads()
     s.paint(q, 1)
     expect([q.floats[0], q.floats[1]]).toEqual([403, -70])
   })
   test('tween also fades colors', () => {
-    class S extends Scene { box = this.world.spawn(Transform, rect(1, 1, '#ff000000')) }
+    class S extends Scene { box = this.add(new Rect(1, 1, '#ff000000')) }
     const s = new S()
-    s.play(tween(s.box.get(Shape), { fill: '#ff0000' }, 1))
+    s.play(tween(s.box, { fill: '#ff0000' }, 1))
     simulate(s, 0.5)
-    const half = s.box.get(Shape).fill >>> 24
+    const half = color(s.box.fill) >>> 24
     expect(half).toBeGreaterThan(110); expect(half).toBeLessThan(145)
     simulate(s, 0.6)
-    expect(s.box.get(Shape).fill).toBe(color('#ff0000'))
+    expect(color(s.box.fill)).toBe(color('#ff0000'))
   })
 })
 
@@ -168,18 +161,18 @@ describe('sound', () => {
     a.music(two, { volume: 0.5 })
     expect(run(0.1)).toBeCloseTo(0.25)
   })
-  test('a sound with a place follows its entity, also after that is gone', async () => {
-    const s = await ones(1000), w = new World()
+  test('a sound with a place follows its thing, also after that is gone', async () => {
+    const s = await ones(1000)
     const m = new Mixer(), a = new Audio(m), out = new Float32Array(882)
     const hear = () => { a.follow(); for (let i = 0; i < 4; i++) m.mix(out); return [out[880], out[881]] }
-    const parent = w.spawn(Transform.with({ x: 100 }))
-    const e = parent.spawn(Transform.with({ x: -100 }))
+    const parent = new Group({ x: 100 })
+    const e = parent.add(new Group({ x: -100 }))
     const v = a.play(s, { at: e, reach: 200, loop: true })
     expect(hear()[0]).toBeCloseTo(0.5)
-    parent.get(Transform).x = 200
+    parent.x = 200
     const [left, right] = hear()
     expect([right > left * 2, right < 0.25]).toEqual([true, true])
-    parent.destroy()
+    parent.remove()
     expect(hear()[1]).toBeCloseTo(right)
     a.ear = { hear: (x, y) => ({ far: Math.hypot(x - 100, y), side: x - 100 }) }
     expect(hear()[0]).toBeCloseTo(0.5)

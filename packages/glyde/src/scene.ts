@@ -266,6 +266,7 @@ export function sceneOf(source: SceneSource): Scene {
 }
 
 /** Run a scene without a browser, for tests and tools. */
+export function simulate(source: (scene: Scene) => SceneParts, seconds: number): Scene
 export function simulate<S extends Scene>(source: S | (new () => S), seconds: number): S
 export function simulate(source: SceneSource, seconds: number): Scene
 export function simulate(source: SceneSource, seconds: number): Scene {
