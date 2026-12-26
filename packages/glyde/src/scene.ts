@@ -186,20 +186,28 @@ export class Scene {
     return at
   }
 
-  /** For the engine: what can be seen, with its height, in the order in which it is drawn. */
-  ordered(): { thing: Group; z: number; root: Group }[] {
-    const list: { thing: Group; z: number; root: Group }[] = []
+  /** Used again for each picture, because there can be thousands. */
+  private rows: { thing: Group; z: number; root: Group }[] = []
+  /** For the engine: what can be seen, with its height, in the order in which it is drawn. Only good until the next call. */
+  ordered(): readonly { thing: Group; z: number; root: Group }[] {
+    const { rows } = this
+    let count = 0
     let layered = false
     const visit = (parent: Group, above: number, root: Group | null) => {
       for (const thing of parent.children) {
         if (!thing.visible) continue
         const z = above + thing.z
-        if (thing[PAINT]) { list.push({ thing, z, root: root ?? thing }); layered ||= z !== 0 }
+        if (thing[PAINT]) {
+          const row = rows[count++]
+          if (row) { row.thing = thing; row.z = z; row.root = root ?? thing } else rows.push({ thing, z, root: root ?? thing })
+          layered ||= z !== 0
+        }
         if (thing.children.length) visit(thing, z, root ?? thing)
       }
     }
     visit(this.things, 0, null)
-    return layered ? list.sort((a, b) => a.z - b.z) : list
+    rows.length = count
+    return layered ? rows.sort((a, b) => a.z - b.z) : rows
   }
 
   /** Write everything visible. `blend` is how far we are into the next step, from 0 to 1. False if text did not fit in the atlas. */

@@ -1,4 +1,4 @@
-import { circle, column, ease, Scene, text, Transform, tween, type Script } from 'glyde'
+import { Circle, column, ease, Scene, text, tween, type Script } from 'glyde'
 import { web } from 'glyde/web'
 import { jersey, PAINT } from './look'
 
@@ -6,11 +6,11 @@ import { jersey, PAINT } from './look'
 export class Intro extends Scene {
   background = PAINT.night
   assets = [jersey]
-  private flakes = Array.from({ length: 26 }, (_, i) => this.world.spawn(Transform.with({ x: (i * 97 % 520) - 260, y: -420 - (i * 61 % 300) }), circle(1.5 + i % 3, '#f4ecdc', { z: 1 })))
+  private flakes = Array.from({ length: 26 }, (_, i) => this.add(new Circle(1.5 + i % 3, '#f4ecdc', { x: (i * 97 % 520) - 260, y: -420 - (i * 61 % 300), z: 1 })))
 
   enter() { this.play(this.show()) }
   private *show(): Script {
-    yield this.flakes.map((f, i) => { const at = f.get(Transform); return tween(at, { y: at.y + 1000, x: at.x + 40 + i % 5 * 12 }, 1.7 + i % 4 * 0.12, ease.linear) })
+    yield this.flakes.map((f, i) => tween(f, { y: f.y + 1000, x: f.x + 40 + i % 5 * 12 }, 1.7 + i % 4 * 0.12, ease.linear))
   }
 
   @web

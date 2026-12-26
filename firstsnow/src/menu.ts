@@ -1,4 +1,4 @@
-import { button, column, effect, fade, heading, isometric, Light, live, Particles, row, Scene, signal, stack, swap, text, Transform, type Child } from 'glyde'
+import { button, column, effect, fade, Group, heading, isometric, Light, live, Particles, row, Scene, signal, stack, swap, text, type Child } from 'glyde'
 import { Hunt } from './hunt'
 import { art, makeLand, PAINT } from './look'
 import { allSounds, playMusic, sound } from './sounds'
@@ -12,17 +12,17 @@ export class Menu extends Scene {
   assets = [...art, ...allSounds]
   view = isometric({ tile: TILE, width: 64, height: 32, level: 48 })
   private winter = best.peek().day > 0
-  land = makeLand({ columns: SIZE, rows: SIZE, levels: 3, size: 16, near: 2, piece: (land, part) => valley(land, part, this.winter), things: { animal: { make: (world) => world.spawn(Transform), keep: () => null } } })
+  land = makeLand({ columns: SIZE, rows: SIZE, floors: 3, size: 16, near: 2, piece: (land, part) => valley(land, part, this.winter), things: { animal: { make: () => new Group(), keep: () => null } } })
   private smoke = new Particles({ life: [3, 5], speed: [8, 16], angle: -0.6, spread: 0.6, size: [5, 8], sizeTo: [18, 30], up: 150, rise: [14, 22], colors: ['#c8c8c850', '#c8c8c830', '#c8c8c800'] })
   private flakes = new Particles({ life: 4, speed: [5, 30], size: [1.5, 3], up: [140, 220], rise: [-56, -44], colors: ['#ffffff'], limit: 1200 })
-  systems = [this.smoke, this.flakes]
   private page = signal<'main' | 'options' | 'keys'>('main')
   private done = () => {}
   private get tall() { return this.camera.height > this.camera.width }
 
   enter() {
+    this.add(this.smoke); this.add(this.flakes)
     this.land.sky = this.winter ? '#6c7cb0' : '#5c659c'
-    const lamp = (x: number, y: number, radius: number, color: number) => this.world.spawn(Transform.with({ x: x * TILE, y: y * TILE }), Light.with({ radius, color }))
+    const lamp = (x: number, y: number, radius: number, color: number) => this.add(new Light({ x: x * TILE, y: y * TILE, radius, color }))
     lamp(STOVE.column + 0.5, STOVE.row + 1.3, 220, 0xff4a9cff)
     lamp(98.5, 87.9, 190, 0xff6ab8ff)
     lamp(SMOKEHOUSE.column + 1, SMOKEHOUSE.row + 2.4, 80, 0xff3a80ff)

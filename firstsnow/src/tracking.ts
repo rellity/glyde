@@ -1,13 +1,13 @@
 // What animals leave behind, and what a hunter can read in it.
 
-import { facing, signal, Sprite, Transform, type Entity } from 'glyde'
+import { facing, signal, Sprite } from 'glyde'
 import type { Animal, Beast } from './animals'
 import type { Hunt } from './hunt'
 import { small, SMALL } from './look'
 import { DAY } from './store'
 
 export type Sign = 'print' | 'droppings' | 'twig' | 'tuft'
-interface Mark { entity: Entity; by: number; kind: Animal; sign: Sign; x: number; y: number; way: number; born: number }
+interface Mark { sprite: Sprite; by: number; kind: Animal; sign: Sign; x: number; y: number; way: number; born: number }
 /** After so many seconds, the wind has covered them. */
 const GONE = 190
 const LIMIT = 1100
@@ -29,18 +29,18 @@ export class Tracks {
   add(b: Beast, x: number, y: number, way: number, before = 0, sign: Sign = 'print'): void {
     const { hunt, marks } = this
     const frame = sign === 'print' ? SMALL.print + FEET[b.kind] * 8 + facing(way, 8) : SMALL.sign + (sign === 'droppings' ? 0 : sign === 'twig' ? 1 : 2)
-    const entity = hunt.world.spawn(Transform.with({ x, y }), Sprite.with({ sheet: small, frame, z: -1, anchorY: sign === 'print' ? 0.5 : 0.62 }))
-    const mark = { entity, by: b.id, kind: b.kind, sign, x, y, way, born: hunt.clock - before }
+    const sprite = hunt.add(new Sprite(small, { x, y, z: -1, frame, anchorY: sign === 'print' ? 0.5 : 0.62 }))
+    const mark = { sprite, by: b.id, kind: b.kind, sign, x, y, way, born: hunt.clock - before }
     this.paint(mark)
     marks.push(mark)
-    if (marks.length > LIMIT) marks.shift()!.entity.destroy()
+    if (marks.length > LIMIT) marks.shift()!.sprite.remove()
   }
 
   /** Where an animal came from before anybody was here to see it. A trail that leads to it. */
   past(b: Beast): void {
     if (b.kind === 'duck') return
     const { hunt } = this, { land } = hunt, step = b.kind === 'rabbit' ? 26 : 38
-    let { x, y } = b.at, way = b.looks + Math.PI
+    let { x, y } = b, way = b.looks + Math.PI
     for (let i = 1; i <= (b.kind === 'rabbit' ? 9 : 22); i++) {
       way += (hunt.chance() - 0.5) * 0.8
       const turn = [0, 0.7, -0.7, 1.4, -1.4].find((t) => !land.blocks(x + Math.cos(way + t) * step, y + Math.sin(way + t) * step))
@@ -82,10 +82,10 @@ export class Tracks {
   /** A few times per second. */
   update(): void {
     const { hunt } = this, now = this.following.peek(), old = this.marks.length
-    this.marks = this.marks.filter((m) => hunt.clock - m.born < GONE || (m.entity.destroy(), false))
+    this.marks = this.marks.filter((m) => hunt.clock - m.born < GONE || (m.sprite.remove(), false))
     if (hunt.steps % 120 < 12 || this.marks.length < old) for (const m of this.marks) this.paint(m)
     if (!now) return
-    const { x, y } = hunt.hero.at
+    const { x, y } = hunt.hero
     let last: Mark | null = null, least = Infinity
     for (const m of this.marks) if (m.by === now.id) {
       const far = Math.hypot(m.x - x, m.y - y)
@@ -94,14 +94,14 @@ export class Tracks {
       if (far < 90 && (!last || m.born > last.born)) last = m
     }
     if (least > 900) { this.forget(); hunt.say('The tracks end here.'); return }
-    const beast = hunt.beasts.find((b) => b.id === now.id), seen = beast && hunt.land.sees(beast.at) > 0.5 && Math.hypot(beast.at.x - x, beast.at.y - y) < 420
+    const beast = hunt.beasts.find((b) => b.id === now.id), seen = beast && hunt.land.sees(beast) > 0.5 && Math.hypot(beast.x - x, beast.y - y) < 420
     const text = seen ? 'in sight' : last ? ago(hunt.clock - last.born) : 'lost, look around'
-    const way = facing((seen ? Math.atan2(beast.at.y - y, beast.at.x - x) : last?.way ?? 0) , 16)
+    const way = facing((seen ? Math.atan2(beast.y - y, beast.x - x) : last?.way ?? 0) , 16)
     if (text !== now.text || way !== now.way) this.following.value = { ...now, text, way: seen || last ? way : -1 }
   }
 
   private paint(m: Mark): void {
-    const age = (this.hunt.clock - m.born) / GONE, mine = this.following.peek()?.id === m.by, sprite = m.entity.get(Sprite)
+    const age = (this.hunt.clock - m.born) / GONE, mine = this.following.peek()?.id === m.by, { sprite } = m
     const strong = Math.round(255 * Math.max(0.15, mine ? 1 - age * 0.4 : 0.8 - age * 0.7))
     sprite.tint = (strong * 0x1000000 + 0xffffff) >>> 0
     // Gold, and those that are newer shine more.

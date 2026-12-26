@@ -1,5 +1,5 @@
 // A piece of land with a house, for tests/iso.mjs.
-import { Body, facing, hash, isometric, Light, noise, Physics, Scene, Seen, Sprite, Transform, type Game, type Pointer } from 'glyde'
+import { facing, hash, isometric, Light, noise, Physics, Scene, Sprite, type Game, type Pointer } from 'glyde'
 import deer from '../../../firstsnow/art/deer.aseprite'
 import hunter from '../../../firstsnow/art/hunter.aseprite'
 import { hide, house } from '../../../firstsnow/src/build'
@@ -9,9 +9,10 @@ export class Place extends Scene {
   assets = [...landSheets, hunter.sheet, deer.sheet]
   background = '#1b2330' as const
   view = isometric({ tile: 32, width: 64, height: 32, level: 48 })
-  land = makeLand({ columns: 40, rows: 40, levels: 3 })
-  systems = [new Physics({ gravity: { x: 0, y: 0 } })]
-  hero = this.world.spawn(Transform.with({ x: 20.5 * 32, y: 24 * 32 }), Body.with({ radius: 8 }), Sprite.with({ sheet: hunter.sheet, anchorY: 58 / 72 }))
+  land = makeLand({ columns: 40, rows: 40, floors: 3 })
+  physics = new Physics({ gravity: { x: 0, y: 0 } })
+  hero = this.add(new Sprite(hunter.sheet, { x: 20.5 * 32, y: 24 * 32, anchorY: 58 / 72 }))
+  body = this.physics.add(this.hero, { radius: 8 })
   angle = 0.9
   want = { x: 0, y: 0 }
   time = 0
@@ -28,29 +29,35 @@ export class Place extends Scene {
     land.setOpen(20, 20, 'south', true)
     land.wall(20, 15, 'west', 'logs').wall(20, 16, 'west', 'door').wall(20, 17, 'west', 'logs').wall(17, 18, 'north', 'logs').wall(18, 18, 'north', 'logs').wall(19, 18, 'north', 'logs')
     land.stairs(17, 20, 'north', 'stairs').put(21, 15, 'cupboard', { way: 'south' }).put(22, 17, 'table').put(18, 15, 'stove').put(22, 20, 'chest', { way: 'west' })
-    land.put(18, 15, 'bed', { level: 1 })
+    land.put(18, 15, 'bed', { floor: 1 })
     hide(land, 26, 24)
     land.put(24, 18, 'smokehouse').put(15, 22, 'woodpile').put(14, 19, 'well')
-    for (const [x, y] of [[25, 26], [27, 28], [16, 27]]) this.world.spawn(Transform.with({ x: x * 32, y: y * 32 }), Body.with({ radius: 9 }), Seen, Sprite.with({ sheet: deer.sheet, frame: deer.clips['idle-1'].frames[0], anchorY: 58 / 76 }))
+    for (const [x, y] of [[25, 26], [27, 28], [16, 27]]) {
+      const one = this.add(new Sprite(deer.sheet, { x: x * 32, y: y * 32, frame: deer.clips['idle-1'].frames[0], anchorY: 58 / 76 }))
+      this.physics.add(one, { radius: 9 })
+      land.hideUnseen(one)
+    }
     land.follow = this.hero
+    land.physics = this.physics
     this.camera.follow(this.hero, { smooth: 0.1 })
     this.camera.zoom = 1
   }
   pointerMove(p: Pointer) { this.mouse = p }
   step(dt: number) {
-    const b = this.hero.get(Body), { want } = this
-    b.vx = want.x * 90; b.vy = want.y * 90
+    const { want, body } = this
+    this.physics.step(dt)
+    body.vx = want.x * 90; body.vy = want.y * 90
     this.time += dt
     if (want.x || want.y) this.angle = Math.atan2(want.y, want.x)
     const clip = hunter.clips[`${want.x || want.y ? 'walk' : 'idle'}-${facing(this.angle)}`]
-    this.hero.get(Sprite).frame = clip.frames[Math.floor(this.time * 10) % clip.frames.length]
+    this.hero.frame = clip.frames[Math.floor(this.time * 10) % clip.frames.length]
     if (this.land.sight) this.land.sight.looks = this.angle
   }
   /** Evening, with a lamp and only what the hunter sees. */
   dark() {
     this.land.sky = '#5a6cab'
-    this.hero.add(Light.with({ radius: 190, color: 0xff7ac0ff }))
-    this.world.spawn(Transform.with({ x: 18.5 * 32, y: 16.4 * 32 }), Light.with({ radius: 150, color: 0xff3c8cff }))
+    this.hero.add(new Light({ radius: 190, color: 0xff7ac0ff }))
+    this.add(new Light({ x: 18.5 * 32, y: 16.4 * 32, radius: 150, color: 0xff3c8cff }))
     this.land.sight = { from: this.hero, looks: this.angle }
   }
 }

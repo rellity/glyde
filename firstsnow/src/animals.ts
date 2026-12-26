@@ -1,6 +1,6 @@
 // Animals, and what they notice.
 
-import { Body, clamp, Component, facing, ray, Seen, Sprite, Transform, type Aseprite, type Entity } from 'glyde'
+import { clamp, facing, Sprite, type Aseprite, type Body } from 'glyde'
 import type { Hunt } from './hunt'
 import { bear, boar, deer, duck, fox, rabbit, raccoon, small, SMALL, stag, wolf } from './look'
 import { herds, river, TILE } from './valley'
@@ -33,14 +33,11 @@ export const nature: Record<Animal, Nature> = {
 type Mood = 'graze' | 'walk' | 'sleep' | 'alert' | 'warn' | 'flee' | 'charge' | 'fall' | 'eat'
 export interface AnimalData { x: number; y: number; kind: Animal; herd?: number; health?: number; hurt?: boolean; /** The same for as long as it lives, for its tracks. */ id?: number }
 
-/** So that the land can find the animal of an entity again. */
-export const Wild = new Component({ beast: null as Beast | null })
-
 const turn = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from))
 
-export class Beast {
+export class Beast extends Sprite {
   readonly nature: Nature
-  readonly entity: Entity
+  readonly body: Body
   mood: Mood = 'graze'
   looks: number
   /** How sure it is that somebody is there. From 1 on it runs. */
@@ -51,7 +48,7 @@ export class Beast {
   /** Ducks can. */
   private flies: boolean
   private home: { x: number; y: number }
-  private shade: Entity
+  private shade: Sprite
   private left = 0
   private goal: { x: number; y: number; food?: boolean } | null = null
   private clock = 0
@@ -60,7 +57,9 @@ export class Beast {
   private last = { x: 0, y: 0 }
 
   constructor(private hunt: Hunt, readonly kind: Animal, readonly herd: number, { x, y, health, hurt = false, id }: AnimalData) {
-    const n = (this.nature = nature[kind])
+    const n = nature[kind]
+    super(n.file.sheet, { x, y, anchorY: n.anchor })
+    this.nature = n
     this.health = health ?? n.health
     this.hurt = hurt
     this.flies = kind === 'duck'
@@ -69,22 +68,27 @@ export class Beast {
     this.looks = hunt.chance() * Math.PI * 2
     this.clock = hunt.chance() * 10
     this.left = hunt.chance() * 4
-    this.entity = hunt.world.spawn(Transform.with({ x, y }), Body.with({ radius: n.radius, mass: 1, bounce: 0, layer: hunt.layers.animal, hits: this.flies ? 0 : 1 | hunt.layers.animal }), Seen, Wild.with({ beast: this }), Sprite.with({ sheet: n.file.sheet, anchorY: n.anchor }))
-    this.shade = this.entity.spawn(Transform.with({ scale: kind === 'bear' ? 1.35 : 1 }), Sprite.with({ sheet: small, frame: n.shadow, z: -1 }))
+    this.body = hunt.physics.add(hunt.add(this), { radius: n.radius, mass: 1, bounce: 0, layer: hunt.layers.animal, hits: this.flies ? 0 : 1 | hunt.layers.animal })
+    hunt.land.hideUnseen(this)
+    hunt.beasts.push(this)
+    this.shade = this.add(new Sprite(small, { scale: kind === 'bear' ? 1.35 : 1, frame: n.shadow, z: -1 }))
     this.last = { x, y }
     // Not of each one in a herd, or nobody could read them.
     if (id === undefined && (herd < 0 || hunt.chance() < 0.5)) hunt.tracks.past(this)
   }
-  get at() { return this.entity.get(Transform) }
+  override remove(): void {
+    super.remove()
+    this.hunt.beasts = this.hunt.beasts.filter((b) => b !== this)
+  }
   /** Does it know that somebody is there? */
   get wary(): boolean { return this.mood === 'alert' || this.mood === 'flee' || this.mood === 'charge' || this.mood === 'warn' }
 
   step(dt: number): void {
-    const { hunt, nature: n } = this, body = this.entity.get(Body), { x, y } = this.at
+    const { hunt, nature: n, body, x, y } = this
     this.clock += dt
     this.left -= dt
     const speed = Math.hypot(body.vx, body.vy)
-    if (this.mood === 'fall') { body.vx = body.vy = 0; this.at.up = Math.max(0, this.at.up - dt * 160); this.shade.get(Transform).up = -this.at.up; if (this.left <= 0 && this.at.up === 0) hunt.fallen(this); else this.show('sleep'); return }
+    if (this.mood === 'fall') { body.vx = body.vy = 0; this.up = Math.max(0, this.up - dt * 160); this.shade.up = -this.up; if (this.left <= 0 && this.up === 0) hunt.fallen(this); else this.show('sleep'); return }
 
     if (this.mood !== 'flee' && this.mood !== 'charge' && this.mood !== 'warn') this.sense(dt)
     let fast = 0, way = this.looks
@@ -96,7 +100,7 @@ export class Beast {
         if (this.left <= 0) this.rest()
         break
       case 'alert': {
-        const h = hunt.hero.at
+        const h = hunt.hero
         way = Math.atan2(h.y - y, h.x - x)
         if (this.left <= 0 && this.fear < 0.3) { this.mood = 'graze'; this.left = 2 + hunt.chance() * 3 }
         break
@@ -106,10 +110,10 @@ export class Beast {
         break
       // Bears say first that somebody is too close.
       case 'warn': {
-        const h = hunt.hero.at, far = Math.hypot(h.x - x, h.y - y)
+        const h = hunt.hero, far = Math.hypot(h.x - x, h.y - y)
         way = Math.atan2(h.y - y, h.x - x)
         if (this.left > 0) break
-        if (far < 185 && hunt.hero.level === 0) this.charge(4.5)
+        if (far < 185 && hunt.hero.onFloor === 0) this.charge(4.5)
         else { this.mood = 'alert'; this.left = 2; this.fear = 0.6 }
         break
       }
@@ -123,7 +127,7 @@ export class Beast {
         break
       }
       case 'flee': {
-        const h = hunt.hero.at
+        const h = hunt.hero
         const away = Math.atan2(y - h.y, x - h.x)
         way = this.goal ? Math.atan2(this.goal.y - y, this.goal.x - x) : away
         // Not in a straight line, as rabbits do.
@@ -137,18 +141,18 @@ export class Beast {
         break
       }
       case 'charge': {
-        const h = hunt.hero.at
+        const h = hunt.hero
         way = Math.atan2(h.y - y, h.x - x)
         fast = n.run * 0.95
-        if (hunt.hero.level === 0 && Math.hypot(h.x - x, h.y - y) < 13 + n.radius) { hunt.knocked(this); this.run(3) }
-        else if (this.left <= 0 || hunt.hero.level > 0 || (this.kind === 'wolf' && hunt.hero.lantern)) this.run(5)
+        if (hunt.hero.onFloor === 0 && Math.hypot(h.x - x, h.y - y) < 13 + n.radius) { hunt.knocked(this); this.run(3) }
+        else if (this.left <= 0 || hunt.hero.onFloor > 0 || (this.kind === 'wolf' && hunt.hero.lantern)) this.run(5)
         break
       }
     }
     if (this.flies) {
       const high = this.mood === 'flee' ? Math.min(56, (Math.hypot(this.home.x - x, this.home.y - y)) * 0.5 + 6) : 0
-      this.at.up += clamp(high - this.at.up, -dt * 50, dt * 70)
-      this.shade.get(Transform).up = -this.at.up
+      this.up += clamp(high - this.up, -dt * 50, dt * 70)
+      this.shade.up = -this.up
     } else if (fast) way = this.around(way, fast > 60 ? 46 : 26)
     this.looks += turn(this.looks, way) * Math.min(1, dt * (fast > 60 ? 9 : 4))
     const push = Math.min(1, dt * (fast > 60 ? 8 : 5))
@@ -157,16 +161,16 @@ export class Beast {
     this.stride += speed * dt
     // Those of a hurt one are close together, and easy to follow.
     if (Math.hypot(x - this.last.x, y - this.last.y) > (this.hurt ? 20 : 34)) { this.last = { x, y }; if (!this.flies) hunt.tracks.add(this, x, y, this.looks) }
-    this.show(this.at.up > 3 || speed > 70 ? 'run' : speed > 8 ? 'walk' : this.mood === 'sleep' ? 'sleep' : this.mood === 'alert' || this.mood === 'warn' ? 'alert' : this.mood === 'eat' ? 'graze' : this.mood === 'graze' && this.left % 9 > 2.5 ? 'graze' : 'idle')
+    this.show(this.up > 3 || speed > 70 ? 'run' : speed > 8 ? 'walk' : this.mood === 'sleep' ? 'sleep' : this.mood === 'alert' || this.mood === 'warn' ? 'alert' : this.mood === 'eat' ? 'graze' : this.mood === 'graze' && this.left % 9 > 2.5 ? 'graze' : 'idle')
   }
 
   /** What to do next, when nothing disturbs it. It depends on the hour. */
   private rest(): void {
-    const { hunt } = this, { x, y } = this.at, hour = hunt.hour
+    const { hunt, x, y } = this, hour = hunt.hour
     const dice = hunt.chance()
     // These two are up at night, and look for what others have.
     const thief = this.kind === 'fox' || this.kind === 'raccoon'
-    const food = thief && hunt.food(this.at, this.kind === 'raccoon' && hunt.dark > 0.4)
+    const food = thief && hunt.food(this, this.kind === 'raccoon' && hunt.dark > 0.4)
     if (food) { this.mood = 'walk'; this.left = 30; this.goal = { ...food, food: true }; return }
     const night = (hour > 21 || hour < 6.5) !== (thief || this.kind === 'wolf')
     if (night ? dice < 0.85 : hour > 12 && hour < 15 && dice < 0.3) { this.mood = 'sleep'; this.left = 10 + hunt.chance() * 15; return }
@@ -186,7 +190,7 @@ export class Beast {
 
   /** Turn aside before something that is in the way. */
   private around(way: number, ahead: number): number {
-    const { land } = this.hunt, { x, y } = this.at
+    const { x, y } = this, { land } = this.hunt
     const free = (a: number) => !land.blocks(x + Math.cos(a) * ahead, y + Math.sin(a) * ahead) && !land.blocks(x + Math.cos(a) * ahead * 0.5, y + Math.sin(a) * ahead * 0.5)
     if (free(way)) return way
     for (const off of [0.5, 1, 1.5, 2.1, 2.7]) for (const side of [this.side, -this.side]) if (free(way + off * side)) { this.side = side; return way + off * side }
@@ -195,13 +199,13 @@ export class Beast {
 
   /** Ears, nose and eyes. */
   private sense(dt: number): void {
-    const { hunt, nature: n } = this, { hero, wind } = hunt, { x, y } = this.at
-    const dx = hero.at.x - x, dy = hero.at.y - y, far = Math.hypot(dx, dy)
+    const { hunt, nature: n, x, y } = this, { hero, wind } = hunt
+    const dx = hero.x - x, dy = hero.y - y, far = Math.hypot(dx, dy)
     if (far > 560 || hunt.over) { this.fear = Math.max(0, this.fear - dt * 0.12); return }
     const asleep = this.mood === 'sleep'
     let much = 0
     // Up in a hide, nothing smells or hears anybody.
-    if (hero.level === 0) {
+    if (hero.onFloor === 0) {
       const loud = hero.noise * n.ears * (asleep ? 0.7 : 1)
       if (far < loud) much += (1 - far / loud) * 2.2 + 0.25
       // The wind blows from the hunter to here.
@@ -210,22 +214,22 @@ export class Beast {
       if (down > 0.55 && far < reach) much += (1 - far / reach) * (down - 0.4) * 1.5
       const off = Math.abs(turn(this.looks, Math.atan2(dy, dx)))
       const shows = (hero.moving ? 270 : 150) * (hero.low ? 0.5 : 1) * (hero.hidden ? 0.5 : 1) * n.eyes * (hero.lantern ? 1.5 : hunt.dark > 0.6 ? 0.6 : 1)
-      if (!asleep && off < 1.35 && far < shows && !ray(hunt.world, this.at, hero.at, { hits: 1 })) much += (1 - far / shows) * 2 + 0.2
+      if (!asleep && off < 1.35 && far < shows && !hunt.physics.ray(this, hero, { hits: 1 })) much += (1 - far / shows) * 2 + 0.2
     }
     this.fear = clamp(this.fear + (much > 0 ? much * dt : -dt * 0.14), 0, 1.2)
     if (this.fear >= 1) this.startle()
-    else if (this.fear > 0.4 && this.mood !== 'alert') { this.mood = 'alert'; this.left = 2.5; if (hunt.land.sees(this.at) > 0.3) hunt.sound('hush', { at: this.at, reach: 500 }) } else if (this.mood === 'alert' && much > 0) this.left = 1.5
+    else if (this.fear > 0.4 && this.mood !== 'alert') { this.mood = 'alert'; this.left = 2.5; if (hunt.land.sees(this) > 0.3) hunt.sound('hush', { at: this, reach: 500 }) } else if (this.mood === 'alert' && much > 0) this.left = 1.5
   }
 
   /** It has had enough. */
   startle(): void {
     if (this.mood === 'flee' || this.mood === 'charge' || this.mood === 'fall') return
     const { hunt } = this, h = hunt.hero
-    const far = h.level === 0 ? Math.hypot(h.at.x - this.at.x, h.at.y - this.at.y) : Infinity
+    const far = h.onFloor === 0 ? Math.hypot(h.x - this.x, h.y - this.y) : Infinity
     // Not all of them are afraid.
     if ((this.kind === 'boar' || this.kind === 'bear') && this.hurt && far < 320) return this.charge(this.kind === 'bear' ? 6 : 4)
     if (this.kind === 'bear' && far < 210) {
-      if (this.mood !== 'warn') { this.mood = 'warn'; this.left = 1.5; hunt.sound('roar', { at: this.at, reach: 900 }); hunt.warned() }
+      if (this.mood !== 'warn') { this.mood = 'warn'; this.left = 1.5; hunt.sound('roar', { at: this, reach: 900 }); hunt.warned() }
       return
     }
     // Fire keeps wolves away, and by day they keep away themselves.
@@ -235,7 +239,7 @@ export class Beast {
   }
   private charge(seconds: number): void {
     this.mood = 'charge'; this.left = seconds
-    this.hunt.sound(this.kind === 'wolf' ? 'growl' : this.kind === 'bear' ? 'roar' : 'grunt', { at: this.at, reach: 800 })
+    this.hunt.sound(this.kind === 'wolf' ? 'growl' : this.kind === 'bear' ? 'roar' : 'grunt', { at: this, reach: 800 })
   }
   /** A shot, or something else that nobody stays for. */
   flee(): void { if (this.mood !== 'fall' && this.mood !== 'flee' && !(this.hurt && this.mood === 'charge')) this.run(4.5 + this.hunt.chance() * 2) }
@@ -257,7 +261,7 @@ export class Beast {
   private show(name: string): void {
     const { frames } = this.nature.file.clips[`${name}-${facing(this.looks)}`]
     const i = name === 'walk' || name === 'run' ? this.stride / (this.flies && name === 'run' ? 12 : name === 'run' ? (this.kind === 'rabbit' ? 11 : 13) : this.kind === 'rabbit' ? 5 : 7) : this.clock * (name === 'graze' ? 2.4 : 1.1)
-    this.entity.get(Sprite).frame = frames[Math.floor(i) % frames.length]
+    this.frame = frames[Math.floor(i) % frames.length]
   }
 }
 

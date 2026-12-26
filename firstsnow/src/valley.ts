@@ -97,7 +97,7 @@ export function home(land: Land): void {
   for (let r = 0; r < 7; r++) for (let c = 0; c < 7; c++) if (c === 6 || r === 6) land.put(column + c, row + r, null)
   land.stairs(column, row + 4, 'north', 'stairs')
   land.put(STOVE.column, STOVE.row, 'stove').put(column + 3, row, 'cupboard', { way: 'south' }).put(column + 5, row + 3, 'table').put(column + 4, row + 3, 'chair', { way: 'east' })
-  land.put(BED.column, BED.row, 'bed', { level: 1 }).put(column + 5, row, 'chest', { way: 'south', level: 1 }).put(column + 5, row + 5, 'barrel', { level: 1 })
+  land.put(BED.column, BED.row, 'bed', { floor: 1 }).put(column + 5, row, 'chest', { way: 'south', floor: 1 }).put(column + 5, row + 5, 'barrel', { floor: 1 })
   land.put(SMOKEHOUSE.column, SMOKEHOUSE.row, 'smokehouse').put(column - 2, row + 3, 'woodpile').put(column - 2, row + 4, 'woodpile').put(column - 3, row + 1, 'well').put(column + 5, row + 7, 'lampLit')
   for (let c = 0; c < 4; c++) land.wall(SMOKEHOUSE.column + c - 1, SMOKEHOUSE.row - 3, 'north', 'fence')
 }

@@ -23,8 +23,8 @@ export function house(land: Land, { column, row, width, depth, floors = 1, doors
   const half = depth / 2
   for (let c = 0; c < width; c++) for (let k = 0; k < half; k++) {
     const end = c === width - 1 ? 'end' : ''
-    land.put(column + c, row + k, `north${k}${end}`, { level: floors })
-    land.put(column + c, row + depth - 1 - k, `south${k}${end}`, { level: floors })
+    land.put(column + c, row + k, `north${k}${end}`, { floor: floors })
+    land.put(column + c, row + depth - 1 - k, `south${k}${end}`, { floor: floors })
   }
 }
 

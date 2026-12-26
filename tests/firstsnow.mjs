@@ -33,8 +33,8 @@ const hunting = (page, forest) => until(page, (f) => game.scene.constructor.name
 /** Puts them on a tile, and moves the clock by hand so that pictures do not depend on this machine. */
 const put = (page, column, row, seconds = 0.5) => page.evaluate(([c, r, s]) => {
   const { scene } = game
-  Object.assign(scene.hero.at, { x: c * 32, y: r * 32 })
-  Object.assign(scene.camera, { x: scene.hero.at.x, y: scene.hero.at.y })
+  Object.assign(scene.hero, { x: c * 32, y: r * 32 })
+  Object.assign(scene.camera, { x: scene.hero.x, y: scene.hero.y })
   for (let i = 0; i < s * 120; i++) scene.tick()
 }, [column, row, seconds])
 const pass = (page, seconds) => page.evaluate((s) => { for (let i = 0; i < s * 120; i++) game.scene.tick() }, seconds)
@@ -42,12 +42,12 @@ const pass = (page, seconds) => page.evaluate((s) => { for (let i = 0; i < s * 1
 const only = (page, kind) => page.evaluate((kind) => {
   const { scene } = game
   scene.message.value = ''
-  for (const b of scene.beasts) b.entity.destroy()
+  for (const b of scene.beasts) b.remove()
   scene.land.add('animal', { x: 77 * 32, y: 91 * 32, kind })
   const [b] = scene.beasts
   Object.assign(b, { looks: -2.4, left: 99 })
   for (let i = 0; i < 2; i++) scene.tick()
-  return scene.camera.toScreen(b.at.x, b.at.y)
+  return scene.camera.toScreen(b.x, b.y)
 }, kind)
 
 async function wide() {
@@ -59,9 +59,9 @@ async function wide() {
   await button(page, 'Go hunting').click()
   check(await hunting(page, false), 'the game starts')
   await shot(page, 'start')
-  const x = await page.evaluate(() => game.scene.hero.at.x)
+  const x = await page.evaluate(() => game.scene.hero.x)
   await page.keyboard.down('KeyD')
-  check(await until(page, (v) => game.scene.hero.at.x > v + 20, x), 'D walks to the right of the screen')
+  check(await until(page, (v) => game.scene.hero.x > v + 20, x), 'D walks to the right of the screen')
   await page.keyboard.up('KeyD')
 
   await put(page, 81, 94)
@@ -90,7 +90,7 @@ async function wide() {
   check(await until(page, () => game.scene.meat.value === 10), 'and has the meat')
 
   await only(page, 'bear')
-  await page.evaluate(() => { const { scene } = game, [b] = scene.beasts, mine = scene.tracks.marks.filter((m) => m.by === b.id).sort((a, c) => a.born - c.born); Object.assign(scene.hero.at, { x: mine[0].x, y: mine[0].y }); Object.assign(scene.camera, { x: scene.hero.at.x, y: scene.hero.at.y }); for (let i = 0; i < 30; i++) scene.tick() })
+  await page.evaluate(() => { const { scene } = game, [b] = scene.beasts, mine = scene.tracks.marks.filter((m) => m.by === b.id).sort((a, c) => a.born - c.born); Object.assign(scene.hero, { x: mine[0].x, y: mine[0].y }); Object.assign(scene.camera, { x: scene.hero.x, y: scene.hero.y }); for (let i = 0; i < 30; i++) scene.tick() })
   check(await seen(page, 'E Read the tracks'), 'tracks can be read')
   await page.keyboard.press('KeyE')
   check(await seen(page, /of a bear, .* old/), 'and tell what it was, and when')
@@ -107,7 +107,7 @@ async function wide() {
   await page.evaluate(() => { game.scene.land.setOpen(96, 85, 'south', true) })
   await put(page, 96.5, 83)
   await shot(page, 'inside')
-  await page.evaluate(() => { game.scene.hero.at.level = 1 })
+  await page.evaluate(() => { game.scene.hero.floor = 1 })
   await put(page, 95.6, 81.2)
   check(await seen(page, 'E Sleep until morning'), 'the bed is in the loft')
   await shot(page, 'loft')
@@ -160,10 +160,10 @@ async function phone() {
   await shot(page, 'phone')
   const cdp = await page.context().newCDPSession(page)
   const touch = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints })
-  const y = await page.evaluate(() => game.scene.hero.at.y)
+  const y = await page.evaluate(() => game.scene.hero.y)
   await touch('touchStart', { x: 90, y: 620, id: 1 })
   await touch('touchMove', { x: 90, y: 670, id: 1 })
-  check(await until(page, (v) => game.scene.hero.at.y > v + 15, y), 'sliding a finger walks')
+  check(await until(page, (v) => game.scene.hero.y > v + 15, y), 'sliding a finger walks')
   await touch('touchEnd')
   check(await until(page, () => !game.scene.input.down('StickDown')), 'letting go stops')
   await button(page, 'Swap').tap()

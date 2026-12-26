@@ -1,7 +1,7 @@
 // The game: four days in the valley.
 
-import { animate, Body, clamp, Component, fade, facing, layers, Light, noise, Particles, Physics, rgb, Scene, signal, Sprite, Transform, isometric, lens, World, type Entity, type Land, type PlayOptions, type Script, rect, Shape, alpha, line } from 'glyde'
-import { Beast, herdGoal, nature, type Animal, type AnimalData, Wild } from './animals'
+import { alpha, clamp, fade, facing, isometric, layers, lens, Light, Line, noise, Particles, Physics, random, Rect, rgb, Scene, signal, Sprite, type Land, type PlayOptions, type Script, type Sheet, type SpriteOptions } from 'glyde'
+import { Beast, herdGoal, nature, type Animal, type AnimalData } from './animals'
 import { Forest, WIDE } from './forest'
 import { Hunter, type Gun } from './hero'
 import { art, makeLand, PAINT, small, SMALL } from './look'
@@ -12,8 +12,19 @@ import { Screen, Stick } from './ui'
 import { BED, DOORSTEP, GATE, hourOf, huts, nameOf, SIZE, skyAt, SMOKEHOUSE, STOVE, TILE, valley } from './valley'
 
 /** What lies around, and can be picked up. */
-export const Lying = new Component({ what: 'arrow' as 'arrow' | 'bundle' | 'carcass', meat: 0, done: 0, kind: 'deer' as Animal, frame: 0 })
-interface Flight { entity: Entity; x: number; y: number; high: number; vx: number; vy: number; rise: number; damage: number; left: number }
+export class Lying extends Sprite {
+  /** Of a carcass: how much of the work on it is done, from 0 to 1. */
+  done = 0
+  constructor(private hunt: Hunt, readonly what: 'arrow' | 'bundle' | 'carcass', sheet: Sheet, options: SpriteOptions, /** Where it points, as one of eight. */ readonly way = 0, readonly kind: Animal = 'deer', public meat = 0) {
+    super(sheet, options)
+    hunt.lying.push(this)
+  }
+  override remove(): void {
+    super.remove()
+    this.hunt.lying = this.hunt.lying.filter((o) => o !== this)
+  }
+}
+interface Flight { arrow: Sprite; x: number; y: number; high: number; vx: number; vy: number; rise: number; damage: number; left: number }
 const FALL = 220
 /** Arrows that fit into the quiver. */
 const QUIVER = 14
@@ -42,36 +53,39 @@ export class Hunt extends Scene {
   private flash = new Particles({ life: [0.05, 0.12], speed: [60, 260], spread: 0.5, size: [3, 6], sizeTo: 1, drag: 6, up: 18, colors: ['#fff6d8', '#ffc85a', '#ff8a2a00'], glow: true })
   private powder = new Particles({ life: [0.7, 1.6], speed: [14, 80], spread: 0.6, size: [4, 7], sizeTo: [12, 20], drag: 4, up: 18, rise: [4, 14], colors: ['#d8d4cc90', '#c8c4bc50', '#c8c4bc00'] })
   private mist = new Particles({ life: [7, 11], speed: [6, 16], spread: 0.6, size: [60, 110], sizeTo: [110, 170], up: [2, 26], colors: ['#b8c4d000', '#b8c4d016', '#b8c4d012', '#b8c4d000'], limit: 60 })
-  systems = [new Physics({ gravity: { x: 0, y: 0 }, substeps: 1 }), animate, this.leaves, this.drift, this.breath, this.snow, this.smoke, this.flash, this.powder, this.mist]
+  readonly physics = new Physics({ gravity: { x: 0, y: 0 }, substeps: 1 })
 
-  private dice = new World({ capacity: 2, seed: 1 + Math.floor(Math.random() * 1e6) })
   /** From 0 to 1. Tests can set where it starts. */
-  chance = (): number => this.dice.random()
+  chance: () => number = random(1 + Math.floor(Math.random() * 1e6))
   /** Where they are: here, or in the valley when it is null. */
   readonly forest: Forest | null
   readonly land: Land
+  beasts: Beast[] = []
+  lying: Lying[] = []
   private build = () => makeLand({
-    columns: this.forest ? WIDE : SIZE, rows: this.forest ? WIDE : SIZE, levels: 3, size: 16, near: 2, piece: this.forest?.fill ?? valley,
+    columns: this.forest ? WIDE : SIZE, rows: this.forest ? WIDE : SIZE, floors: 3, size: 16, near: 2, piece: this.forest?.fill ?? valley,
     things: {
       animal: {
-        make: (_, d: AnimalData) => new Beast(this, d.kind, d.herd ?? -1, d).entity,
-        keep: (e) => { const b = e.get(Wild).beast!, { x, y } = e.get(Transform); return b.mood === 'fall' ? null : { x: Math.round(x), y: Math.round(y), kind: b.kind, herd: b.herd, health: b.health, hurt: b.hurt, id: b.id } },
+        make: (d: AnimalData) => new Beast(this, d.kind, d.herd ?? -1, d),
+        keep: (b: Beast) => (b.mood === 'fall' ? null : { x: Math.round(b.x), y: Math.round(b.y), kind: b.kind, herd: b.herd, health: b.health, hurt: b.hurt, id: b.id }),
       },
       arrow: {
-        make: (world, d: { x: number; y: number; level: number; frame: number }) => world.spawn(Transform.with({ x: d.x, y: d.y, level: d.level }), Lying.with({ what: 'arrow', frame: d.frame }), Sprite.with({ sheet: small, frame: SMALL.stuck + d.frame, anchorY: 0.75 })),
-        keep: (e) => ({ x: Math.round(e.get(Transform).x), y: Math.round(e.get(Transform).y), level: e.get(Transform).level, frame: e.get(Lying).frame }),
+        make: (d: { x: number; y: number; level: number; frame: number }) => new Lying(this, 'arrow', small, { x: d.x, y: d.y, floor: d.level, frame: SMALL.stuck + d.frame, anchorY: 0.75 }, d.frame),
+        keep: (o: Lying) => ({ x: Math.round(o.x), y: Math.round(o.y), level: o.floor, frame: o.way }),
       },
       // It lies there until somebody has worked on it.
       carcass: {
-        make: (world, d: { x: number; y: number; meat: number; kind: Animal; way: number; done: number }) => {
+        make: (d: { x: number; y: number; meat: number; kind: Animal; way: number; done: number }) => {
           const n = nature[d.kind]
-          return world.spawn(Transform.with({ x: d.x, y: d.y }), Lying.with({ what: 'carcass', meat: d.meat, kind: d.kind, done: d.done, frame: d.way }), Sprite.with({ sheet: n.file.sheet, frame: n.file.clips[`sleep-${d.way}`].frames[0], anchorY: n.anchor }))
+          const o = new Lying(this, 'carcass', n.file.sheet, { x: d.x, y: d.y, frame: n.file.clips[`sleep-${d.way}`].frames[0], anchorY: n.anchor }, d.way, d.kind, d.meat)
+          o.done = d.done
+          return o
         },
-        keep: (e) => { const { meat, kind, frame, done } = e.get(Lying); return { x: Math.round(e.get(Transform).x), y: Math.round(e.get(Transform).y), meat, kind, way: frame, done } },
+        keep: ({ x, y, meat, kind, way, done }: Lying) => ({ x: Math.round(x), y: Math.round(y), meat, kind, way, done }),
       },
       bundle: {
-        make: (world, d: { x: number; y: number; meat: number; kind: Animal }) => world.spawn(Transform.with({ x: d.x, y: d.y }), Lying.with({ what: 'bundle', meat: d.meat, kind: d.kind }), Sprite.with({ sheet: small, frame: SMALL.bundle + (d.meat > 8 ? 2 : d.meat > 3 ? 1 : 0), anchorY: 0.7 })),
-        keep: (e) => ({ x: Math.round(e.get(Transform).x), y: Math.round(e.get(Transform).y), meat: e.get(Lying).meat, kind: e.get(Lying).kind }),
+        make: (d: { x: number; y: number; meat: number; kind: Animal }) => new Lying(this, 'bundle', small, { x: d.x, y: d.y, frame: SMALL.bundle + (d.meat > 8 ? 2 : d.meat > 3 ? 1 : 0), anchorY: 0.7 }, 0, d.kind, d.meat),
+        keep: ({ x, y, meat, kind }: Lying) => ({ x: Math.round(x), y: Math.round(y), meat, kind }),
       },
     },
   })
@@ -79,7 +93,7 @@ export class Hunt extends Scene {
   readonly hero: Hunter
   private stick = new Stick(this)
   private flights: Flight[] = []
-  private lamps: Entity[] = []
+  private lamps: Light[] = []
   /** The other one, while they are away. */
   private valley: Game['land'] | null = null
   private trips = 0
@@ -109,7 +123,7 @@ export class Hunt extends Scene {
   pointer: { x: number; y: number } | null = null
   private searched: string[] = []
   private until = 0
-  private job: { entity: Entity | null; seconds: number; done: number; end: () => void } | null = null
+  private job: { on: Lying | null; seconds: number; done: number; end: () => void } | null = null
   private healing = 0
   private hints = 0
   private dusk = false
@@ -118,7 +132,9 @@ export class Hunt extends Scene {
   constructor(from: Game | null = store.peek().now) {
     super()
     this.forest = from?.forest ? new Forest(from.forest.seed) : null
+    for (const some of [this.leaves, this.drift, this.breath, this.snow, this.smoke, this.flash, this.powder, this.mist]) this.add(some)
     this.land = this.build()
+    this.land.physics = this.physics
     this.tracks = new Tracks(this)
     if (from) {
       this.trips = from.trips; this.weapon.value = from.weapon
@@ -131,16 +147,16 @@ export class Hunt extends Scene {
       this.hints = 9
     }
     this.hero = new Hunter(this, from?.x ?? DOORSTEP.x, from?.y ?? DOORSTEP.y, from?.level ?? 0)
-    this.land.follow = this.hero.entity
-    this.land.sight = { from: this.hero.entity, looks: 0, spread: 2.5, reach: 560, near: 80 }
+    this.land.follow = this.hero
+    this.land.sight = { from: this.hero, looks: 0, spread: 2.5, reach: 560, near: 80 }
     this.land.unseen = '#98a0b2'
-    const lamp = (x: number, y: number, radius: number, color: number, level = 0) => this.world.spawn(Transform.with({ x: x * TILE, y: y * TILE, level }), Light.with({ radius, color }))
+    const lamp = (x: number, y: number, radius: number, color: number, floor = 0) => this.add(new Light({ x: x * TILE, y: y * TILE, floor, radius, color }))
     if (this.forest) { lamp(54.5, 102.2, 170, 0xff6ab8ff); this.lens.vignette = 0.5 }
     else this.lamps = [lamp(STOVE.column + 0.5, STOVE.row + 1.3, 190, 0xff4a9cff), lamp(98.5, 87.9, 170, 0xff6ab8ff), lamp(SMOKEHOUSE.column + 1, SMOKEHOUSE.row + 2.4, 70, 0xff3a80ff), lamp(GATE.column + 2.5, GATE.row + 2.2, 150, 0xff6ab8ff), lamp(BED.column + 1.6, BED.row + 0.6, 120, 0xff5aaaff, 1)]
     this.sky()
   }
   enter() {
-    this.camera.follow(this.hero.entity, { smooth: 0.18, ahead: 0.15 })
+    this.camera.follow(this.hero, { smooth: 0.18, ahead: 0.15 })
     this.dusk = this.dark > 0.5
     playMusic(this.audio, this.dusk ? 'night' : 'day', 1.5)
     if (!this.hints) this.say(`${DAYS} days until the snow. Fill the smokehouse.`, 7)
@@ -156,10 +172,6 @@ export class Hunt extends Scene {
   get wild(): boolean { return this.forest !== null || this.dark > 0.4 }
   get over(): boolean { return this.ended.peek() !== null || this.asleep.peek() }
   get room(): number { return this.finds.peek().includes('bag') ? 18 : 12 }
-  get beasts(): Beast[] {
-    const { entities, count } = this.world.query([Wild]), { beast } = this.world.store(Wild)
-    return Array.from(entities.subarray(0, count), (e) => beast[e]!)
-  }
   herdAt(herd: number) {
     if (!this.forest) return herdGoal(herd, this.hour, this.day.peek())
     const { column, row } = this.forest.clearings[herd], a = herd + Math.floor(this.hour / 3)
@@ -169,13 +181,14 @@ export class Hunt extends Scene {
 
   step(dt: number) {
     const { hero } = this
+    this.physics.step(dt)
     if (!this.over) {
       this.time += dt / DAY
       hero.step(dt)
       this.labor(dt)
       if (this.hearts.peek() < HEARTS && (this.healing += dt) > 28) { this.healing = 0; this.hearts.value++ }
       if (this.time >= 1) this.tired()
-    } else hero.entity.get(Body).vx = hero.entity.get(Body).vy = 0
+    } else hero.body.vx = hero.body.vy = 0
     this.land.sight!.looks = hero.looks
     for (const b of this.beasts) b.step(dt)
     this.fly(dt)
@@ -196,7 +209,7 @@ export class Hunt extends Scene {
     // Stove, door, smokehouse, gate, and a candle next to the bed. The deep forest has none of them.
     if (!this.forest) {
       const bright = [0.45 + dark * 0.55, dark, this.hung.peek() ? 0.3 + dark * 0.6 : 0, 0.3 + dark * 0.7, dark]
-      this.lamps.forEach((lamp, i) => { lamp.get(Light).strength = bright[i] })
+      this.lamps.forEach((lamp, i) => { lamp.strength = bright[i] })
     }
     // It turns slowly, and is another one each day.
     const t = this.day.peek() * 7.3 + this.time * 3
@@ -207,11 +220,11 @@ export class Hunt extends Scene {
     if (dusk !== this.dusk && !this.ended.peek()) { this.dusk = dusk; playMusic(this.audio, dusk ? 'night' : 'day', 4) }
   }
   private air() {
-    const { hero, camera, wind, dark } = this, { x, y } = hero.at
+    const { hero, camera, wind, dark } = this, { x, y } = hero
     const somewhere = () => ({ x: camera.x + (Math.random() - 0.5) * 900, y: camera.y + (Math.random() - 0.5) * 900 })
     if (this.steps % 14 === 0) { const p = somewhere(); this.drift.burst(p.x, p.y, 1, { angle: wind }) }
     const cold = 0.4 + this.dark * 0.6
-    if (this.steps % 330 < 14 && this.steps % 5 === 0 && hero.level === 0) { this.breath.level = 0; this.breath.burst(x, y, 1 + Math.round(cold), { angle: wind }) }
+    if (this.steps % 330 < 14 && this.steps % 5 === 0 && hero.onFloor === 0) this.breath.burst(x, y, 1 + Math.round(cold), { angle: wind })
     if (this.forest) {
       if (this.steps % 34 === 0) { const p = somewhere(); this.mist.burst(p.x, p.y, 1, { angle: wind }) }
       if (dark && this.steps % 2600 === 1300) this.sound('howl', { volume: 0.7 })
@@ -226,21 +239,21 @@ export class Hunt extends Scene {
     this.play(this.panic(from))
   }
   private *panic(from: Beast): Script {
-    const { x, y } = from.at
+    const { x, y } = from
     yield 0.18
-    for (const b of this.beasts) if (b !== from && (b.herd >= 0 && b.herd === from.herd ? 420 : 110) > Math.hypot(b.at.x - x, b.at.y - y)) b.startle()
+    for (const b of this.beasts) if (b !== from && (b.herd >= 0 && b.herd === from.herd ? 420 : 110) > Math.hypot(b.x - x, b.y - y)) b.startle()
   }
   rustle(b: Beast) {
-    this.sound(b.kind === 'duck' ? 'quack' : 'rustle', { at: b.at, reach: 620 })
-    this.leaves.burst(b.at.x, b.at.y, 6)
+    this.sound(b.kind === 'duck' ? 'quack' : 'rustle', { at: b, reach: 620 })
+    this.leaves.burst(b.x, b.y, 6)
   }
 
   /** For foxes and raccoons: something that lies around, or the smokehouse. */
   food(at: { x: number; y: number }, bold: boolean): { x: number; y: number } | null {
     let found: { x: number; y: number } | null = null, least = 420
-    for (const e of this.lying()) {
-      if (e.get(Lying).what === 'arrow') continue
-      const { x, y } = e.get(Transform), far = Math.hypot(x - at.x, y - at.y)
+    for (const { what, x, y } of this.lying) {
+      if (what === 'arrow') continue
+      const far = Math.hypot(x - at.x, y - at.y)
       if (far < least) { least = far; found = { x, y } }
     }
     const house = { x: (SMOKEHOUSE.column + 1) * TILE, y: (SMOKEHOUSE.row + 2.7) * TILE }
@@ -249,22 +262,18 @@ export class Hunt extends Scene {
   }
   /** One bite. False if there is nothing left. */
   eaten(b: Beast): boolean {
-    const e = this.lying().find((e) => e.get(Lying).what !== 'arrow' && Math.hypot(e.get(Transform).x - b.at.x, e.get(Transform).y - b.at.y) < 50)
-    if (e) {
-      if (this.job?.entity === e) return false
-      if (--e.get(Lying).meat <= 0) e.destroy()
+    const o = this.lying.find((o) => o.what !== 'arrow' && Math.hypot(o.x - b.x, o.y - b.y) < 50)
+    if (o) {
+      if (this.job?.on === o) return false
+      if (--o.meat <= 0) o.remove()
       this.say(`A ${b.kind} is at your meat.`)
       return true
     }
-    if (this.forest || !this.hung.peek() || Math.hypot((SMOKEHOUSE.column + 1) * TILE - b.at.x, (SMOKEHOUSE.row + 2.7) * TILE - b.at.y) > 60) return false
+    if (this.forest || !this.hung.peek() || Math.hypot((SMOKEHOUSE.column + 1) * TILE - b.x, (SMOKEHOUSE.row + 2.7) * TILE - b.y) > 60) return false
     this.hung.value--
-    this.sound('door', { rate: 1.3, at: b.at, reach: 700 })
+    this.sound('door', { rate: 1.3, at: b, reach: 700 })
     this.say('A raccoon is at the smokehouse!')
     return true
-  }
-  private lying(): Entity[] {
-    const { entities, count } = this.world.query([Lying, Transform])
-    return Array.from(entities.subarray(0, count), (i) => this.world.entity(i))
   }
   warned() { this.say('A bear. Go back, slowly.', 3) }
 
@@ -282,7 +291,7 @@ export class Hunt extends Scene {
   }
   /** Much faster than an arrow, so it is there at once. */
   fire(way: number, far: number, gun: Gun) {
-    const { hero } = this, { x, y } = hero.at, rifle = gun.pellets === 1
+    const { hero } = this, { x, y } = hero, rifle = gun.pellets === 1
     if (rifle) this.cartridges.value--; else this.shells.value--
     const hits = new Map<Beast, number>(), beasts = this.beasts
     const mx = x + Math.cos(way) * 18, my = y + Math.sin(way) * 18
@@ -291,9 +300,9 @@ export class Hunt extends Scene {
       let t = 10, hit: Beast | undefined
       for (; t < reach; t += 6) {
         const px = x + dx * t, py = y + dy * t
-        hit = beasts.find((b) => b.mood !== 'fall' && Math.hypot(b.at.x - px, b.at.y - py) < b.nature.radius + (rifle ? 4 : 6))
+        hit = beasts.find((b) => b.mood !== 'fall' && Math.hypot(b.x - px, b.y - py) < b.nature.radius + (rifle ? 4 : 6))
         // From a hide it goes over what is near.
-        if (hit || this.land.blocks(px, py, hero.level && t < far * 0.5 ? 1 : 0) === 1) break
+        if (hit || this.land.blocks(px, py, hero.onFloor && t < far * 0.5 ? 1 : 0) === 1) break
       }
       if (hit) hits.set(hit, (hits.get(hit) ?? 0) + gun.damage)
       else this.leaves.burst(x + dx * t, y + dy * t, rifle ? 5 : 1)
@@ -307,24 +316,24 @@ export class Hunt extends Scene {
     this.shake(1, 0.18)
     for (const [b, damage] of hits) {
       const down = b.hit(damage * (b.wary ? 1 : 1.5))
-      this.sound(down ? 'down' : 'hit', { at: b.at, reach: 800 })
-      this.leaves.burst(b.at.x, b.at.y, 8)
+      this.sound(down ? 'down' : 'hit', { at: b, reach: 800 })
+      this.leaves.burst(b.x, b.y, 8)
       if (!down) this.wounded(b)
     }
     // Everybody hears that.
-    for (const b of beasts) if (!hits.has(b) && Math.hypot(b.at.x - x, b.at.y - y) < (rifle ? 900 : 760)) b.flee()
+    for (const b of beasts) if (!hits.has(b) && Math.hypot(b.x - x, b.y - y) < (rifle ? 900 : 760)) b.flee()
   }
   private *trace(x: number, y: number, tx: number, ty: number): Script {
-    const e = this.world.spawn(Transform.with({ x, y, up: 16, level: this.hero.level }), line([[0, 0], [tx - x, ty - y]].flat(), SHOT, { width: 1, glow: true }))
+    const line = this.add(new Line([0, 0, tx - x, ty - y], SHOT, { x, y, up: 16, floor: this.hero.onFloor, width: 1, glow: true }))
     yield 0.05
-    e.destroy()
+    line.remove()
   }
   private *blaze(x: number, y: number): Script {
-    const e = this.world.spawn(Transform.with({ x, y }), Light.with({ radius: 300, color: 0xff8ad8ff }))
+    const light = this.add(new Light({ x, y, radius: 300, color: 0xff8ad8ff }))
     yield 0.07
-    e.get(Light).strength = 0.4
+    light.strength = 0.4
     yield 0.06
-    e.destroy()
+    light.remove()
   }
   private wounded(b: Beast) {
     this.tracks.follow(b.id, b.kind)
@@ -335,18 +344,18 @@ export class Hunt extends Scene {
 
   /** The animal that somebody without a mouse means: seen, near, and about in front. With the speed of an arrow, where it will be. */
   target(looks: number, speed = 0): { x: number; y: number } | null {
-    const { at } = this.hero
+    const { hero } = this
     let found: Beast | null = null, least = Infinity
     for (const b of this.beasts) {
       if (b.mood === 'fall') continue
-      const dx = b.at.x - at.x, dy = b.at.y - at.y, far = Math.hypot(dx, dy)
+      const dx = b.x - hero.x, dy = b.y - hero.y, far = Math.hypot(dx, dy)
       const off = Math.abs(Math.atan2(Math.sin(Math.atan2(dy, dx) - looks), Math.cos(Math.atan2(dy, dx) - looks)))
-      if (far > 480 || off > 0.6 || this.land.sees(b.at) < 0.4) continue
+      if (far > 480 || off > 0.6 || this.land.sees(b) < 0.4) continue
       if (far + off * 300 < least) { least = far + off * 300; found = b }
     }
     if (!found) return null
-    const body = found.entity.get(Body), t = speed ? Math.hypot(found.at.x - at.x, found.at.y - at.y) / speed : 0
-    return { x: found.at.x + body.vx * t, y: found.at.y + body.vy * t }
+    const { x, y, body } = found, t = speed ? Math.hypot(x - hero.x, y - hero.y) / speed : 0
+    return { x: x + body.vx * t, y: y + body.vy * t }
   }
   shoot(from: { x: number; y: number; high: number }, to: { x: number; y: number }, speed: number, draw: number) {
     this.arrows.value--
@@ -354,8 +363,8 @@ export class Hunt extends Scene {
     const way = Math.atan2(to.y - from.y, to.x - from.x)
     // It aims at the middle of an animal, not at its feet.
     const rise = (6 - from.high + FALL * t * t / 2) / t
-    const entity = this.world.spawn(Transform.with({ x: from.x, y: from.y, level: Math.floor(from.high / 48), up: from.high % 48 }), Sprite.with({ sheet: small, frame: SMALL.arrow + facing(way, 16) }))
-    this.flights.push({ entity, ...from, vx: Math.cos(way) * speed, vy: Math.sin(way) * speed, rise, left: 3, damage: 1 + (draw > 0.6 ? 1 : 0) + (draw > 0.95 ? 1 : 0) + (this.finds.peek().includes('string') ? 1 : 0) })
+    const arrow = this.add(new Sprite(small, { x: from.x, y: from.y, floor: Math.floor(from.high / 48), up: from.high % 48, frame: SMALL.arrow + facing(way, 16) }))
+    this.flights.push({ arrow, ...from, vx: Math.cos(way) * speed, vy: Math.sin(way) * speed, rise, left: 3, damage: 1 + (draw > 0.6 ? 1 : 0) + (draw > 0.95 ? 1 : 0) + (this.finds.peek().includes('string') ? 1 : 0) })
     this.sound('shot')
     this.shake(0.3, 0.08)
   }
@@ -369,42 +378,42 @@ export class Hunt extends Scene {
         f.x += f.vx * t; f.y += f.vy * t
         f.rise -= FALL * t
         f.high += f.rise * t
-        const level = Math.max(0, Math.floor(f.high / 48))
-        const b = beasts.find((b) => b.mood !== 'fall' && f.high < b.nature.high + b.at.up && f.high > b.at.up - 4 && Math.hypot(b.at.x - f.x, b.at.y - f.y) < b.nature.radius + 4)
+        const floor = Math.max(0, Math.floor(f.high / 48))
+        const b = beasts.find((b) => b.mood !== 'fall' && f.high < b.nature.high + b.up && f.high > b.up - 4 && Math.hypot(b.x - f.x, b.y - f.y) < b.nature.radius + 4)
         if (b) { this.struck(b, f); return false }
-        if (f.high <= 1 || this.land.blocks(f.x, f.y, Math.min(level, 2)) === 1) { this.stuck(f); return false }
+        if (f.high <= 1 || this.land.blocks(f.x, f.y, Math.min(floor, 2)) === 1) { this.stuck(f); return false }
       }
-      Object.assign(f.entity.get(Transform), { x: f.x, y: f.y, level: Math.floor(Math.max(0, f.high) / 48), up: Math.max(0, f.high) % 48 })
-      return (f.left -= dt) > 0 || (f.entity.destroy(), false)
+      Object.assign(f.arrow, { x: f.x, y: f.y, floor: Math.floor(Math.max(0, f.high) / 48), up: Math.max(0, f.high) % 48 })
+      return (f.left -= dt) > 0 || (f.arrow.remove(), false)
     })
   }
   private stuck(f: Flight) {
-    f.entity.destroy()
+    f.arrow.remove()
     this.sound('thud', { at: f, reach: 700 })
     const { x, y } = f, back = Math.hypot(f.vx, f.vy)
     // In front of what it hit, so that it can be reached.
     if (!this.water(x, y)) this.land.add('arrow', { x: x - f.vx / back * 5, y: y - f.vy / back * 5, level: 0, frame: facing(Math.atan2(f.vy, f.vx)) })
-    for (const b of this.beasts) if (Math.hypot(b.at.x - x, b.at.y - y) < 70) b.fear = Math.max(b.fear, 0.8)
+    for (const b of this.beasts) if (Math.hypot(b.x - x, b.y - y) < 70) b.fear = Math.max(b.fear, 0.8)
   }
   water(x: number, y: number): boolean { const { column, row } = this.land.at(x, y); return this.land.get(column, row) === 'water' }
   private struck(b: Beast, f: Flight) {
-    f.entity.destroy()
+    f.arrow.remove()
     // Calm ones stand still, so it hits better.
     const down = b.hit(f.damage * (b.wary ? 1 : 2))
-    this.sound(down ? 'down' : 'hit', { at: b.at, reach: 800 })
-    this.leaves.burst(b.at.x, b.at.y, 8)
+    this.sound(down ? 'down' : 'hit', { at: b, reach: 800 })
+    this.leaves.burst(b.x, b.y, 8)
     this.shake(down ? 0.6 : 0.4, 0.12)
     if (b.herd >= 0) this.alarm(b)
     // The arrow falls next to it.
-    this.land.add('arrow', { x: b.at.x + 10, y: b.at.y - 6, level: 0, frame: facing(Math.atan2(f.vy, f.vx)) })
+    this.land.add('arrow', { x: b.x + 10, y: b.y - 6, level: 0, frame: facing(Math.atan2(f.vy, f.vx)) })
     if (!down) this.wounded(b)
   }
   /** It lies on the ground, and waits for the hunter. */
   fallen(b: Beast) {
-    let { x, y } = b.at
+    let { x, y } = b
     // What falls into the water drifts to the bank.
-    for (let i = 0; i < 160 && (this.water(x, y) || this.land.blocks(x, y)); i++) { x = b.at.x + Math.cos(i * 2.4) * i * 1.6; y = b.at.y + Math.sin(i * 2.4) * i * 1.6 }
-    b.entity.destroy()
+    for (let i = 0; i < 160 && (this.water(x, y) || this.land.blocks(x, y)); i++) { x = b.x + Math.cos(i * 2.4) * i * 1.6; y = b.y + Math.sin(i * 2.4) * i * 1.6 }
+    b.remove()
     this.tracks.forget(b.id)
     this.leaves.burst(x, y, 12)
     this.land.add('carcass', { x, y, meat: b.nature.meat, kind: b.kind, way: facing(b.looks), done: 0 })
@@ -412,23 +421,22 @@ export class Hunt extends Scene {
   // -------------------------------------------------------------- the work
 
   /** Kneel down, and take some time for something. */
-  private kneel(at: { x: number; y: number }, seconds: number, end: () => void, entity: Entity | null = null) {
+  private kneel(at: { x: number; y: number }, seconds: number, end: () => void, on: Lying | null = null) {
     const { hero } = this
     if (this.job || hero.stun > 0) return
     hero.kneels = true
-    hero.looks = Math.atan2(at.y - hero.at.y, at.x - hero.at.x)
-    this.job = { entity, seconds, done: entity?.get(Lying).done ?? 0, end }
+    hero.looks = Math.atan2(at.y - hero.y, at.x - hero.x)
+    this.job = { on, seconds, done: on?.done ?? 0, end }
     this.use.value = null
   }
   private labor(dt: number) {
     const { job } = this
     if (!job) return
-    if (job.entity && !job.entity.alive) return this.rest()
+    if (job.on && !job.on.alive) return this.rest()
     job.done += dt / job.seconds
-    if (job.entity) {
-      const { x, y } = job.entity.get(Transform)
-      job.entity.get(Lying).done = job.done
-      if (this.steps % 48 === 0) { this.sound('work', { rate: 0.9 + Math.random() * 0.2 }); this.leaves.burst(x, y, 2) }
+    if (job.on) {
+      job.on.done = job.done
+      if (this.steps % 48 === 0) { this.sound('work', { rate: 0.9 + Math.random() * 0.2 }); this.leaves.burst(job.on.x, job.on.y, 2) }
       this.work.value = Math.min(1, Math.round(job.done * 40) / 40)
     }
     if (job.done < 1) return
@@ -441,14 +449,14 @@ export class Hunt extends Scene {
     this.hero.kneels = false
     if (this.work.peek() !== -1) this.work.value = -1
   }
-  private butcher(e: Entity) {
-    const { x, y } = e.get(Transform), { meat, kind } = e.get(Lying)
+  private butcher(o: Lying) {
+    const { x, y, meat, kind } = o
     this.kneel({ x, y }, 1 + meat * 0.2, () => {
-      e.destroy()
+      o.remove()
       this.leaves.burst(x, y, 6)
       const bundle = this.land.add('bundle', { x, y, meat, kind })
-      if (bundle) this.take(bundle)
-    }, e)
+      if (bundle) this.take(bundle as Lying)
+    }, o)
   }
 
   // ------------------------------------------------------------- the dangers
@@ -461,12 +469,12 @@ export class Hunt extends Scene {
     this.rest()
     this.healing = 0
     this.hearts.value = Math.max(0, this.hearts.peek() - (b.nature.force ?? 1))
-    const way = b.looks, body = hero.entity.get(Body)
+    const way = b.looks, { body } = hero
     body.vx = Math.cos(way) * 230; body.vy = Math.sin(way) * 230
     const lost = Math.min(3, this.arrows.peek())
     this.arrows.value -= lost
     for (let i = 0; i < lost; i++) {
-      const a = way + 1.5 + i * 1.6, x = hero.at.x + Math.cos(a) * 44, y = hero.at.y + Math.sin(a) * 44
+      const a = way + 1.5 + i * 1.6, x = hero.x + Math.cos(a) * 44, y = hero.y + Math.sin(a) * 44
       if (!this.land.blocks(x, y)) this.land.add('arrow', { x, y, level: 0, frame: i * 2 })
       else this.arrows.value++
     }
@@ -480,28 +488,28 @@ export class Hunt extends Scene {
   // ----------------------------------------------------- things in reach
 
   private look() {
-    const { hero, land } = this, { x, y } = hero.at, { level } = hero
+    const { hero, land } = this, { x, y, onFloor: floor } = hero
     if (this.over || hero.stun > 0 || hero.kneels) { if (this.use.peek()) this.use.value = null; return }
     let found: { label: string; run: () => void } | null = null, least = Infinity
     const offer = (far: number, reach: number, label: string, run: () => void) => { if (far < reach && far < least) { least = far; found = { label, run } } }
-    for (const e of this.lying()) {
-      const at = e.get(Transform), what = e.get(Lying), far = Math.hypot(at.x - x, at.y - y)
-      if (at.level !== level || far > 40) continue
-      if (what.what === 'arrow') {
-        if (far < 26 && this.arrows.peek() < QUIVER) { e.destroy(); this.arrows.value++; this.sound('pick') }
-      } else if (what.what === 'carcass') offer(far, 40, `Butcher the ${what.kind}`, () => this.butcher(e))
-      else offer(far, 40, 'Take the meat', () => this.take(e))
+    for (const o of this.lying) {
+      const far = Math.hypot(o.x - x, o.y - y)
+      if (o.floor !== floor || far > 40) continue
+      if (o.what === 'arrow') {
+        if (far < 26 && this.arrows.peek() < QUIVER) { o.remove(); this.arrows.value++; this.sound('pick') }
+      } else if (o.what === 'carcass') offer(far, 40, `Butcher the ${o.kind}`, () => this.butcher(o))
+      else offer(far, 40, 'Take the meat', () => this.take(o))
     }
     const { column, row } = land.at(x, y)
     for (let r = row - 1; r <= row + 1; r++) for (let c = column - 1; c <= column + 1; c++) {
-      for (const side of ['north', 'west'] as const) if (land.get(c, r, side, level) === 'door') {
-        const m = { x: (c + (side === 'north' ? 0.5 : 0)) * TILE, y: (r + (side === 'north' ? 0 : 0.5)) * TILE }, open = land.isOpen(c, r, side, level)
-        offer(Math.hypot(m.x - x, m.y - y) + 8, 48, open ? 'Close the door' : 'Open the door', () => { land.setOpen(c, r, side, !open, level); this.sound('door'); this.look() })
+      for (const side of ['north', 'west'] as const) if (land.get(c, r, side, floor) === 'door') {
+        const m = { x: (c + (side === 'north' ? 0.5 : 0)) * TILE, y: (r + (side === 'north' ? 0 : 0.5)) * TILE }, open = land.isOpen(c, r, side, floor)
+        offer(Math.hypot(m.x - x, m.y - y) + 8, 48, open ? 'Close the door' : 'Open the door', () => { land.setOpen(c, r, side, !open, floor); this.sound('door'); this.look() })
       }
-      const thing = land.get(c, r, 'object', level), m = land.middle(c, r), name = `${this.forest ? 'f' : ''}${c},${r},${level}`
-      if ((thing === 'chest' || thing === 'cupboard') && !this.searched.includes(name)) offer(Math.hypot(m.x - x, m.y - y), 52, `Search the ${thing}`, () => this.search(c, r, level, thing, name))
+      const thing = land.get(c, r, 'object', floor), m = land.middle(c, r), name = `${this.forest ? 'f' : ''}${c},${r},${floor}`
+      if ((thing === 'chest' || thing === 'cupboard') && !this.searched.includes(name)) offer(Math.hypot(m.x - x, m.y - y), 52, `Search the ${thing}`, () => this.search(c, r, floor, thing, name))
     }
-    if (level === 0) {
+    if (floor === 0) {
       const mark = this.tracks.near(x, y, 34)
       // Anything else that can be done here is more important.
       if (mark) offer(30 + Math.hypot(mark.x - x, mark.y - y), 66, 'Read the tracks', () => this.kneel(mark, 0.6, () => { this.sound('read'); this.tracks.read(mark) }))
@@ -509,21 +517,21 @@ export class Hunt extends Scene {
       offer(Math.hypot(gx * TILE - x, gy * TILE - y), 70, this.forest ? 'Go home to the valley' : 'Go into the deep forest', () => this.travel())
     }
     if (this.forest) { /* The rest is at home. */ } else {
-    if (level === 0 && this.meat.peek()) offer(Math.hypot((SMOKEHOUSE.column + 1) * TILE - x, (SMOKEHOUSE.row + 1) * TILE - y) - 34, 50, 'Hang up the meat', () => this.hang())
-    if (level === 1) offer(Math.hypot((BED.column + 0.5) * TILE - x, (BED.row + 1) * TILE - y), 56, 'Sleep until morning', () => { if (this.hour > 15) this.play(this.sleep()); else this.say('It is too early to sleep.') })
+    if (floor === 0 && this.meat.peek()) offer(Math.hypot((SMOKEHOUSE.column + 1) * TILE - x, (SMOKEHOUSE.row + 1) * TILE - y) - 34, 50, 'Hang up the meat', () => this.hang())
+    if (floor === 1) offer(Math.hypot((BED.column + 0.5) * TILE - x, (BED.row + 1) * TILE - y), 56, 'Sleep until morning', () => { if (this.hour > 15) this.play(this.sleep()); else this.say('It is too early to sleep.') })
     }
     const now = this.use.peek() as { label: string } | null, next = found as { label: string; run: () => void } | null
     if (now?.label !== next?.label) this.use.value = next
     else if (next) this.use.peek()!.run = next.run
   }
-  private take(e: Entity) {
-    const { meat, kind } = e.get(Lying), room = this.room - this.meat.peek()
+  private take(o: Lying) {
+    const { meat, kind } = o, room = this.room - this.meat.peek()
     if (room <= 0) { this.say('Your bag is full. Bring it to the smokehouse.'); return }
     const some = Math.min(room, meat)
     this.meat.value += some
     this.sound('pick')
     this.shake(0.3, 0.1)
-    if (some < meat) { e.get(Lying).meat -= some; this.say('That is all your bag can hold. Come back for the rest.') } else { e.destroy(); this.say(`${some} from ${kind === 'bear' ? 'the bear' : `a ${kind}`}. Bring it to the smokehouse.`) }
+    if (some < meat) { o.meat -= some; this.say('That is all your bag can hold. Come back for the rest.') } else { o.remove(); this.say(`${some} from ${kind === 'bear' ? 'the bear' : `a ${kind}`}. Bring it to the smokehouse.`) }
     this.look()
   }
   private hang() {
@@ -534,11 +542,11 @@ export class Hunt extends Scene {
     else { this.say(`${FULL - this.hung.peek()} more, and it is full.`); this.save() }
     this.look()
   }
-  private search(c: number, r: number, level: number, thing: string, name: string) {
+  private search(c: number, r: number, floor: number, thing: string, name: string) {
     this.searched.push(name)
     const { land } = this, hut = huts.find((h) => c >= h.column && c < h.column + 4 && r >= h.row && r < h.row + 4)
     const way = (['south', 'west', 'north', 'east'] as const)[0]
-    land.put(c, r, `${thing}Open`, { way, level })
+    land.put(c, r, `${thing}Open`, { way, floor })
     this.sound('door', { rate: 1.4 })
     const some = Math.min(QUIVER - this.arrows.peek(), hut ? 4 : 3), shot = Math.min(POCKET - this.cartridges.peek(), 4)
     const find = this.forest && !this.finds.peek().includes('shotgun') ? 'shotgun' : null
@@ -557,7 +565,7 @@ export class Hunt extends Scene {
       this.finds.value = [...this.finds.peek(), hut.holds as Find]
       this.sound('find')
       this.say(FOUND[hut.holds as Find], 6)
-    } else if (some > 0 || shot > 0) { this.arrows.value += some; this.cartridges.value += shot; this.sound('pick'); this.say(`${some} arrow${some === 1 ? '' : 's'} and ${shot} cartridge${shot === 1 ? '' : 's'}.`) } else { this.searched.pop(); land.put(c, r, thing, { way, level }); this.say('Arrows and cartridges, but you have enough.') }
+    } else if (some > 0 || shot > 0) { this.arrows.value += some; this.cartridges.value += shot; this.sound('pick'); this.say(`${some} arrow${some === 1 ? '' : 's'} and ${shot} cartridge${shot === 1 ? '' : 's'}.`) } else { this.searched.pop(); land.put(c, r, thing, { way, floor }); this.say('Arrows and cartridges, but you have enough.') }
     this.look()
   }
 
@@ -591,7 +599,7 @@ export class Hunt extends Scene {
       void this.game?.go(Hunt, fade({ color: PAINT.night, seconds: 0.3 }))
       return
     }
-    Object.assign(this.hero.at, { ...DOORSTEP, level: 0 })
+    Object.assign(this.hero, { ...DOORSTEP, floor: 0 })
     yield 0.4
     this.say(words, 6)
     this.asleep.value = false
@@ -627,13 +635,12 @@ export class Hunt extends Scene {
     this.asleep.value = false
     yield* this.shade(0, 1)
   }
-  private dim: Entity | null = null
+  private dim: Rect | null = null
   /** Darkness over everything. */
   private *shade(to: number, seconds: number): Script {
-    this.dim ??= this.overlay.spawn(Transform, rect(9000, 9000, '#0a0d14', { z: 90 }))
-    const shape = this.dim.get(Shape), from = 1 - to
-    for (let t = 0; t < 1; t += (yield) / seconds) shape.fill = alpha('#0a0d14', from + (to - from) * t)
-    shape.fill = alpha('#0a0d14', to)
+    const dim = (this.dim ??= this.overlay.add(new Rect(9000, 9000, '#0a0d14', { z: 90 }))), from = 1 - to
+    for (let t = 0; t < 1; t += (yield) / seconds) dim.fill = alpha('#0a0d14', from + (to - from) * t)
+    dim.fill = alpha('#0a0d14', to)
   }
   /** Another day, or the snow. */
   private morning(late: number) {
@@ -663,8 +670,8 @@ export class Hunt extends Scene {
   save() {
     // On the way to somewhere else, that is saved already.
     if (this.ended.peek() || this.asleep.peek()) return
-    const { x, y } = this.hero.at, { forest } = this
-    this.record({ x: Math.round(x), y: Math.round(y), level: this.hero.level, land: forest ? this.valley! : this.land.save(), forest: forest && { seed: forest.seed, land: this.land.save() } })
+    const { hero, forest } = this
+    this.record({ x: Math.round(hero.x), y: Math.round(hero.y), level: hero.onFloor, land: forest ? this.valley! : this.land.save(), forest: forest && { seed: forest.seed, land: this.land.save() } })
   }
   private record(where: Pick<Game, 'x' | 'y' | 'level' | 'land' | 'forest'>) {
     store.value = { now: {
@@ -676,7 +683,7 @@ export class Hunt extends Scene {
   /** One thing after another, on the first morning. */
   private teach() {
     if (this.hints > 5 || this.message.peek() || this.over) return
-    const { hero } = this, touch = this.small, seen = this.beasts.some((b) => this.land.sees(b.at) > 0.5 && Math.hypot(b.at.x - hero.at.x, b.at.y - hero.at.y) < 480)
+    const { hero } = this, touch = this.small, seen = this.beasts.some((b) => this.land.sees(b) > 0.5 && Math.hypot(b.x - hero.x, b.y - hero.y) < 480)
     const after = this.time * DAY
     if (this.hints === 0 && after > 7) { this.hints = 1; this.say(touch ? 'Slide a finger on the left to walk.' : 'W A S D to walk, Shift to run, C to sneak.', 6) } else if (this.hints === 1 && after > 14) { this.hints = 2; this.say('Look for tracks on the ground, and read them. The arrow above shows where the wind carries your smell.', 8) } else if (this.hints === 2 && seen) { this.hints = 3; this.say(touch ? 'Hold Bow, and let go to shoot. Swap takes the rifle, but everybody hears it.' : 'Hold the mouse button to aim, and let go to shoot. Q takes the rifle, but everybody hears it.', 7) } else if (this.hints === 3 && this.hung.peek()) { this.hints = 4; this.say('Huts hold useful things. In the north, a path leads into the deep forest.', 6) } else if (this.hints === 4 && this.dark > 0.3) { this.hints = 9; this.say(`Your bed is upstairs. ${touch ? 'There is a lantern, too.' : 'F lights the lantern.'}`, 7) }
   }

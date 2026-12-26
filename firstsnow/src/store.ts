@@ -23,6 +23,7 @@ export interface Game {
   day: number
   /** Of the day, from 0 in the morning to 1 at midnight. */
   time: number
+  /** `level` is the floor. Games that were saved long ago call it that, here and in the land. */
   x: number; y: number; level: number
   arrows: number; cartridges: number; shells: number; weapon: Weapon
   /** Meat that is carried, and that hangs in the smokehouse. */

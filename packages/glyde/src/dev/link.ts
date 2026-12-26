@@ -38,7 +38,7 @@ const HIDDEN = new Set(['at', 'physics'])
 const EVERY = 200, MOST = 1000
 const MARK = rgb(255, 90, 220)
 /** Fields that every scene has. */
-const SKIP = new Set(['things', 'camera', 'game', 'input', 'audio', 'before', 'outer', 'tasks', 'handPen', 'screen', 'actions', 'assets', 'land', 'view'])
+const SKIP = new Set(['things', 'camera', 'game', 'input', 'audio', 'before', 'outer', 'tasks', 'handPen', 'rows', 'screen', 'actions', 'assets', 'land', 'view'])
 /** Fields with these names are colors, although they are kept as numbers. */
 const COLORS = /^(fill|color|tint|flash|border|shadow|to|glowColor)$/
 const hex = (c: number) => { const [r, g, b, a] = channels(c); return `#${[r, g, b, Math.round(a * 255)].map((v) => v.toString(16).padStart(2, '0')).join('')}` }
