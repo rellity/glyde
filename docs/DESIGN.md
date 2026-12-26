@@ -17,30 +17,43 @@ Replaces the React-like version, which stays in its own folder. What carried ove
 from a small generated file that imports one platform and the game. Tree shaking does the rest, and the tool then reads
 the list of files in the bundle and fails if one belongs to the other platform.
 
-Native means Direct3D 11, not 12 or Vulkan. For quads they draw the same picture, and 11 needs a tenth of the code.
-Everything is called through Bun's FFI.
+Native means SDL 3 for everything: the window, keys, mouse, gamepads, sound, microphone and clipboard, and also drawing (SDL_GPU), letters
+(SDL_ttf) and MP3 (SDL_mixer). Everything is called through Bun's FFI. Until the end of 2026 these were calls to `user32`, `winmm`, XInput, Direct3D 11,
+GDI and `msacm32`. They worked, but only on Windows, and each had to be learned and mended by itself. Now `native/` hardly knows on which system
+it runs: development builds draw on Linux as well, which is how the pictures are compared with those of WebGPU. Three things still ask Windows:
+films (`film.ts`, Media Foundation, because SDL reads none), the compiler for shaders below, and the hook for dragging the window.
 
-The window, keys, mouse, gamepads, sound, microphone and clipboard come from SDL 3. Until the end of 2026 they were calls to `user32`, `winmm`
-and XInput, which worked, but only on Windows and only with Xbox controllers. Another system now needs a graphics layer and something that draws
-letters, and no third version of the rest. SDL can draw as well, but `d3d11.ts` was there and does more than its renderer. Text, films and MP3 still
-ask Windows. SDL is one file of 3 MB inside of the .exe. Windows only loads libraries from real files, so the first start puts it
-next to the saved games, and later ones compare it.
+SDL_GPU draws with Direct3D 12 or Vulkan. It takes no shader language of its own, but finished programs: naga writes SPIR-V for Vulkan during the build.
+For Direct3D 12 it can only write HLSL, and Windows has the compiler for that (`dxbc.ts`, one function). SDL wants what a program reads at fixed places, which
+are different ones for the half that places corners and the half that colors pixels, so each half is translated by itself. Textures are bound with a sampler that nobody uses,
+because SDL allows drawing on a texture and reading it only that way. Its own function to copy a picture into the window needs a newer kind of
+shader that older drivers do not have. We draw into the window directly, and again into a picture if somebody asks for one.
+Everything that is drawn on has the format of the window, so each program needs only one pipeline.
 
-Games write shaders in TypeScript. During the build `tool/shader.ts` compiles them to WGSL, and for Windows naga translates that to HLSL,
-which Windows compiles at the start. The compiler reads the syntax tree, so `+`, `if` and `for` mean what they always do. The usual
+The three libraries of SDL are 5 MB inside of the .exe. Windows only loads libraries from real files, so the first start puts them
+next to the saved games, and later ones compare them.
+
+Games write shaders in TypeScript. During the build `tool/shader.ts` compiles them to WGSL, and naga translates that for native builds. The compiler reads the syntax tree, so `+`, `if` and `for` mean what they always do. The usual
 alternative is to record calls such as `x.mul(2).add(1)`, which needs no compiler, but an `if` in it would silently do the wrong thing.
 Only numbers, booleans and colors exist, and types follow from the values. The function also stays in the game as it is, so
 `tests/shader.mjs` can compare the pixels of the GPU with what the same function gives in TypeScript.
 
-Text is drawn by GDI at four times its size and shrunk. That gives smooth letters without hinting, with widths that
-grow evenly with the size, so the layout is the same at every pixel density.
+Text is drawn by SDL_ttf at four times its size and shrunk. That gives smooth letters without hinting, with widths that
+grow evenly with the size, so the layout is the same at every pixel density. SDL_ttf opens files, and games ask for names, so `native/fonts.ts` finds the files:
+the usual ones of Windows by their path, and the others by reading only the names in every font. A letter that a font does not have comes from another one, which is opened when it is first needed.
 
 A browser does hit testing, focus and typing for the web version. `ui/controls.ts` does them for Windows. It knows
 only UI nodes, so it is tested without a window.
 
 While the player drags or resizes the window, Windows does not return from its own loop, and SDL waits in there. Its hook for messages still runs, so
-the game goes on from inside of it. That is the only part of `native/window.ts` that knows Windows, apart from the handle for Direct3D.
+the game goes on from inside of it. That is the only part of `native/window.ts` that knows Windows.
 Such a callback must return before the program can exit, so closing sets a flag that the main loop reads.
+
+## glyde.config.ts
+Settings were fields of the `Window` class first. The tool then had to guess them out of the text of `main.ts`, because it cannot run the game to ask:
+`title = 'A' + 'b'` was not found, and the name of an Android app only existed on the command line. Now what is code stays in the class (`main`, `splash`, `failed`),
+and everything else is in one file that the tool runs. Each setting is only there, so nobody has to know which of two wins. Unknown names are errors, because
+a setting with a typing error does nothing, and nobody notices. The game gets the few that it needs, such as its title, as the second argument of `launch`.
 
 ## The Android app
 The app is one Java file around a WebView, so it has everything of the web version, and there is no third renderer. It answers a made-up
@@ -75,7 +88,7 @@ An effect is computed by `sound/effects.ts` on Windows, and done by the nodes of
 standard, so both give the same to a hundredth of a percent, and `tests/sound.mjs` compares them. A room has no node, but a browser can
 repeat what the room makes out of one click, so it gets exactly that. Chrome needs one block of 128 samples more for each repeated echo.
 
-MP3 is decoded by the codec that comes with Windows, through `msacm32`. There is none for OGG on every Windows, so `sound/vorbis.ts` reads it: three
+MP3 is decoded by SDL_mixer, which takes away the silence that encoders add. `sound/vorbis.ts` reads OGG: three
 minutes in a second, with a break every 12 ms so that the window stays alive.
 
 A gamepad only shakes if it was used last. Many people have one on the desk while they use the keyboard. It also stops when the
@@ -231,7 +244,7 @@ Whatever misses them reaches the scene. Inputs also show their own text, because
 Scrolling moves the DOM before the canvas is redrawn. Only highlights and input text can be seen to lead, by about a
 frame. The first version avoided this by moving the canvas with the page, which cannot work with a world behind the UI.
 
-With `mirror = false` in the `Window` none of this is there, and `ui/controls.ts` does it, the same code as on Windows. One hidden
+With `web.mirror` set to `false` none of this is there, and `ui/controls.ts` does it, the same code as on Windows. One hidden
 input remains: only an element can call the keyboard of a phone or an IME. It edits the text, and the engine draws it.
 
 ## New code in a running game

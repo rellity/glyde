@@ -1,6 +1,6 @@
 # glyde
 
-A 2D game engine for the web (WebGPU) and Windows (Direct3D 11). Read `README.md` for the API and `docs/DESIGN.md` for the reasons.
+A 2D game engine for the web (WebGPU) and Windows (SDL 3). Read `README.md` for the API and `docs/DESIGN.md` for the reasons.
 
 - `packages/glyde/src`: the engine. `web/` and `native/` are the two platforms behind `platform.ts`; `tool/` is the `glyde` command, with the shader compiler. `dev/` is only in games in development: `hot.ts` swaps code (the other half is `tool/hot.ts`), `link.ts` and `panel.ts` are the two ends of the tools.
   `demo`: sandbox and reader. `battle`: turn-based battle; its art is drawn by `battle/tools/art.mjs`, its sounds by `sounds.ts`.
@@ -14,15 +14,16 @@ A 2D game engine for the web (WebGPU) and Windows (Direct3D 11). Read `README.md
 - A new export has to be listed on the reference page in `site/src/pages.ts`. Samples there are type-checked by `tests/site.test.ts`.
 - Checks: `bun test tests`, `bun run typecheck`, `node tests/browser.mjs [dpr ...]`. `node tests/battle.mjs [menu|wide|phone ...]`, `node tests/lastlight.mjs [wide|phone]`, `node tests/platformer.mjs [wide|phone|crash]`, `node tests/nightshift.mjs [wide|phone]`, `node tests/firstsnow.mjs [wide|forest|phone]`, `node tests/overland.mjs [wide|phone]`, `node tests/spill.mjs [wide|pad|phone]`, `node tests/web.mjs`, `node tests/hot.mjs`, `node tests/tools.mjs`, `node tests/shader.mjs`, `node tests/pen.mjs`, `node tests/splash.mjs`, `node tests/looks.mjs`, `node tests/assets.mjs`, `node tests/controls.mjs`, `node tests/sound.mjs`, `node tests/threads.mjs`, `node tests/video.mjs`, `node tests/bare.mjs`, `node tests/site.mjs [wide|phone]`.
   DPRs and parts can run in separate processes.
-  Look at the screenshots in `tests/out`. Native builds have no automatic check beyond `tests/engine.test.ts`: run the .exe.
+  Look at the screenshots in `tests/out`. Native builds have no automatic check beyond `tests/engine.test.ts`: run the .exe. On Linux, development builds run with SDL's libraries in the folder `GLYDE_LIBS`. `GLYDE_GPU=vulkan` or `direct3d12` picks what draws, and `GLYDE_GPU_CHECKS=1` has the driver check every call.
 
 ## Rules
 - Games are written in TypeScript only, shaders too. `core/math.ts` and the color functions have twins in `tool/shader.ts`: change both.
-- No runtime dependencies. Build and test tools are fine. Native code calls DLLs that come with Windows, and SDL 3 (`native/sdl/`, the official file, unchanged). What SDL can do is not called from Windows directly. Offsets and numbers of SDL come from its headers: check them there when the version changes, and load it only through `sdl()`, because workers and tests import the same files.
+- No runtime dependencies. Build and test tools are fine. Native code calls SDL 3, SDL_ttf and SDL_mixer (`native/sdl/`, the official files, unchanged). What SDL can do is never called from the system directly. Only `film.ts`, `dxbc.ts` and the drag hook in `window.ts` know Windows. Offsets and numbers of SDL come from its headers: check them there when the version changes, and load it only through `sdl()`, `ttf()` and `mix()`, because workers and tests import the same files.
+- What a game can set without code belongs into `glyde.config.ts` (`config.ts` has the types, `tool/config.ts` reads and checks it), and only there. A new setting needs both, and a line on the configuration page of the site.
 - Shared code imports nothing from `web/` or `native/`, and those nothing from each other.
 - The engine has no pattern for games, and recommends none. It calls the scene, and the scene calls the rest. Styles are examples in `site/src/styles`: nothing in there is exported by the engine. `tests/styles.test.ts` plays all eight, and they have to stay the same game.
 - Fields of the engine in `Group` and what extends it have symbols for names, so that games can use any name.
-- `ui/controls.ts` does the interaction without the mirror: on Windows, and in browsers with `mirror = false`. A new kind of element has to work in both.
+- `ui/controls.ts` does the interaction without the mirror: on Windows, and in browsers with `web.mirror: false`. A new kind of element has to work in both.
 - Mirror text stays within 1px of the drawn text. Never hide it with `opacity: 0`.
 - The splash exists twice, as HTML in `tool/splash.ts` and drawn in `native/splash.ts`. Both take times and sizes from `splash.ts`. `tool/html.ts` writes the interface of a scene with `@web`: a new style or element has to be added there too.
 - `physics.ts` has the solver for upright bodies and picks `turning.ts` as soon as something turns, hangs on a joint or stands on `Ground`. Worlds without those have to stay the same, number for number.

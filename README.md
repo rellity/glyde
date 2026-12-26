@@ -1,7 +1,7 @@
 # glyde
 
-A small 2D game engine. The same game runs in browsers, on WebGPU, and as a Windows program that calls Direct3D 11
-itself, with no browser inside. On the web the UI is as good as a page's: find in page, focus, typing and screen readers
+A small 2D game engine. The same game runs in browsers, on WebGPU, and as a Windows program on SDL 3,
+with no browser inside. On the web the UI is as good as a page's: find in page, focus, typing and screen readers
 work, although the GPU draws everything.
 
 It draws, moves, plays sounds and listens. How your code is organised is up to you: classes, plain functions, state that never changes, a
@@ -18,8 +18,6 @@ import type { Game, Window } from 'glyde'
 import { Sandbox } from './sandbox'
 
 export default class MyGame implements Window {
-  title = 'My game'
-
   main(game: Game) {
     game.go(Sandbox)
   }
@@ -39,7 +37,22 @@ what is made once, such as `enter()`, does the scene start again. F1 opens tools
 things in the scene with their values to change, the time of each frame, and the log. `/glyde-tools` has them on a page of its own, also for a game
 on a phone. `glyde native` does the same on Windows. Nothing of this is in a finished game.
 
-There is nothing to configure, and no HTML page to write. For TypeScript to know image and sound files, add
+There is no HTML page to write. Everything that is not code is in one file next to `src`, and all of it can be left out:
+
+```ts
+// glyde.config.ts
+import { defineConfig } from 'glyde/config'
+
+export default defineConfig({
+  title: 'My game', description: 'Two words about it.', icon: './icon.png', version: '1.2.0',
+  window: { width: 1280, height: 720, minSize: { width: 640, height: 360 } },
+  android: { id: 'com.example.mygame', orientation: 'landscape', internet: true },
+  define: { API: 'https://example.com' },                     // a name that becomes a value in the code
+  server: { port: 3000 },
+})
+```
+
+It can also export a function: `defineConfig(({ target, dev }) => ({ ... }))`. For TypeScript to know image and sound files, add
 `"types": ["glyde/files"]`.
 
 ## Menus and saving
@@ -160,7 +173,7 @@ const slot = await files.json<Slot>('my-game/slots/1.json')      // null if it i
 const makeCave = background((seed: number) => cells)             // at the top of a file: runs on another thread
 const cave = await makeCave(7)
 
-await fetch(url, { signal: this.untilExit })                     // ends with the scene. Android apps need `internet = true` in the Window
+await fetch(url, { signal: this.untilExit })                     // ends with the scene. Android apps need `android.internet` in glyde.config.ts
 ```
 
 ## Films
@@ -385,7 +398,7 @@ Sizes are pixels, `'fit'`, `'grow'` or `'50%'`. `hover`, `press`, `focus` and `d
 
 ## Shaders
 
-A shader is a TypeScript function that gives the color of one pixel. The build compiles it to WGSL for the web and to HLSL for Windows.
+A shader is a TypeScript function that gives the color of one pixel. The build compiles it to WGSL for the web and to programs for Vulkan and Direct3D 12 for Windows.
 
 ```ts
 const stripes = shader(({ px, py, time, color }) =>
@@ -409,20 +422,20 @@ files. Anything that cannot work on a GPU is an error that shows the line.
 
 | | `glyde/web` | `glyde/native` |
 |---|---|---|
-| Graphics | WebGPU | Direct3D 11 |
-| Text | Canvas | GDI; emoji have one color |
+| Graphics | WebGPU | SDL_GPU, with Direct3D 12 or Vulkan |
+| Text | Canvas | SDL_ttf, with the fonts of the computer |
 | Images | anything the browser reads | PNG |
-| Sound | anything the browser reads | WAV, OGG and MP3 |
+| Sound | anything the browser reads | WAV, OGG, MP3 and FLAC |
 | Window, input, sound | the browser | SDL 3, which is inside of the .exe |
 | Gamepads | what the browser knows | all that SDL knows: Xbox, PlayStation, Switch and hundreds more |
-| Screen readers, find in page, selecting text, IME | yes, unless `mirror = false` | not yet |
+| Screen readers, find in page, selecting text, IME | yes, unless `web.mirror` is `false` | not yet |
 
 An Android app is the web version in a small app of its own: `glyde build android mygame`. Building one needs Java and the Android SDK,
-running one a phone with WebGPU in its WebView. Without `--key` it is signed for tests only.
+running one a phone with WebGPU in its WebView. Without `android.key` it is signed for tests only.
 
 Games import only `glyde`. The build adds one platform, and fails if any code of the other ends up in the result.
-In native games F11 and Alt+Enter switch to the full screen. `Window.width` and `Window.height` set the size of the window.
-The .exe is about 115 MB, nearly all of it Bun's runtime. At the first start it puts its `SDL3.dll` into `%APPDATA%/glyde/lib`, because
+In native games F11 and Alt+Enter switch to the full screen. They need Windows 10 or later.
+The .exe is about 115 MB, nearly all of it Bun's runtime. At the first start it puts the libraries of SDL into `%APPDATA%/glyde/lib`, because
 Windows only loads libraries from real files. It is not signed, so Windows may warn about it.
 
 ## Commands

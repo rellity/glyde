@@ -62,11 +62,13 @@ function fontFor(f: FontSpec, size: number, text = ''): Pointer {
   return known.font
 }
 
+const RTL = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/
 const size = new Int32Array(2)
 /** In whole pixels. Ink that sticks out would count as well, but not between two spaces. */
 function advance(font: Pointer, text: string): number {
   const of = (t: string) => { const b = encoder.encode(t); ttf().TTF_GetStringSize(font, b, b.length, size, size.subarray(1)); return size[0] }
-  return of(` ${text} `) - of('  ')
+  // SDL loses a space before a word that runs from right to left.
+  return RTL.test(text) ? of(text) : of(` ${text} `) - of('  ')
 }
 
 /** Large, so that rounding to whole pixels does not matter. */
@@ -97,7 +99,6 @@ export function fontMeasurer(): Measurer {
 }
 
 const SHRINK = 4
-const RTL = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/
 const box = new Int32Array(5)
 export class FontInk implements Ink {
   private size = 0

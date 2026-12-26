@@ -24,7 +24,7 @@ test('every sample in the documentation is valid, and every export is mentioned'
     return writeFile(`${dir}/sample${i}.ts`, `import { ${rest.join(', ')} } from 'glyde'\n${has('scene') ? '' : 'declare const scene: Scene\n'}${has('physics') ? '' : 'declare const physics: Physics\n'}${s}\nexport {}\n`)
   }))
   const config = JSON.parse(await Bun.file('tsconfig.json').text())
-  await writeFile(`${dir}/tsconfig.json`, JSON.stringify({ compilerOptions: { ...config.compilerOptions, baseUrl: undefined, paths: { glyde: ['../../../packages/glyde/src/index.ts'], 'glyde/web': ['../../../packages/glyde/src/web/index.ts'] }, typeRoots: ['../../../node_modules/@types', '../../../node_modules'] }, include: ['*.ts', '../../../packages/glyde/files.d.ts'] }))
+  await writeFile(`${dir}/tsconfig.json`, JSON.stringify({ compilerOptions: { ...config.compilerOptions, baseUrl: undefined, paths: { glyde: ['../../../packages/glyde/src/index.ts'], 'glyde/web': ['../../../packages/glyde/src/web/index.ts'], 'glyde/config': ['../../../packages/glyde/src/config.ts'] }, typeRoots: ['../../../node_modules/@types', '../../../node_modules'] }, include: ['*.ts', '../../../packages/glyde/files.d.ts'] }))
   const check = Bun.spawnSync(['bunx', 'tsc', '-p', dir])
   expect(check.stdout.toString()).toBe('')
 
