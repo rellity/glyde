@@ -147,9 +147,9 @@ describe('the whole show, without a browser', () => {
       expect(s.ending.value).not.toBeNull()
       endings.add(s.ending.value!)
       expect(s.cinema.value).toBe(false)
-      // Sky, ground, 3 markers, the overlay, and the fighters with their shadows. No particles, labels or curtains.
+      // Sky with its stars, ground, 3 markers, the overlay, and the fighters with their shadows. No particles, labels or curtains.
       expect(s.overlay.children).toEqual([])
-      expect(count(s.things)).toBe(6 + 2 * (3 + s.battle.foes.value.filter((f) => f.alive).length))
+      expect(count(s.things)).toBe(7 + 2 * (3 + s.battle.foes.value.filter((f) => f.alive).length))
       for (const h of s.battle.heroes) if (h.alive) expect(s.actor(h).x).toBe(s.actor(h).home.x)
     }
     expect(endings).toContain('won')

@@ -1,7 +1,7 @@
 // Draws the placeholder art and lays out the level: node platformer/tools/make.mjs
 // The level is a map for the Tiled editor. Once you change it there, do not run this again, or it is overwritten.
 import { writeFileSync } from 'node:fs'
-import { Art } from '../../battle/tools/canvas.mjs'
+import { Art } from './canvas.mjs'
 
 const to = (file) => new URL('../art/' + file, import.meta.url)
 const T = 16

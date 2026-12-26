@@ -20,7 +20,8 @@ async function open(options) {
   page.on('pageerror', (e) => errors.push(e.message))
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
   await page.goto(server.url)
-  await page.waitForFunction(() => window.game?.scene?.menu, null, { timeout: 20000 })
+  // The camera has its zoom from the first picture on.
+  await page.waitForFunction(() => window.game?.scene?.menu && game.scene.camera.zoom !== 1, null, { timeout: 20000 })
   return page
 }
 /** Stop the clock and move it by hand, so pictures do not depend on how fast this machine draws. */

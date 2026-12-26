@@ -1,5 +1,5 @@
 import { box, button, column, each, image, row, stack, swap, text, when, type Child } from 'glyde'
-import { portrait } from './actors'
+import { portrait } from './faces'
 import type { Arena, Menu } from './arena'
 import { Arena as ArenaScene } from './arena'
 import { waves, type StatusName } from './data'
@@ -33,11 +33,10 @@ export const Hud = (arena: Arena) =>
 
 const TurnOrder = (arena: Arena) =>
   row({ gap: 4, align: 'center' }, swap(() => arena.battle.order.value, (order) => order.slice(0, 5).map((f, i) => {
-    const { sheet, frame } = portrait(f.kind)
     return stack({
       width: 34, height: 34, radius: 6, fill: f.isHero ? '#2b3f94e6' : '#7a2740e6',
       border: { width: i === 0 ? 2 : 1, color: i === 0 ? '#ffe066' : '#d7def580' },
-    }, image(sheet, { width: 30, height: 30, place: 'center' }, frame).label(`${i === 0 ? 'Now' : `Turn ${i + 1}`}: ${f.name}`))
+    }, image(portrait(f.kind), { width: 30, height: 30, radius: 5, place: 'center' }).label(`${i === 0 ? 'Now' : `Turn ${i + 1}`}: ${f.name}`))
   }))).label('Turn order').role('group')
 
 const Commands = (arena: Arena, menu: Menu): Child =>

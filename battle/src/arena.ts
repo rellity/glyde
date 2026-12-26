@@ -2,11 +2,14 @@
 // the player in between.
 
 import { color, ease, Group, Label, random, Rect, Scene, signal, Sprite, tween, type Color, type Pointer, type Script } from 'glyde'
-import { Actor, burst, faceSheet, playEffect, sheets, summonSheets, type Bit } from './actors'
+import { Backdrop } from './backdrop'
+import { Actor, burst, playEffect, type Bit } from './actors'
 import { attack, waves, type Item, type Skill } from './data'
 import { Hud, PANEL } from './hud'
+import { Puppet } from './puppet'
 import { Battle, type Fighter, type Hit, type Order } from './rules'
-import { circle, sky, speed } from './fills'
+import { beasts, FACE, faceSheet } from './faces'
+import { circle, speed } from './fills'
 import { allSounds, music, sounds } from './sounds'
 import { ink, statusColor } from './theme'
 
@@ -16,13 +19,13 @@ export type Ending = 'won' | 'lost'
 
 const WIDTH = 400
 const HEIGHT = 210
-const HERO_SPOTS = [[96, 34], [118, 66], [140, 98]]
-const FOE_SPOTS: Record<number, number[][]> = { 1: [[-105, 84]], 3: [[-84, 28], [-122, 66], [-70, 98]] }
+const HERO_SPOTS = [[86, 26], [118, 62], [150, 98]]
+const FOE_SPOTS: Record<number, number[][]> = { 1: [[-108, 88]], 3: [[-78, 24], [-132, 62], [-66, 98]] }
 
 export class Arena extends Scene {
   // The color at the top of the sky, for tall screens.
   background = '#121233' as const
-  assets = [...sheets, ...allSounds]
+  assets = allSounds
 
   /** All chance in here comes from it, so that a battle can be repeated. */
   dice = random()
@@ -38,9 +41,11 @@ export class Arena extends Scene {
   cinema = signal(false)
   ending = signal<Ending | null>(null)
 
-  private sky = this.add(new Rect(900, 420, '#fff', { y: -20, shader: sky, z: -1000 }))
-  private ground = this.add(new Rect(900, 800, '#425745', { y: 588, z: -999 }))
+  private sky = this.add(new Backdrop())
+  private ground = this.add(new Rect(900, 800, '#2b4238', { y: 588, z: -999 }))
   private actors = new Map<Fighter, Actor>()
+  /** Fighters, and who was summoned. */
+  private puppets = new Set<Puppet>()
   private marks: Fighter[] = []
   private markers: Rect[] = []
   private bits = new Set<Bit>()
@@ -56,7 +61,9 @@ export class Arena extends Scene {
   ui() { return Hud(this) }
 
   actor(f: Fighter): Actor { return this.actors.get(f)! }
-  private enlist(f: Fighter, [x, y]: number[]) { this.actors.set(f, this.add(new Actor(this, f, x, y))) }
+  private enlist(f: Fighter, [x, y]: number[]) { this.actors.set(f, this.stage(new Actor(this, f, x, y), this)) }
+  /** Its parts move for as long as it is there. */
+  private stage<P extends Puppet>(puppet: P, on: { add<T extends Group>(thing: T): T }): P { this.puppets.add(puppet); return on.add(puppet) }
   /** Let a small thing fly. */
   throw(bit: Bit, move: { vx?: number; vy?: number; gravity?: number; spin?: number }) { this.bits.add(this.add(Object.assign(bit, move))) }
 
@@ -253,7 +260,7 @@ export class Arena extends Scene {
       yield 0.12
       const side = to.home.x - me.forward * (to.size + me.size) * 0.4
       // Leap in, and come down on the target.
-      yield* tween(me, { x: (me.home.x + side) / 2, y: Math.min(me.home.y, to.home.y) - 46 }, 0.14, ease.out)
+      yield* tween(me, { x: (me.home.x + side) / 2, y: Math.min(me.home.y, to.home.y) - 34 }, 0.14, ease.out)
       me.pose('strike')
       yield* tween(me, { x: side, y: to.home.y + 1 }, 0.12, ease.in)
       yield* playEffect(this, 'slash', me, to)
@@ -274,13 +281,12 @@ export class Arena extends Scene {
     const { left, right } = this.camera.bounds
     const width = right - left
     const tone = { knight: '#3f7cff', mage: '#ff5a3a', cleric: '#35c98a' }[hero.kind.look as 'knight'] as `#${string}`
-    const row = ['knight', 'mage', 'cleric'].indexOf(hero.kind.look)
     // Everything is a child of the stage, so that one remove() clears it.
     const stage = this.overlay.add(new Group())
     const flash = this.overlay.add(new Rect(width * 2, 900, '#ffffff00', { z: 990 }))
     const veil = stage.add(new Rect(width * 2, 900, '#05030f00', { z: 940 }))
     const band = stage.add(new Rect(width * 1.5, 116, tone, { x: width * 1.6, rotation: -0.09, z: 950, shader: speed, border: '#ffffff', borderWidth: 2 }))
-    const face = stage.add(new Sprite(faceSheet, { x: width, y: 58 - width * 0.04, frame: row, width: 150, height: 150, anchorY: 1, z: 960 }))
+    const face = stage.add(new Sprite(faceSheet, { x: width, y: 58 - width * 0.04, frame: FACE.frame(hero.kind.look), width: 132, height: 132 * FACE.tall, anchorY: 1, z: 960 }))
     const words = stage.add(new Group({ x: -width }))
     words.add(new Label(skill.name, { y: -4, size: 30, weight: 900, shadow: ink.dark, z: 970 }))
     words.add(new Label(hero.name, { y: 22, size: 14, weight: 700, shadow: ink.dark, z: 970 }))
@@ -317,27 +323,29 @@ export class Arena extends Scene {
     const spot = { x: 40, y: 96 }
     const ring = this.add(new Group(spot))
     const rune = ring.add(new Rect(190, 190, tone, { scale: 0, z: -400, shader: circle }))
-    const beast = ring.add(new Sprite(summonSheets[skill.summon!], { y: 14, width: 0.01, height: 0.01, anchorY: 1, z: 300, flash: '#ffffff' }))
+    const beast = this.stage(new Puppet(beasts[skill.summon!], 0, { y: 14, scale: 0.01, z: 300 }), ring)
+    beast.flash = 1
     try {
       me.pose('ready')
       const others = this.battle.heroes.filter((h) => h !== actor && h.alive).map((h) => this.actor(h))
-      yield [tween(veil, { fill: `${night}cc` }, 0.4), tween(rune, { scale: 1 }, 0.5, ease.out), ...others.map((o) => o.moveTo(o.home.x + 46, 0.4))]
+      yield [tween(veil, { fill: `${night}cc` }, 0.4), tween(rune, { scale: 1 }, 0.5, ease.out), ...others.map((o) => o.moveTo(o.home.x + 28, 0.4))]
       const glow = this.play(this.motes(spot, tone))
       this.play(this.quake())
-      yield* tween(beast, { width: 170, height: 170 }, 0.45, ease.out)
+      yield* tween(beast, { scale: 1 }, 0.45, ease.out)
       this.play(this.float({ chest: { x: spot.x, y: spot.y + 62 } }, skill.name, 20, color(tone)))
-      yield* tween(beast, { flash: '#ffffff00' }, 0.33)
+      yield* tween(beast, { flash: 0 }, 0.33)
       yield* tween(beast, { y: 4 }, 0.35)
       glow.stop()
       // Charge, strike, and hold
+      beast.pose('ready')
       yield* tween(beast, { x: 26 }, 0.22, ease.out)
-      beast.frame = 1
+      beast.pose('strike')
       yield* tween(beast, { x: -60 }, 0.14, ease.in)
       this.audio.play(sounds.boom, { volume: 0.8 })
       yield targets.map((t) => playEffect(this, skill.effect, me, this.actor(t)))
       yield* this.show(this.battle.act(order), true)
       yield [
-        tween(beast, { height: 300, width: 20 }, 0.3, ease.in), tween(veil, { fill: `${night}00` }, 0.4), tween(rune, { scale: 0 }, 0.35),
+        tween(beast, { scale: 1.35, fade: 0, flash: 1 }, 0.3, ease.in), tween(veil, { fill: `${night}00` }, 0.4), tween(rune, { scale: 0 }, 0.35),
         ...others.map((o) => o.moveTo(o.home.x, 0.4)),
       ]
     } finally {
@@ -406,6 +414,11 @@ export class Arena extends Scene {
       bit.step(dt)
       if (!bit.alive) this.bits.delete(bit)
     }
+    this.sky.live(dt)
+    for (const puppet of this.puppets) {
+      if (puppet.alive) puppet.live(dt)
+      else this.puppets.delete(puppet)
+    }
     this.speed = this.fast.peek() ? 3 : 1
     this.audio.volume.value = this.sound.peek() ? 1 : 0
     if (this.input.pressed('KeyM')) this.sound.value = !this.sound.peek()
@@ -416,7 +429,7 @@ export class Arena extends Scene {
       const a = f && this.actor(f)
       const shown = a?.alive
       m.scale = shown ? 1 : 0
-      if (shown) { m.x = a.x; m.y = a.y - a.size - 6 + lift }
+      if (shown) { m.x = a.x; m.y = a.y - a.rig.top - 6 + lift }
     })
   }
 

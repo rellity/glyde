@@ -245,7 +245,9 @@ pause, speed up, or run in `simulate`.
 `battle` was written to see where the API strains.
 - Rules, show and UI separate well: `rules.ts` knows no time or drawing, scripts play its results, the UI reads signals.
   300 games run in a fraction of a second, and whole games with animation run in tests without a browser.
-- Six fighters are six objects. `Actor` is a class that holds its sprite, and there was never a reason for more.
+- Six fighters are six objects. `Actor` is a class that draws itself, and there was never a reason for more.
+- Its figures were sprites with eight frames, and are now puppets: about ten parts each, drawn once into a `Canvas`, and turned at their joints in each
+  frame. A pose is a list of angles, so a figure gets from any pose into any other without drawings for the way there.
 - Missing before, now in the engine: scripts, world text, `swap`, arrow keys, `Scene.assets`, padding on text.
 - Parents, `overlay` and color tweens came next: a cut-in was six things placed and removed by hand, and is now one
   stage with children. Tweens still cannot take signals.

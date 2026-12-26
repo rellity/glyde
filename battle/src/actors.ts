@@ -1,69 +1,36 @@
 // What fighters look like on stage: sprites, clips, and the particles around them.
 
-import { clip, ease, Rect, Sheet, Sprite, tween, type Clip, type ColorInput, type Script } from 'glyde'
-import bat from '../art/bat.png'
-import faces from '../art/faces.png'
-import golem from '../art/golem.png'
-import heroes from '../art/heroes.png'
-import slime from '../art/slime.png'
-import stag from '../art/stag.png'
-import whale from '../art/whale.png'
-import wyrm from '../art/wyrm.png'
+import { ease, Rect, tween, type ColorInput, type Script } from 'glyde'
 import type { Arena } from './arena'
-import type { Kind, Skill } from './data'
+import type { Skill } from './data'
+import { rigs } from './faces'
+import { glow } from './fills'
+import { Puppet } from './puppet'
 import type { Fighter } from './rules'
 import { effects } from './sounds'
 
-const sheet = (url: string, size: number) => new Sheet(url, { frameWidth: size, frameHeight: size })
-const heroSheet = sheet(heroes, 32)
-const foeSheets = { slime: sheet(slime, 32), bat: sheet(bat, 32), golem: sheet(golem, 48), wyrm: sheet(wyrm, 96) }
-export const faceSheet = sheet(faces, 64)
-export const summonSheets = { stag: sheet(stag, 96), whale: sheet(whale, 96) }
-export const sheets = [heroSheet, faceSheet, ...Object.values(summonSheets), ...Object.values(foeSheets)]
-
-type Pose = 'idle' | 'step' | 'ready' | 'strike' | 'hurt' | 'down' | 'cheer'
-const heroClips = (row: number): Record<Pose, Clip> => {
-  const f = (...n: number[]) => n.map((i) => row * 8 + i)
-  return { idle: clip(f(0, 1), 2.5), step: clip(f(2, 0), 9), ready: clip(f(3)), strike: clip(f(3, 4), 14, false), hurt: clip(f(5)), down: clip(f(6)), cheer: clip(f(7, 0), 3) }
-}
-const foeClips: Record<Pose, Clip> = {
-  idle: clip([0, 1], 2.5), step: clip([0, 1], 8), ready: clip([1]), strike: clip([1, 2], 14, false), hurt: clip([3]), down: clip([3]), cheer: clip([0, 2], 3),
-}
-export const portrait = (kind: Kind): { sheet: Sheet; frame: number } => {
-  const row = ['knight', 'mage', 'cleric'].indexOf(kind.look)
-  return row >= 0 ? { sheet: heroSheet, frame: row * 8 } : { sheet: foeSheets[kind.look as keyof typeof foeSheets], frame: 0 }
-}
-
 /** A fighter on stage. */
-export class Actor extends Sprite {
-  private clips: Record<Pose, Clip>
+export class Actor extends Puppet {
   readonly size: number
   /** Which way is forward: heroes face left. */
   readonly forward: number
   /** Where it stands when nothing is happening. */
   readonly home: { x: number; y: number }
+  private shadow: Rect
 
   constructor(readonly scene: Arena, readonly fighter: Fighter, x: number, y: number) {
-    const { sheet, frame } = portrait(fighter.kind)
-    const forward = fighter.isHero ? -1 : 1
-    // Off stage until walkIn().
-    super(sheet, { x: x - forward * 200, y, anchorY: 1, z: y })
+    const rig = rigs[fighter.kind.look], forward = fighter.isHero ? -1 : 1
+    // Off stage until walkIn(). Everybody starts at another moment, or they would all breathe as one.
+    super(rig, scene.dice() * 9, { x: x - forward * 200, y, z: y })
     this.home = { x, y }
-    this.clips = fighter.isHero ? heroClips(frame / 8) : foeClips
-    this.size = sheet.frameHeight
+    this.size = rig.size
     this.forward = forward
-    this.play(this.clips.idle, { time: scene.dice() })
-    const width = this.size * 0.62
     // On the ground, below everyone.
-    this.add(new Rect(width, width * 0.3, '#00000059', { y: -1, radius: width * 0.15, z: -600 - y }))
+    this.shadow = this.add(new Rect(rig.wide * 1.7, rig.wide * 0.5, '#0a0620', { y: -1, shader: glow, z: -600 - y }))
   }
   /** The middle of the body, where effects go. */
   get chest() { return { x: this.x, y: this.y - this.size * 0.42 } }
 
-  pose(name: Pose): void {
-    const clip = this.clips[name]
-    this.play(clip, { restart: !clip.loop })
-  }
   /** The pose for when nothing is happening. */
   settle(): void { this.pose(this.fighter.alive ? 'idle' : 'down') }
 
@@ -77,7 +44,7 @@ export class Actor extends Sprite {
   *flinch(): Script {
     this.pose('hurt')
     for (let i = 0; i < 4; i++) {
-      this.flash = i % 2 ? 0 : 0xccffffff
+      this.flash = i % 2 ? 0 : 0.8
       this.x = this.home.x - this.forward * (i % 2 ? 2 : 5)
       yield 0.05
     }
@@ -87,12 +54,15 @@ export class Actor extends Sprite {
     this.settle()
   }
 
-  /** Enemies dissolve. Heroes stay where they fell. */
+  /** Enemies fall apart. Heroes stay where they fell. */
   *fall(): Script {
     if (this.fighter.isHero) return this.settle()
-    this.flash = 0xa0ff50b0
+    this.pose('hurt')
+    this.flashColor = '#ff50b0'
+    this.flash = 0.7
+    this.shadow.remove()
     burst(this.scene, this.chest, 24, ['#b050ff', '#ff7ad0', '#ffffff'], { speed: 70, rise: 40 })
-    yield* tween(this, { height: 2, width: this.size * 1.4 }, 0.35, ease.in)
+    yield* tween(this, { apart: 1, fade: 0 }, 0.5, ease.out)
     this.remove()
   }
 }
@@ -208,7 +178,7 @@ export function* playEffect(scene: Arena, effect: Skill['effect'], from: Actor, 
       }
       return
     case 'inferno': {
-      const mouth = { x: from.x + 38, y: from.y - 62 }
+      const mouth = from.spot('head', 50, 6)
       for (let i = 0; i < 14; i++) {
         const angle = Math.atan2(c.y - mouth.y, c.x - mouth.x) + (scene.dice() - 0.5) * 0.35
         streak(scene, mouth.x, mouth.y, 16, 12, ['#ffd25a', '#ff8a3a', '#e0432e'][i % 3] as ColorInput, 0.7, angle, { vx: Math.cos(angle) * 330, vy: Math.sin(angle) * 330 })

@@ -12,7 +12,6 @@ mkdirSync('tests/out', { recursive: true })
 const copy = mkdtempSync('tests/out/web-')
 cpSync('battle/src', `${copy}/src`, { recursive: true })
 cpSync('battle/glyde.config.ts', `${copy}/glyde.config.ts`)
-cpSync('battle/art', `${copy}/art`, { recursive: true })
 const server = await serve(copy)
 const browser = await chromium.launch({
   executablePath: process.env.CHROME ?? '/usr/bin/google-chrome',

@@ -1,7 +1,7 @@
 // Draws the placeholder art: bun nightshift/tools/make.ts
 // The raccoon and the guard are files of Aseprite. Once you change them there, do not run this again, or they are overwritten.
 import { writeAseprite } from '../../tests/aseprite'
-import { Art } from '../../battle/tools/canvas.mjs'
+import { Art } from '../../platformer/tools/canvas.mjs'
 import { writePng } from '../../packages/glyde/src/native/png'
 
 const to = (file: string) => new URL('../art/' + file, import.meta.url)

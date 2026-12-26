@@ -456,7 +456,6 @@ bun run laststop           # a shop underground: barter, handiwork and trips to 
 bun run site               # the documentation
 bun run build:native       # battle/dist/battle.exe
 bun run build:web          # battle/dist/web
-bun run art                # draw the placeholder sprites again
 bun test tests
 bun run typecheck
 CHROME=/path/to/chrome node tests/pen.mjs                  # drawing by hand, pixel by pixel
