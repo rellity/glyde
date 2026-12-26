@@ -1,17 +1,41 @@
 // Every thing has a picture, drawn once onto one sheet.
 
-import { Canvas, type ColorInput, type Pen } from 'glyde'
+import { alpha, Canvas, mix, type ColorInput, type Pen } from 'glyde'
+import { curve } from './folk'
 import { ALL_ITEMS, madeOf, type ItemId } from './items'
 
 const SIDE = 128, ACROSS = 10, LINE = '#120d0a', RED = '#d6533a'
 type Draw = (g: Ink) => void
+/** Darker towards the ground. Glass stays as it is. */
+const shade = (c: ColorInput): ColorInput => (typeof c === 'string' && c.length === 9 ? c : mix(c, '#2a1712', 0.34))
 /** A pen that draws an outline around everything. Each picture is 64 wide, with 0, 0 in its middle. */
 class Ink {
   constructor(readonly g: Pen) {}
-  p(points: number[], fill: ColorInput, to?: ColorInput) { this.g.line([...points, points[0], points[1], points[2], points[3]], LINE, { width: 5 }); this.g.polygon(points, fill, to ? { to } : {}) }
-  r(x: number, y: number, w: number, h: number, fill: ColorInput, radius = 2, to?: ColorInput) { this.g.rect(x, y, w + 5, h + 5, LINE, { radius: radius + 2.5 }); this.g.rect(x, y, w, h, fill, { radius, ...(to ? { to } : {}) }) }
-  c(x: number, y: number, r: number, fill: ColorInput) { this.g.circle(x, y, r + 2.5, LINE); this.g.circle(x, y, r, fill) }
-  l(points: number[], fill: ColorInput, width = 4) { this.g.line(points, LINE, { width: width + 5 }); this.g.line(points, fill, { width }) }
+  p(points: number[], fill: ColorInput, to?: ColorInput) {
+    this.g.line(points, LINE, { width: 5.4, closed: true }); this.g.polygon(points, fill, { to: to ?? shade(fill) })
+    // Light on the edges that look to the upper left, shade on the others.
+    const n = points.length; let area = 0
+    for (let i = 0; i < n; i += 2) area += points[i] * points[(i + 3) % n] - points[(i + 2) % n] * points[i + 1]
+    for (let i = 0; i < n; i += 2) {
+      const x = points[i], y = points[i + 1], dx = points[(i + 2) % n] - x, dy = points[(i + 3) % n] - y, l = Math.hypot(dx, dy); if (l < 5) continue
+      const side = area > 0 ? 1 : -1, nx = dy / l * side, ny = -dx / l * side, light = -(nx * 0.6 + ny * 0.8), a = 2 / l, inX = -nx * 1.3, inY = -ny * 1.3
+      if (Math.abs(light) > 0.25) this.g.line([x + dx * a + inX, y + dy * a + inY, x + dx * (1 - a) + inX, y + dy * (1 - a) + inY], light > 0 ? alpha('#fff6df', light * 0.55) : alpha('#140c0a', -light * 0.32), { width: 2.4 })
+    }
+  }
+  r(x: number, y: number, w: number, h: number, fill: ColorInput, radius = 2, to?: ColorInput) {
+    this.g.rect(x, y, w + 5.4, h + 5.4, LINE, { radius: radius + 2.7 }); this.g.rect(x, y, w, h, fill, { radius, to: to ?? shade(fill) })
+    if (w < 7 || h < 5) return
+    const in2 = Math.min(radius, w / 2, h / 2) * 0.7
+    this.g.line([x - w / 2 + 1.3, y + h / 2 - 1.5 - in2, x - w / 2 + 1.3, y - h / 2 + 1.3 + in2, x - w / 2 + 1.3 + in2, y - h / 2 + 1.3, x + w / 2 - 1.5 - in2, y - h / 2 + 1.3], '#fff6df77', { width: 2.2 })
+    if (h > 12) this.g.line([x - w / 2 + 2 + in2, y + h / 2 - 1.2, x + w / 2 - 1.2 - in2, y + h / 2 - 1.2, x + w / 2 - 1.2, y + h / 2 - 1.2 - in2, x + w / 2 - 1.2, y - h / 2 + 3 + in2], '#140c0a44', { width: 2.2 })
+  }
+  c(x: number, y: number, r: number, fill: ColorInput) {
+    this.g.circle(x, y, r + 2.7, LINE); this.g.circle(x, y, r, fill, { to: shade(fill) })
+    if (r < 5) return
+    const arc: number[] = []; for (let i = 0; i <= 10; i++) { const a = Math.PI * (0.98 + i * 0.062); arc.push(x + Math.cos(a) * (r - 1.6), y + Math.sin(a) * (r - 1.6)) }
+    this.g.line(arc, '#fff6df88', { width: Math.min(2.6, r * 0.24) }); this.g.circle(x - r * 0.36, y - r * 0.42, r * 0.13, '#ffffff77')
+  }
+  l(points: number[], fill: ColorInput, width = 4) { this.g.line(points, LINE, { width: width + 5.4 }); this.g.line(points, fill, { width }); if (width > 3) this.g.line(points.map((v) => v - width * 0.2), '#fff6df66', { width: width * 0.3 }) }
   /** Without an outline, for light and marks. */
   dot(x: number, y: number, r: number, fill: ColorInput) { this.g.circle(x, y, r, fill) }
   bar(x: number, y: number, w: number, h: number, fill: ColorInput) { this.g.rect(x, y, w, h, fill, { radius: Math.min(w, h) / 2.2 }) }
@@ -32,25 +56,25 @@ const pills = (a: ColorInput, b: ColorInput): Draw => (i) => { i.r(0, 4, 32, 34,
 const bowl = (inside: ColorInput, bits: ColorInput): Draw => (i) => { i.p([-26, -2, 26, -2, 18, 20, -18, 20], '#8d5f43', '#5e3c2a'); i.r(0, -3, 54, 9, inside, 4); for (const x of [-15, -3, 10, 18]) i.dot(x, -4, 3.4, bits); i.thin([-8, -14, -4, -20, -8, -26], '#ffffff66'); i.thin([6, -14, 10, -20, 6, -26], '#ffffff66') }
 
 const PICTURES: Partial<Record<ItemId, Draw>> = {
-  scrap: (i) => { i.p([-26, 14, -8, -18, 6, -10, -4, 20], '#8c9298', '#5d6368'); i.p([-4, 18, 8, -22, 24, -12, 20, 16], '#a8623c', '#6d3f28'); i.dot(12, -10, 2.6, LINE); i.dot(-10, 4, 2.4, LINE) },
+  scrap: (i) => { i.p([-27, 13, -10, -20, 5, -12, 2, -3, -3, 20], '#9aa1a7', '#565c62'); i.p([-3, 19, 0, 2, 9, -23, 25, -13, 18, 0, 21, 16], '#b5683e', '#6a3a25'); for (const [x, y] of [[13, -12], [-12, 5], [10, 9]]) { i.dot(x, y, 3, LINE); i.dot(x - 0.6, y - 0.6, 1.3, '#d8d2c4') } i.dot(4, 12, 2.4, '#6a3a2599'); i.dot(16, 3, 3, '#6a3a2599'); i.thin([-18, 10, -9, -6], '#ffffff44', 2); i.g.rect(-4, -1, 5, 3, '#a8623c99') },
   wire: (i) => { for (const r of [20, 14, 8]) { i.g.circle(0, 0, r + 2.5, LINE); i.g.circle(0, 0, r, '#d98443'); i.g.circle(0, 0, r - 3.4, LINE) } i.l([14, 14, 24, 22], '#d98443', 3.4) },
   circuit: (i) => { i.r(0, 0, 46, 36, '#3f8a55', 3, '#2a6340'); i.g.rect(-6, -2, 16, 14, '#1b1f1c'); for (const y of [-7, -2, 3]) { i.thin([-14, y, -20, y], '#e8c55a', 2); i.thin([2, y, 14, y], '#e8c55a', 2) } i.dot(16, -10, 3, '#e8c55a'); i.dot(16, 10, 3, RED); i.dot(-17, 12, 2.4, '#e8c55a') },
   cell: (i) => { i.r(0, -22, 10, 6, '#cfcabd'); i.r(0, 3, 24, 42, '#2f3436', 4); i.g.rect(0, -10, 24, 14, '#e0a13a'); i.thin([-4, 8, 4, 8], '#fff', 3); i.thin([0, 4, 0, 12], '#fff', 3) },
   bulb: (i) => { i.g.circle(0, -7, 24, '#ffd97033'); i.c(0, -7, 16, '#fff0b5'); i.r(0, 14, 14, 12, '#9aa0a3', 2); i.thin([-7, 12, 7, 12], LINE, 2); i.thin([-7, 17, 7, 17], LINE, 2); i.thin([-5, 4, -4, -6, 0, -2, 4, -6, 5, 4], '#d9772a', 2.4) },
   cloth: rolled('#8f9fb0', '#66768a'),
-  leather: (i) => { i.p([-22, -18, -4, -14, 20, -20, 16, 0, 24, 18, 0, 14, -22, 20, -16, 0], '#9a5f38', '#6b3f24'); i.thin([-12, -8, 10, -10], '#c98a5a'); i.thin([-10, 8, 8, 4], '#c98a5a') },
+  leather: (i) => { i.p(curve([-21, -19, -12, -15, 0, -19, 12, -15, 22, -20, 18, -7, 20, 6, 24, 18, 11, 15, 0, 20, -11, 15, -23, 19, -18, 5, -20, -7]), '#a5683d', '#6b3f24'); i.thin(curve([-13, -8, 0, -10, 12, -8], false), '#d39a68', 2); i.thin(curve([-11, 7, 0, 10, 12, 6], false), '#7d4c2c', 2); i.dot(-5, 0, 2, '#7d4c2c'); i.dot(6, -1, 1.6, '#7d4c2c') },
   thread: (i) => { i.r(0, -19, 30, 7, '#a9743f'); i.r(0, 19, 30, 7, '#a9743f'); i.r(0, 0, 22, 30, '#d9d0b8'); for (const y of [-10, -4, 2, 8]) i.thin([-11, y + 2, 11, y - 2], '#9d9278', 2); i.thin([11, 8, 22, 14, 18, 26], '#d9d0b8') },
   rubber: (i) => { i.c(0, 0, 24, '#34363a'); i.c(0, 0, 11, '#8c7a63'); for (let a = 0; a < 10; a++) i.thin([Math.cos(a * 0.63) * 17, Math.sin(a * 0.63) * 17, Math.cos(a * 0.63) * 23, Math.sin(a * 0.63) * 23], '#5a5d63', 3) },
   bottle: bottle('#9fc0ae99', '#9fc0ae33'),
   charcoal: heap(['#33302e', '#45413e', '#2a2725']),
   salts: (i) => { i.p([-8, -24, 8, -24, 8, -8, 22, 20, 18, 25, -18, 25, -22, 20, -8, -8], '#cfe0dc88'); i.g.polygon([-13, 6, 13, 6, 20, 21, 17, 23, -17, 23, -20, 21], '#d9c14a'); i.dot(-3, 14, 3, '#fff3a8'); i.dot(7, 17, 2, '#fff3a8'); i.r(0, -24, 20, 4, '#e6f2ef') },
   spirit: bottle('#b9d6e888', '#dcefff88', '#d6533a'),
-  herbs: (i) => { i.l([0, 26, -2, -10], '#4f7a3a', 3); for (const [x, y, r] of [[-12, 8, -0.7], [12, 2, 0.7], [-12, -8, -0.6], [9, -14, 0.6], [-2, -20, 0]]) i.turn(r, (j) => j.p([0, 8, -7, 0, 0, -12, 7, 0], '#7fae55', '#5a8a3e'), x, y) },
+  herbs: (i) => { i.l(curve([2, 27, -3, 8, 0, -12], false), '#5a8a3e', 3); for (const [x, y, r, s] of [[-12, 9, -0.95, 1], [12, 3, 0.95, 1], [-11, -7, -0.75, 0.9], [10, -12, 0.75, 0.85], [0, -20, 0, 0.95]]) i.g.at({ x, y, rotation: r, scale: s }, (g) => { const j = new Ink(g); j.p(curve([0, 9, -7, 1, 0, -13, 7, 1]), '#8fc05f', '#4f8238'); j.thin([0, 6, 0, -8], '#d6f0a8', 1.6) }); i.r(2, 21, 13, 5, '#c9a26a', 2) },
   mold: (i) => { i.r(0, 6, 48, 26, '#cfe0dc', 10); i.g.rect(0, 8, 42, 18, '#e6d9ae', { radius: 8 }); for (const [x, y, r] of [[-12, 8, 7], [4, 5, 8], [14, 11, 5]]) { i.dot(x, y, r, '#5f93b8'); i.dot(x - 1, y - 1, r * 0.55, '#a5cfe0') } },
   dirty: bottle('#a5a08088', '#8a7a45', undefined, '#8a8f94'),
   water: bottle('#a8d6ea88', '#5fb4dc', undefined, '#e9eef0'),
-  mushrooms: (i) => { const cap = (x: number, y: number, s: number) => i.g.at({ x, y, scale: s }, (g) => { const j = new Ink(g); j.r(0, 10, 9, 20, '#e6dcc4', 4); j.p([-18, 2, -14, -10, 0, -16, 14, -10, 18, 2], '#a98a72', '#80634f'); j.dot(-5, -7, 2.6, '#dcc9b2'); j.dot(6, -5, 2, '#dcc9b2') }); cap(12, -4, 0.8); cap(-8, 5, 1.05) },
-  meat: (i) => { i.p([-22, 4, -14, -16, 6, -18, 22, -6, 18, 12, 0, 20, -16, 18], '#b5493c', '#8a3029'); i.p([-6, 0, 2, -7, 10, -2, 6, 7, -3, 8], '#e9d9c2'); i.dot(3, 1, 3, '#b5493c'); i.thin([-15, 8, -8, 14], '#e9a08c') },
+  mushrooms: (i) => { const cap = (x: number, y: number, s: number, r: number) => i.g.at({ x, y, scale: s, rotation: r }, (g) => { const j = new Ink(g); j.p(curve([-4, 0, 4, 0, 6, 18, 0, 21, -6, 18]), '#efe5cf', '#b8a98c'); j.p(curve([-20, 1, -15, -12, 0, -19, 15, -12, 20, 1, 9, 5, -9, 5]), '#b5664a', '#7a3d2c'); g.polygon(curve([-14, 3, 0, 0, 14, 3, 8, 5, -8, 5]), '#e6d3b4'); for (const [a, b, c] of [[-8, -7, 3], [3, -12, 2.6], [10, -5, 2.2], [0, -4, 1.7]]) j.dot(a, b, c, '#f6e6cc') }); cap(13, -4, 0.8, 0.22); cap(-9, 5, 1.02, -0.12) },
+  meat: (i) => { i.p(curve([-23, 6, -17, -14, 4, -20, 22, -9, 21, 9, 4, 20, -15, 20]), '#c4524a', '#8a2f2b'); i.g.line(curve([-20, 6, -15, -12, 4, -17, 19, -8]  , false), '#f4dcc0', { width: 4 }); i.g.circle(4, 0, 8.4, '#f0e2c8'); i.g.circle(4, 0, 5, '#c98a78'); i.g.circle(3, -1, 2.4, '#f7dcc8'); i.thin(curve([-14, 8, -8, 13, 0, 13], false), '#eab0a0'); i.thin(curve([-13, 0, -9, 3], false), '#eab0a0') },
   can: tin('#a8432f', '#e8d9b5'), stew: bowl('#a8743a', '#e6d2a4'),
   jerky: (i) => { for (const [x, r] of [[-13, -0.15], [1, 0.05], [14, 0.2]]) i.turn(r, (j) => { j.p([-6, -22, 5, -24, 7, 0, 4, 23, -6, 22, -4, 0], '#8a4a2c', '#5a2d1b'); j.thin([-1, -14, 0, 14], '#b5704a', 2) }, x) },
   tea: (i) => { i.p([-20, -8, 16, -8, 12, 20, -16, 20], '#d9d2c0', '#a69f8d'); i.l([16, -2, 25, 0, 23, 10, 14, 12], '#d9d2c0', 3); i.r(-2, -9, 38, 6, '#8a9a3f', 3); i.thin([-8, -16, -4, -22, -8, -28], '#ffffff66'); i.thin([4, -16, 8, -22, 4, -28], '#ffffff66') },
@@ -70,10 +94,10 @@ const PICTURES: Partial<Record<ItemId, Draw>> = {
   crossbow: (i) => i.turn(0.75, (j) => { j.r(0, 6, 8, 48, '#7a4a2c', 2); j.l([-26, -4, -14, -16, 0, -19, 14, -16, 26, -4], '#8e959a', 4.5); j.thin([-26, -4, 0, 4, 26, -4], '#e6dcc4', 2); j.l([0, 4, 0, -28], '#d6dadd', 2.4) }),
   vest: (i) => { i.p([-20, -22, -9, -22, -6, -12, 6, -12, 9, -22, 20, -22, 24, 0, 20, 25, -20, 25, -24, 0], '#6b7480', '#454c56'); i.g.polygon([0, -8, 14, 6, 0, 20, -14, 6], '#e0b83a'); i.thin([0, 1, 0, 8], LINE, 4); i.dot(0, 13, 2.2, LINE) },
   picks: (i) => { i.c(0, -16, 9, '#b9b6ab'); i.g.circle(0, -16, 5, LINE); for (const [r, end] of [[-0.45, 4], [0, -4], [0.45, 4]]) i.turn(r, (j) => { j.l([0, -8, 0, 26, end, 28], '#cfd6da', 3) }) },
-  bag: (i) => { i.l([-10, -20, -8, -28, 8, -28, 10, -20], '#5a4636', 4); i.r(0, 2, 40, 42, '#7d8a4a', 10, '#525c2f'); i.r(0, 11, 26, 18, '#97a45c', 4); i.p([-20, -12, 20, -12, 16, 0, -16, 0], '#697538'); i.r(0, 0, 8, 6, '#d9b65a') },
-  boots: (i) => { const b = (x: number) => { i.p([x - 8, -22, x + 7, -22, x + 7, 4, x + 18, 12, x + 18, 20, x - 8, 20], '#7a4a2c', '#4e2e1b'); i.r(x + 5, 21, 28, 4, '#26201c', 1); i.thin([x - 2, -12, x + 6, -12], '#d9c39a', 2); i.thin([x - 2, -5, x + 6, -5], '#d9c39a', 2) }; b(4); b(-14) },
-  coat: (i) => { i.p([-12, -24, 12, -24, 26, -10, 28, 18, 18, 18, 16, 26, -16, 26, -18, 18, -28, 18, -26, -10], '#6d7f5a', '#48563b'); i.p([-10, -24, 10, -24, 0, -8], '#e6d9ae'); i.thin([0, -8, 0, 25], LINE, 2.4); for (const y of [2, 12]) i.dot(4, y, 2, '#d9b65a') },
-  mask: (i) => { i.p([-20, -22, 20, -22, 24, 2, 12, 18, -12, 18, -24, 2], '#3f4a48', '#262e2d'); for (const x of [-10, 10]) { i.c(x, -6, 8, '#9fd6c4'); i.dot(x - 2, -9, 2.6, '#eafff7') } i.c(0, 18, 9, '#8e959a'); for (const x of [-3, 0, 3]) i.thin([x, 14, x, 22], LINE, 1.6) },
+  bag: (i) => { i.l(curve([-9, -20, -8, -29, 8, -29, 9, -20], false), '#5a4636', 4); i.p(curve([-14, -21, 14, -21, 21, -10, 23, 20, 12, 25, -12, 25, -23, 20, -21, -10]), '#7d8a4a', '#4a542a'); i.r(0, 13, 26, 17, '#97a45c', 5); i.p(curve([-19, -14, 0, -20, 19, -14, 18, -1, 0, 4, -18, -1]), '#8f9c56', '#5c6733'); for (const x of [-9, 9]) { i.g.rect(x, -1, 4, 13, '#4a3626'); i.r(x, 4, 6, 4, '#e8c55a', 1) } i.thin([-11, 7, 11, 7], '#5c6733', 1.8) },
+  boots: (i) => { const b = (x: number) => { i.p(curve([x - 8, -23, x + 6, -23, x + 7, -2, x + 18, 8, x + 20, 18, x - 8, 18, x - 9, 0]), '#8a5532', '#4e2e1b'); i.r(x + 6, 20, 28, 5, '#26201c', 2); i.r(x - 1, -23, 15, 4, '#b07a4a', 2); for (const y of [-13, -7, -1]) i.thin([x, y, x + 7, y + 1], '#ecd9b0', 2) }; b(4); b(-14) },
+  coat: (i) => { i.p(curve([-10, -25, 10, -25, 24, -14, 30, 10, 26, 19, 19, 17, 17, 27, -17, 27, -19, 17, -26, 19, -30, 10, -24, -14]), '#6d7f5a', '#414f35'); i.p(curve([-12, -26, 0, -20, 12, -26, 14, -14, 0, -5, -14, -14]), '#efe2bd', '#bda878'); i.thin([0, -5, 0, 26], LINE, 2.4); for (const y of [2, 11, 20]) i.dot(4.4, y, 2.2, '#e8c55a'); for (const x of [-12, 12]) i.g.rect(x, 12, 9, 2.6, '#33402a'); i.thin(curve([-20, -8, -23, 6, -20, 15], false), '#33402a', 1.8) },
+  mask: (i) => { i.l([-24, -12, -29, -18], '#5a4636', 4); i.l([24, -12, 29, -18], '#5a4636', 4); i.p(curve([-17, -24, 0, -27, 17, -24, 25, -8, 20, 10, 9, 18, -9, 18, -20, 10, -25, -8]), '#4c5a56', '#252e2c'); for (const x of [-11, 11]) { i.c(x, -7, 9, '#8a9296'); i.g.circle(x, -7, 6.6, '#7fc4b4', { to: '#2f6a62' }); i.thin([x - 4, -6, x + 1, -11], '#eafff7', 2.2) } i.c(0, 17, 10, '#aab0b4'); for (const x of [-4, 0, 4]) i.thin([x, 12, x, 22], '#3a4145', 2) },
   suit: (i) => { i.p([-13, -10, 13, -10, 26, 6, 20, 14, 14, 8, 14, 28, -14, 28, -14, 8, -20, 14, -26, 6], '#e0b83a', '#b38a22'); i.c(0, -16, 12, '#e0b83a'); i.g.rect(0, -16, 16, 10, '#2f3f42', { radius: 3 }); i.thin([-5, -19, 0, -19], '#c6f0e4', 2); i.dot(0, 6, 5, LINE); i.dot(0, 6, 2, '#e0b83a') },
   filter: (i) => { i.r(0, 2, 38, 28, '#5f6a4a', 6, '#3f4731'); i.r(0, -16, 22, 8, '#8e959a', 2); for (const x of [-12, -4, 4, 12]) i.thin([x, -6, x, 11], '#a9b58a', 3) },
   flare: (i) => i.turn(0.6, (j) => { j.g.circle(0, -26, 14, '#ff7a4a55'); j.dot(0, -24, 6, '#ffe2a0'); j.r(0, 4, 13, 44, '#d6533a', 3); j.g.rect(0, 4, 13, 8, '#f4eedd'); j.r(0, -19, 13, 5, '#26201c') }),
@@ -85,7 +109,7 @@ const PICTURES: Partial<Record<ItemId, Draw>> = {
   cards: (i) => { i.turn(-0.3, (j) => j.r(0, 0, 26, 38, '#8a3029', 3), -8, 0); i.turn(0.2, (j) => { j.r(0, 0, 26, 38, '#f4eedd', 3); j.g.polygon([0, -9, 7, 0, 0, 9, -7, 0], '#c4452e') }, 8, 1) },
   record: (i) => { i.c(0, 0, 25, '#1f1b1d'); for (const r of [20, 16, 12]) { i.g.circle(0, 0, r, '#3a3438'); i.g.circle(0, 0, r - 1.6, '#1f1b1d') } i.dot(0, 0, 8.5, '#d6533a'); i.dot(0, 0, 2.2, '#f4eedd') },
   toy: (i) => { i.r(-6, -2, 28, 20, '#c4452e', 2); i.r(-14, -14, 14, 16, '#3f7fb0', 2); i.g.rect(-14, -15, 7, 7, '#ffe2a0'); i.r(4, -16, 7, 12, '#2b2b2b'); i.r(-2, 10, 44, 6, '#2b2b2b', 2); for (const x of [-16, 0, 14]) i.c(x, 17, 6, '#e0b83a') },
-  ring: (i) => { i.g.circle(0, 6, 21, LINE); i.g.circle(0, 6, 18.5, '#e8bb45'); i.g.circle(0, 6, 13, LINE); i.g.circle(0, 6, 10.5, '#00000000'); i.p([-8, -16, 8, -16, 11, -10, 0, -1, -11, -10], '#c9f0ee', '#7fc4c0') },
+  ring: (i) => { i.g.circle(0, 7, 20.5, LINE); i.g.circle(0, 7, 18, '#ffd865', { to: '#a8761c' }); i.g.circle(0, 7, 12.6, LINE); i.g.circle(0, 7, 10, '#1b1512'); const arc: number[] = []; for (let a = 0; a < 9; a++) arc.push(Math.cos(2.6 + a * 0.16) * 15.4, 7 + Math.sin(2.6 + a * 0.16) * 15.4); i.thin(arc, '#fff6d0', 2.4); i.p([-8, -21, 8, -21, 13, -13, 0, -1, -13, -13], '#c9f7f5', '#58a8b0'); i.g.polygon([-8, -21, -4, -13, -13, -13], '#ffffffaa'); i.g.polygon([-4, -13, 4, -13, 0, -2], '#e9ffff'); i.g.polygon([4, -13, 8, -21, 13, -13], '#8fd6d8') },
   oldradio: (i) => { i.r(0, 4, 50, 36, '#6b5a4c', 6, '#443830'); i.c(-11, 4, 11, '#2b2420'); i.thin([-18, -2, -10, 6, -14, 12], '#6b5a4c', 2); i.g.rect(13, -3, 16, 8, '#2b2420'); i.dot(9, 13, 3, '#2b2420'); i.dot(18, 13, 3, '#8a7a66'); i.thin([16, -14, 22, -26, 28, -20], '#8a7a66', 3) },
   toaster: (i) => { i.r(0, 5, 48, 32, '#aab0b4', 9, '#6b7277'); i.g.rect(-7, -12, 12, 4, LINE); i.g.rect(9, -12, 12, 4, LINE); i.l([24, 0, 29, 0], '#2b2b2b', 5); i.g.polygon([-18, 12, -8, 4, -4, 14, -14, 20], '#a8623c99') },
   clock: (i) => { i.c(0, 0, 24, '#c9bfa8'); i.g.circle(0, 0, 19, '#f4eedd'); for (let a = 0; a < 12; a++) i.dot(Math.cos(a * 0.5236) * 16, Math.sin(a * 0.5236) * 16, 1.5, LINE); i.thin([0, 0, -10, 3], LINE, 3.4); i.thin([0, 0, 15, 0], LINE, 2.4); i.thin([-8, -18, -2, -6, -10, 4], '#8a7a66', 1.6) },

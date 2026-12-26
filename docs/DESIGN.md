@@ -259,6 +259,7 @@ and the screens are only another player of the same rules.
 - **Everything made by hand has to be possible.** Each kind of handiwork is an object without a screen: `down`, `move`, `up`, `step`, `score`. Tests play it at every difficulty, with hands that know how and hands that do not.
 - **What decides stays in view.** Goods scroll, but the scales and the offer stand below them. On a phone they were out of sight at first.
 - **The game is kept between things, never in the middle of one.** Leaving during a shift or a trip begins it again with the same luck, so that leaving is no way out.
+- **People are curves, and only their faces are drawn in each frame.** Clothes, head and hat go into a `Canvas` once for each guest. Without that they took 3 ms of each frame, now under 1.
 - **Items are drawn once, into a `Canvas`,** and each picture in the interface is a frame of it. Under the monocle the same functions draw them large.
 
 ## The mirror does the interaction

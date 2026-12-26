@@ -1,7 +1,8 @@
 import { alpha, button, column, heading, live, Scene, signal, stack, swap, text, type Child, type Pen } from 'glyde'
 import { icon } from './icons'
 import { ALL_ITEMS } from './items'
-import { AMBER, dust, INK, PAPER, person, pool, tiles, wood } from './look'
+import { legs, person } from './folk'
+import { AMBER, dust, INK, PAPER, pool, tiles, wood } from './look'
 import { LAST_DAY } from './rules'
 import { allSounds, playMusic, sound } from './sounds'
 import { front, Station } from './station'
@@ -20,7 +21,7 @@ export class Menu extends Scene {
   frame() {
     const { camera, tall } = this
     camera.x = 0; camera.y = -120
-    camera.fit(520, 420, tall ? camera.width : camera.width * 0.6, tall ? camera.height * 0.5 : camera.height * 0.95)
+    camera.fit(600, 440, tall ? camera.width : camera.width * 0.6, tall ? camera.height * 0.5 : camera.height * 0.95)
     camera.shiftX = tall ? 0 : 0.19; camera.shiftY = tall ? 0.22 : 0.02
   }
   step() {}
@@ -41,7 +42,7 @@ export class Menu extends Scene {
     g.rect(0, -276, 344, 8, INK)
     // Two in front of it, who wait
     const who = Math.floor(time / 14)
-    for (const [i, x] of [[0, -206], [1, 212]]) { const k = ALL_KINDS[(who + i * 5) % ALL_KINDS.length]; g.at({ x, y: 66, scale: 0.72 }, (g) => { g.rect(0, 40, 96, 130, '#1b1613', { radius: 10 }); person(g, k, 31 + who + i * 17, time, 0.2) }) }
+    for (const [i, x] of [[0, -206], [1, 212]]) { const k = ALL_KINDS[(who + i * 5) % ALL_KINDS.length]; g.at({ x, y: 66, scale: 0.72 }, (g) => { legs(g, k); person(g, k, 31 + who + i * 17, time, 0.2) }) }
     g.blend('add', (g) => g.rect(0, 60, 560, 220, alpha('#ffb85a', 0.2 * on), { shader: pool }))
     g.rect(cx, -120, w, 520, alpha('#ffe9c0', 0.14), { shader: dust })
     g.rect(cx, (b.top + b.bottom) / 2, w, b.bottom - b.top + 4, '#0a080733')

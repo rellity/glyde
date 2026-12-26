@@ -2,7 +2,8 @@ import { alpha, button, column, lerp, row, Scene, signal, stack, swap, text, whe
 import { menace, type Encounter } from './crime'
 import { icon } from './icons'
 import { ITEMS, nameOf, type ItemId } from './items'
-import { AMBER, dust, INK, PAPER, pool, RED, stranger } from './look'
+import { form, rope, stranger, stroke } from './folk'
+import { AMBER, dust, INK, PAPER, pool, RED } from './look'
 import { SITES, type PlaceId } from './places'
 import { airOf, comeHome, has, loadOf, lootFor, roll, shield, type Stack, type State } from './rules'
 import { allSounds, playMusic, sound } from './sounds'
@@ -278,15 +279,30 @@ export class Up extends Scene {
   }
   private person(g: Pen, x: number, y: number, time: number) {
     const { hero, s } = this, going = this.goal || hero.climbing || this.input.axis('left', 'right'), a = going ? Math.sin(hero.walk) : 0, f = hero.face, suit = has(s, 'suit') ? '#e0b83a' : has(s, 'coat') ? '#6d7f5a' : '#6a5a4a'
-    const bob = going ? Math.abs(Math.cos(hero.walk)) * 2 : Math.sin(time * 2) * 0.7
+    const bob = going ? Math.abs(Math.cos(hero.walk)) * 2 : Math.sin(time * 2) * 0.7, mask = has(s, 'mask'), hood = suit === '#e0b83a' ? suit : '#5a4838', trail = -a * 2.5
     g.at({ x, y }, (g) => {
-      for (const k of [-1, 1]) { g.line([0, -26, k * a * 9, -13, k * a * 13 - (k * a < 0 ? 3 * f : 0), 0], INK, { width: 12 }); g.line([0, -26, k * a * 9, -13, k * a * 13 - (k * a < 0 ? 3 * f : 0), 0], '#3f3a36', { width: 7 }) }
-      g.rect(-f * 11, -44 + bob, 17, 26, INK, { radius: 5 }); g.rect(-f * 11, -44 + bob, 12, 21, has(s, 'bag') ? '#7d8a4a' : '#5a4636', { radius: 4 })
-      g.rect(0, -42 + bob, 25, 36, INK, { radius: 8 }); g.rect(0, -42 + bob, 19, 30, suit as '#fff', { radius: 6 })
-      g.circle(0, -69 + bob, 14, INK); g.circle(0, -69 + bob, 11, suit === '#e0b83a' ? suit : '#4a3b30')
-      g.circle(f * 4, -68 + bob, 7.5, has(s, 'mask') ? '#26302e' : '#c98f68'); if (has(s, 'mask')) { g.circle(f * 6, -70 + bob, 3, '#9fd6c4'); g.circle(f * 8, -63 + bob, 4, '#8e959a') } else g.circle(f * 7, -70 + bob, 1.7, INK)
-      g.line([0, -50 + bob, f * 11, -42 + bob, f * 19, -48 + bob], INK, { width: 9 }); g.line([0, -50 + bob, f * 11, -42 + bob, f * 19, -48 + bob], suit as '#fff', { width: 5 })
-      g.rect(f * 24, -49 + bob, 13, 7, has(s, 'torch') ? '#d6b04a' : '#8e959a', { radius: 2 }); g.circle(f * 31, -49 + bob, 4, '#fff3c4')
+      // Drawn to the right, and turned over for the left.
+      const X = (p: number[]) => p.map((v, i) => (i % 2 ? v : v * f)), at = (p: number[]) => X(p.map((v, i) => (i % 2 ? v + bob : v)))
+      for (const k of [-1, 1]) {
+        const step = k * a, lift = Math.max(0, k * Math.cos(hero.walk)) * (going ? 5 : 0), foot = step * 15, cloth = k < 0 ? '#34302c' : '#4a443d'
+        rope(g, X([0, -28 + bob, step * 9 + 3, -15 - lift * 0.6, foot, -5 - lift]), cloth, 7.5)
+        form(g, X([foot - 6, -8 - lift, foot + 3, -8 - lift, foot + 9, -3 - lift, foot + 10, 1 - lift, foot - 6, 1 - lift]), k < 0 ? '#3f2b1e' : '#5e402b', undefined, 3.4)
+      }
+      const pack = has(s, 'bag') ? '#7d8a4a' : '#6b5038'
+      form(g, at([-6, -60, -20, -60, -26, -50, -25, -30, -8, -26]), pack, undefined, 4); rope(g, at([-24, -64, -8, -64]), '#a3543a', 6); stroke(g, at([-24, -44, -10, -44]), '#2b1f17', 2)
+      form(g, at([-9, -61, 7, -61, 12, -48, 11, -30, 13, -20, -12, -20, -10, -34, -12, -50]), suit as '#fff', undefined, 4)
+      rope(g, at([-11, -33, 11, -33]), '#33261d', 3); g.rect(f * 5, -33 + bob, 5, 5, '#d9b65a', { radius: 1 }); stroke(g, at([-5, -60, 1, -46, -5, -34]), '#33261d', 3.4)
+      stroke(g, at([8, -58, 11, -47, 10, -36]), '#ffe6b866', 2)
+      if (mask) { rope(g, at([10, -66, 15, -54, 7, -44]), '#2b3130', 3.4); g.rect(f * 5, -41 + bob, 9, 10, INK, { radius: 3 }); g.rect(f * 5, -41 + bob, 6, 7, '#8e959a', { radius: 2 }) }
+      form(g, at([-1, -88, -12, -84, -16, -72, -12, -59, 2, -56, 11, -61, 13, -76, 8, -86]), hood as '#fff', undefined, 4)
+      if (mask) { form(g, at([4, -82, 12, -79, 14, -68, 8, -61, 1, -65, 0, -76]), '#36423f', undefined, 3); g.circle(f * 8, -74 + bob, 4.8, INK); g.circle(f * 8, -74 + bob, 3.5, '#9fd6c4'); g.circle(f * 9, -75.4 + bob, 1.1, '#f2fffa'); g.circle(f * 13, -65 + bob, 4.4, INK); g.circle(f * 13, -65 + bob, 2.9, '#8e959a') }
+      else { form(g, at([3, -82, 10, -80, 12, -73, 14.5, -70, 11.5, -68, 10, -62, 3, -62, 0, -70]), '#cf9670', undefined, 3); g.circle(f * 8, -74 + bob, 1.6, INK); stroke(g, at([5, -78, 11, -78]), '#4a2f20', 2); stroke(g, at([7, -65.5, 11, -65.5]), '#7a4030', 1.6) }
+      stroke(g, at([-12, -76, -7, -84, 1, -86]), '#ffe6b855', 2)
+      form(g, at([-6, -60, -10, -58, -18 + trail, -56 + a, -26 + trail * 2, -50 - a * 2, -15, -52, 8, -54, 9, -59]), '#b0483a', undefined, 3)
+      const reach = [-1, -54, 7, -43, 20, -49]
+      rope(g, at(reach), suit as '#fff', 6.5); g.circle(f * 20, -49 + bob, 5, INK); g.circle(f * 20, -49 + bob, 3.4, '#6b4a33')
+      const lamp = has(s, 'torch') ? '#d6b04a' : '#8e959a'
+      form(g, at([18, -53, 28, -53, 33, -56, 33, -44, 28, -47, 18, -47]), lamp, undefined, 3); g.rect(f * 34, -50 + bob, 3, 11, '#fff3c4', { radius: 1.5 }); g.circle(f * 35, -50 + bob, 8, '#fff3c444')
     })
   }
   ui(): Child {
