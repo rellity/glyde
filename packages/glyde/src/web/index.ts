@@ -1,6 +1,7 @@
 // Runs a game in a browser: WebGPU, Web Audio, and real DOM elements for the UI.
 
 import type { Threads } from '../core/background'
+import type { Settings } from '../config'
 import type { Window } from '../game'
 import { setPlatform, type CursorPixels, type Host, type HostEvents, type Pixels, type SystemCursor } from '../platform'
 import { Pads, type DroppedFile, type PadState } from '../input'
@@ -46,13 +47,13 @@ class BrowserHost implements Host {
   private ticker = new Ticker(() => this.frame(performance.now()))
   private off = new AbortController()
 
-  constructor(private config: Window, private events: HostEvents) {
+  constructor(private config: Window, private events: HostEvents, private settings: Settings) {
     this.splash = pageSplash()
     this.element.style.cssText = config.parent ? 'position:absolute;inset:0' : 'position:fixed;inset:0'
     this.canvas.style.cssText = 'position:absolute;inset:0;touch-action:none'
     this.canvas.setAttribute('aria-hidden', 'true')
     this.element.append(this.canvas)
-    if (config.mirror === false) {
+    if (settings.mirror === false) {
       const drawn = (this.drawn = new Drawn(() => events.repaint()))
       this.inputs = drawn.controls.focus
       this.element.append(drawn.keyboard)
@@ -66,10 +67,10 @@ class BrowserHost implements Host {
 
   async open(title: string | undefined): Promise<void> {
     if (title !== undefined) document.title = title
-    if (this.config.icon && !this.config.parent && !document.querySelector('link[rel~=icon]')) {
+    if (this.settings.icon && !this.config.parent && !document.querySelector('link[rel~=icon]')) {
       const link = document.createElement('link')
       link.rel = 'icon'
-      link.href = this.config.icon
+      link.href = this.settings.icon
       document.head.append(link)
     }
     ;(this.config.parent ?? document.body).append(this.element)
@@ -334,7 +335,7 @@ async function read(url: string): Promise<Response> {
 const inWorker = typeof document === 'undefined'
 
 setPlatform({
-  host: (config, events) => new BrowserHost(config, events),
+  host: (window, events, settings) => new BrowserHost(window, events, settings),
   measurer: browserMeasurer,
   async png({ width, height, pixels }) {
     const canvas = new OffscreenCanvas(width, height)

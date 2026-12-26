@@ -11,6 +11,7 @@
 import { renew } from '../core/background'
 import { Signal } from '../core/signal'
 import { Font } from '../font'
+import type { Settings } from '../config'
 import { Game, launch, type Window } from '../game'
 import { Shader } from '../gpu/shader'
 import { Sheet } from '../gpu/sheet'
@@ -254,11 +255,11 @@ export function assign(id: string, value: unknown): void {
 }
 
 /** Starts the game the first time, and brings new code into it after that. `url` is where the code is. */
-export async function begin(Main: new () => Window, url: string): Promise<Game> {
+export async function begin(Main: new () => Window, url: string, settings: Settings): Promise<Game> {
   ;(globalThis as { glydeCode?: string }).glydeCode = url
   if (!main) {
     main = Main
-    const started = await launch(Main)
+    const started = await launch(Main, settings)
     game = started
     game.keeps = true
     return started

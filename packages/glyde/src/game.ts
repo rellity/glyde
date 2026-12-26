@@ -1,3 +1,4 @@
+import type { Settings } from './config'
 import { news, rolling } from './video'
 import { works } from './core/background'
 import { color } from './core/color'
@@ -29,28 +30,6 @@ export type Cursor = SystemCursor | { sheet: Sheet; frame?: number; x?: number; 
 export interface Window {
   /** The game starts here, once the window is open. Show the first scene with `game.go`. */
   main(game: Game): void | Promise<void>
-  title?: string
-  /** Size of the window in native builds. */
-  width?: number
-  height?: number
-  /** A square picture for the app, the window or the tab: `import icon from './icon.png'`. */
-  icon?: string
-  /** How a phone has to be held, for apps. Without it, both ways are fine. */
-  orientation?: 'landscape' | 'portrait'
-  /** Ask for the microphone when the game wants to `record`, for Android apps. The others ask anyway. */
-  microphone?: boolean
-  /** The game uses `fetch` or `WebSocket`. Android apps are not allowed to without this. */
-  internet?: boolean
-  /** How small the player can make the window, in native builds. */
-  minSize?: { width: number; height: number }
-  /** `false` keeps the window at its size, in native builds. */
-  resizable?: boolean
-  /**
-   * In browsers, the interface is also there as invisible HTML in the same place, for screen readers, searching in the page and the
-   * tools of the browser. `false` leaves that out, and the game does everything itself, as on Windows. Then nothing of it
-   * can be read aloud, found or selected.
-   */
-  mirror?: boolean
   /** Element to fill, in browsers. Defaults to the whole page. */
   parent?: HTMLElement
   /**
@@ -67,18 +46,16 @@ export interface Window {
   splash?(): string | boolean | void | SceneSource
   /** Called when it cannot start, for example in a browser without WebGPU. Show something else. */
   failed?(error: unknown): void
-  /** For search engines. */
-  description?: string
 }
 
 /** Open the window of a game. Import this from glyde/web or glyde/native. */
-export async function launch(Main: new () => Window): Promise<Game> {
+export async function launch(Main: new () => Window, settings: Settings = {}): Promise<Game> {
   if (typeof Main !== 'function') throw new Error('The entry file must have a class that implements Window as its default export')
   // On another thread there is no window, only work.
   if (works()) return new Promise(() => {})
   const window = new Main()
   if (typeof window.main !== 'function') throw new Error(`${Main.name || 'The window'} needs a method \`main(game)\` that shows the first scene`)
-  const game = new Game(window)
+  const game = new Game(window, settings)
   try {
     await game.start()
   } catch (error) {
@@ -130,7 +107,7 @@ export class Game {
   private stopped = false
   private turn = 0
 
-  constructor(readonly window: Window) {
+  constructor(readonly window: Window, readonly settings: Settings = {}) {
     this.host = platform().host(window, {
       frame: (now) => {
         this.requested = false
@@ -185,7 +162,7 @@ export class Game {
       resized: () => { this.resize(); this.wake() },
       fullscreen: (on) => { this.fullscreen.value = on },
       repaint: () => { this.paintDirty = true; this.wake() },
-    })
+    }, settings)
     this.audio = new Audio(this.host.sound)
     this.input.shaker = (strength, seconds, player) => { if (this.pad || player !== null) this.host.rumble?.(strength, seconds, player) }
     effect(() => this.host.setFullscreen?.(this.fullscreen.value))
@@ -247,7 +224,7 @@ export class Game {
   get renderer() { return this.host.renderer }
 
   async start(): Promise<this> {
-    await this.host.open(this.window.title)
+    await this.host.open(this.settings.title)
     this.renderer.onRestore = () => { this.layoutDirty = this.paintDirty = true; this.wake() }
     const splash = this.window.splash?.()
     const introduced = splash && typeof splash !== 'string' && splash !== true && !this.host.again ? this.introduce(splash) : null

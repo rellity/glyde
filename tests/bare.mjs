@@ -2,7 +2,7 @@
 import { chromium } from 'playwright-core'
 import { serve } from './server.mjs'
 
-const server = await serve('tests/bare')
+const servers = { '?mirror': await serve('tests/bare', { MIRROR: '1' }), '': await serve('tests/bare') }
 const browser = await chromium.launch({
   executablePath: process.env.CHROME ?? '/usr/bin/google-chrome',
   args: ['--enable-unsafe-webgpu', '--enable-unsafe-swiftshader', '--use-webgpu-adapter=swiftshader', '--enable-features=Vulkan', '--use-vulkan=swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist'],
@@ -12,7 +12,7 @@ const check = (ok, message) => { if (!ok) failed = true; console.log(`  ${ok ? '
 const open = async (query, options = {}) => {
   const page = await (await browser.newContext({ viewport: { width: 600, height: 400 }, ...options })).newPage()
   page.on('pageerror', (e) => check(false, e.message))
-  await page.goto(server.url + query)
+  await page.goto(servers[query].url)
   await page.waitForFunction(() => globalThis.game?.frames > 1, null, { timeout: 20000 })
   // Where things are, from the interface itself.
   page.middle = (kind) => page.evaluate((kind) => {
@@ -71,5 +71,5 @@ await phone.keyboard.type('?')
 check(await phone.tell(() => `${game.scene.presses.value} ${game.scene.name.value} ${document.activeElement === game.host.drawn.keyboard}`) === '1 Ada? true', 'a finger presses, and calls the keyboard')
 await phone.touchscreen.tap(500, 300)
 check(await phone.tell(() => document.activeElement !== game.host.drawn.keyboard), 'which goes away again')
-await browser.close(); server.close()
+await browser.close(); for (const s of Object.values(servers)) s.close()
 process.exit(failed ? 1 : 0)

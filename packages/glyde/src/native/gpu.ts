@@ -71,7 +71,7 @@ export class Gpu implements Drawer {
   width = 1
   height = 1
 
-  constructor(private window: Pointer, private plain: Shader) {}
+  constructor(private window: Pointer, private plain: Shader, private wanted = process.env.GLYDE_GPU) {}
 
   start(): void {
     const api = sdl(), wants = api.SDL_CreateProperties()
@@ -83,8 +83,7 @@ export class Gpu implements Drawer {
     // Older graphics of Intel. We never use as many textures at once as they would lack.
     yes('d3d12.allowtier1resourcebinding')
     api.SDL_SetStringProperty(wants, ascii('SDL.gpu.device.create.d3d12.semantic'), ascii('LOC'))
-    const name = process.env.GLYDE_GPU
-    if (name) api.SDL_SetStringProperty(wants, ascii('SDL.gpu.device.create.name'), ascii(name))
+    if (this.wanted) api.SDL_SetStringProperty(wants, ascii('SDL.gpu.device.create.name'), ascii(this.wanted))
     const device = api.SDL_CreateGPUDeviceWithProperties(wants)
     api.SDL_DestroyProperties(wants)
     if (!device) throw new Error(`This computer has neither Direct3D 12 nor Vulkan, or its graphics driver is too old: ${lastError()}`)

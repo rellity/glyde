@@ -11,6 +11,5 @@ export class Cinema extends Scene {
   override enter() { this.add(new Sprite(this.film)) }
 }
 export default class implements Window {
-  title = 'Video'
   main(game: Game) { game.go(Cinema) }
 }

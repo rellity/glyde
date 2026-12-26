@@ -9,7 +9,5 @@ class Main extends Scene {
   override draw(g: Pen) { g.circle(Math.cos(this.time * 3) * 100, 0, 20, '#ffd23f') }
 }
 export default class implements Window {
-  title = 'Threads'
-  internet = true
   main(game: Game) { starts.value++; game.go(Main) }
 }

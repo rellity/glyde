@@ -8,7 +8,6 @@ class Play extends Scene {
 }
 
 export default class Main implements Window {
-  title = 'Splash test'
   splash() { return Intro }
   main(game: Game) { game.go(Play) }
 }

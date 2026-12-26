@@ -2,7 +2,8 @@ import { watch } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import type { News } from '../dev/web'
 import { makeLink, type Peer } from './link'
-import { buildEngine, buildGame, buildPage, buildPanel, escape, findProject, LISTEN } from './build'
+import { buildEngine, buildGame, buildPage, buildPanel, escape, LISTEN } from './build'
+import { openProject, type Project } from './config'
 
 const ENGINE = resolve(import.meta.dir, '..')
 /** With the line that is meant, if it is known. */
@@ -10,8 +11,8 @@ const say = (e: any) => (e?.position ? `${relative('.', e.position.file)}:${e.po
 export const messageOf = (error: unknown) => (error instanceof AggregateError ? error.errors.map(say).join('\n\n') : say(error))
 
 /** Serves the web version, and brings every edit into the running game. */
-export async function serve(path: string, port: number): Promise<Bun.Server<Peer>> {
-  const root = findProject(path)
+export async function serve(project: Project, port: number): Promise<Bun.Server<Peer>> {
+  const { root } = project
   let engine: Blob | null = null
   let panel: Promise<Blob> | null = null
   let files = new Map<string, Blob>()
@@ -20,6 +21,8 @@ export async function serve(path: string, port: number): Promise<Bun.Server<Peer
   let notes = ''
   let code = 0
   let text = ''
+  /** They were edited. */
+  let settings = false
   const pages = new Set<ReadableStreamDefaultController<string>>()
   const tell = (news: News) => { for (const p of pages) try { p.enqueue(`data: ${JSON.stringify(news)}\n\n`) } catch { pages.delete(p) } }
 
@@ -27,8 +30,9 @@ export async function serve(path: string, port: number): Promise<Bun.Server<Peer
   const make = async (): Promise<boolean> => {
     const before = problem
     try {
+      if (settings) { project = await openProject(root, { command: 'web', target: 'web', dev: true }); settings = false }
       engine ??= (await buildEngine('web')).get('glyde.js')!
-      const made = await buildGame(root, 'web'), now = await made.get('game.js')!.text()
+      const made = await buildGame(project, 'web'), now = await made.get('game.js')!.text()
       // Pictures of the versions before may still be on their way.
       files = new Map([...files, ...made])
       problem = ''
@@ -43,7 +47,7 @@ export async function serve(path: string, port: number): Promise<Bun.Server<Peer
     return true
   }
   /** Made when somebody asks for it. It may have to run a scene of the game, and an edit should not wait for that. */
-  const index = () => (page ??= buildPage({ root, target: 'web', dev: true }).then(({ html, notes: found }) => {
+  const index = () => (page ??= buildPage(project, true).then(({ html, notes: found }) => {
     if (found !== notes) console.log((notes = found))
     return html
   }))
@@ -55,6 +59,7 @@ export async function serve(path: string, port: number): Promise<Bun.Server<Peer
   let work = Promise.resolve()
   const changed = (all: boolean) => (_: unknown, name: string | null) => {
     if (name && /(^|[\\/])(node_modules|dist|\.)/.test(name)) return
+    if (name === 'glyde.config.ts') settings = whole = true
     whole ||= all
     clearTimeout(timer)
     // Editors write a file in several steps.

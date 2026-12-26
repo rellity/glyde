@@ -410,7 +410,7 @@ describe('project paths', () => {
     const { mkdtemp, mkdir, rm, writeFile } = await import('node:fs/promises')
     const { tmpdir } = await import('node:os')
     const { join, relative } = await import('node:path')
-    const { findProject } = await import('../packages/glyde/src/tool/build')
+    const { findProject } = await import('../packages/glyde/src/tool/config')
     const game = await mkdtemp(join(tmpdir(), 'glyde-'))
     try {
       await mkdir(join(game, 'src/parts'), { recursive: true })
@@ -429,6 +429,46 @@ describe('project paths', () => {
       expect((await (await build({ root: path, target: 'web', dev: true })).files.get('game.js')!.text())).toContain('orientation: "orthogonal"')
     } finally { await rm(game, { recursive: true }) }
   })
+})
+
+describe('glyde.config.ts', () => {
+  const game = async (config: string, use: (root: string, write: (text: string) => Promise<unknown>) => Promise<void>) => {
+    const { mkdtemp, rm } = await import('node:fs/promises'), { tmpdir } = await import('node:os'), { join } = await import('node:path')
+    // Far away from this engine, where nothing is installed.
+    const root = await mkdtemp(join(tmpdir(), 'glyde-')), write = (text: string) => Bun.write(join(root, 'glyde.config.ts'), text)
+    try {
+      await Bun.write(join(root, 'game/start.ts'), "import { Scene, type Game } from 'glyde'\ndeclare const API: string\nconsole.log(API)\nexport default class { main(game: Game) { game.go(Scene) } }\n")
+      await Bun.write(join(root, 'icon.png'), await Bun.file('tests/assets/src/panel.png').arrayBuffer())
+      await write(config)
+      await use(root, write)
+    } finally { await rm(root, { recursive: true }) }
+  }
+  const task = { command: 'build', target: 'web', dev: false } as const
+  const start = "import { defineConfig } from 'glyde/config'\nexport default "
+  test('reaches the page and the game', () => game(`${start}defineConfig({ main: 'game/start.ts', title: 'Far', description: 'Away', icon: './icon.png', web: { mirror: false }, window: { width: 300 }, define: { API: 'https://a.b' } })`, async (root) => {
+    const { files } = await build({ root, target: 'web', dev: true }), page = await files.get('index.html')!.text(), code = await files.get('game.js')!.text()
+    expect(page).toContain('<title>Far</title>')
+    expect(page).toContain('Away')
+    for (const part of ['"https://a.b"', 'title: "Far"', 'mirror: !1', 'width: 300']) expect(code.replaceAll('false', '!1')).toContain(part)
+    expect([...files.keys()].some((name) => /^icon-.*\.png$/.test(name))).toBe(true)
+  }))
+  test('can depend on what is done, and is read again after an edit', () => game(`${start}defineConfig(({ target, dev }) => ({ main: 'game/start.ts', title: target + dev, android: { key: 'my.keystore' } }))`, async (root, write) => {
+    const { openProject } = await import('../packages/glyde/src/tool/config')
+    expect((await openProject(`${root}/game`, task)).config).toMatchObject({ title: 'webfalse', out: `${root}/dist`, android: { key: `${root}/my.keystore` } })
+    await write(`${start}{ main: 'game/start.ts', title: 'New' }`)
+    expect((await openProject(root, task)).config.title).toBe('New')
+  }))
+  test('says what is wrong with it', () => game('', async (root, write) => {
+    const { openProject } = await import('../packages/glyde/src/tool/config'), after = async (text: string) => { await write(text); return openProject(root, task) }
+    await expect(after(`${start}{ main: 'game/start.ts', tilte: 'x' }`)).rejects.toThrow('there is no `tilte`. There is `main`, `title`')
+    await expect(after(`${start}{ main: 'game/start.ts', window: { widht: 3 } }`)).rejects.toThrow('there is no `window.widht`')
+    await expect(after(`${start}{ main: 'game/start.ts', server: { port: '80' } }`)).rejects.toThrow('`server.port` has to be a number')
+    await expect(after(`${start}{ main: 'game/start.ts', native: { gpu: 'metal' } }`)).rejects.toThrow("'direct3d12' or 'vulkan'")
+    await expect(after(`${start}{ main: 'game/start.ts', icon: 'none.png' }`)).rejects.toThrow('There is none at')
+    await expect(after(`${start}{ main: 'nope.ts' }`)).rejects.toThrow('There is no')
+    await expect(after('export const x = 1')).rejects.toThrow('has to export its settings')
+    await expect(after('export default (')).rejects.toThrow('glyde.config.ts')
+  }))
 })
 
 describe('main', () => {

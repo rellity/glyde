@@ -14,6 +14,7 @@ import type { SoundOut } from './sound/sound'
 import type { Focus, InkInput } from './ui/focus'
 import type { UINode } from './ui/node'
 import type { Measurer } from './ui/text'
+import type { Settings } from './config'
 import type { Window } from './game'
 import type { DroppedFile } from './input'
 
@@ -151,7 +152,7 @@ export interface Film {
 }
 
 export interface Platform {
-  host(window: Window, events: HostEvents): Host
+  host(window: Window, events: HostEvents, settings: Settings): Host
   /** Pixels are premultiplied. */
   image(url: string): Promise<{ width: number; height: number; pixels: Uint8ClampedArray<ArrayBuffer> }>
   /** Makes the font in a file known as `name`. */

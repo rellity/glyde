@@ -62,7 +62,6 @@ export class Pens extends Scene {
 }
 
 export default class Main implements Window {
-  title = 'Pen'
   splash() { return false }
   main(game: Game) { game.go(Pens) }
 }

@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSyn
 import { basename, dirname, join } from 'node:path'
 import { availableParallelism } from 'node:os'
 import type { Threads } from '../core/background'
+import type { Settings } from '../config'
 import type { Window } from '../game'
 import { shader } from '../gpu/shader'
 import { setPlatform, type CursorPixels, type Host, type HostEvents, type Screen, type SystemCursor } from '../platform'
@@ -57,14 +58,14 @@ class NativeHost implements Host {
   private gamepads = new Gamepads()
   private pads: Pads
 
-  constructor(config: Window, private events: HostEvents) {
+  constructor(window: Window, private events: HostEvents, settings: Settings) {
     const controls = (this.controls = new Controls(() => events.repaint()))
     this.inputs = controls.focus
     this.pads = new Pads((code, value, player) => events.pad(code, value, player), (key) => controls.navigate(key), (numbers) => events.pads(numbers))
-    const ground = groundOf(config.splash ? config.splash() : true)
+    const ground = groundOf(window.splash ? window.splash() : true)
     this.splash = ground && new DrawnSplash(ground)
     const ready = () => this.listening
-    this.window = new NativeWindow(config.title ?? 'glyde', config.width ?? 1280, config.height ?? 720, {
+    this.window = new NativeWindow(settings.title ?? 'glyde', settings.width ?? 1280, settings.height ?? 720, {
       key: (code, down, shift, control) => {
         if (!ready()) { if (down) this.splash?.skip(); return }
         // The game first, as in browsers: what a button does must not change what the same key means to the game.
@@ -101,9 +102,9 @@ class NativeHost implements Host {
       hand: () => controls.overButton,
       // Not here: this runs inside a call from Windows, which has to return first.
       closed: () => { this.quitting = true },
-    }, { minSize: config.minSize, resizable: config.resizable })
-    if (config.icon) void load(config.icon).then((file) => this.window.setIcon(readPng(file))).catch((e) => console.error('The icon of the window has to be a PNG file.', e))
-    this.renderer = new Gpu(this.window.handle, plain)
+    }, { minSize: settings.minSize, resizable: settings.resizable })
+    if (settings.icon) void load(settings.icon).then((file) => this.window.setIcon(readPng(file))).catch((e) => console.error('The icon of the window has to be a PNG file.', e))
+    this.renderer = new Gpu(this.window.handle, plain, settings.gpu)
   }
 
   async open(): Promise<void> {
@@ -219,7 +220,7 @@ setPlatform({
     start: () => new Worker((globalThis as { glydeCode?: string }).glydeCode ?? import.meta.url),
     most: Math.max(1, Math.min(4, availableParallelism() - 1)),
   },
-  host: (config, events) => new NativeHost(config, events),
+  host: (window, events, settings) => new NativeHost(window, events, settings),
   measurer: fontMeasurer,
   async png({ width, height, pixels }) {
     const plain = new Uint8Array(pixels.length)

@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./config": "./src/config.ts",
     "./web": "./src/web/index.ts",
     "./native": "./src/native/index.ts",
     "./test": "./src/tool/test.ts",

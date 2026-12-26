@@ -9,6 +9,7 @@ const check = (ok, message) => { if (!ok) failed = true; console.log(`  ${ok ? '
 mkdirSync('tests/out', { recursive: true })
 const copy = mkdtempSync('tests/out/hot-')
 cpSync('tests/hot/src', `${copy}/src`, { recursive: true })
+cpSync('tests/hot/glyde.config.ts', `${copy}/glyde.config.ts`)
 const server = await serve(copy)
 const browser = await chromium.launch({
   executablePath: process.env.CHROME ?? '/usr/bin/google-chrome',
@@ -121,9 +122,9 @@ try {
   await page.waitForTimeout(200)
   check(await state() === 'kept' && await page.evaluate((s) => game.scene.steps > s, was), 'and after mending it the same scene goes on')
 
-  await edit('main.ts', "'Hot'", "'Cold'")
+  await edit('../glyde.config.ts', "'Hot'", "'Cold'")
   await page.waitForFunction(() => document.title === 'Cold' && globalThis.game?.scene, null, { timeout: 10000 })
-  check(await state() === 'page', 'the window starts everything again')
+  check(await state() === 'page', 'a setting starts everything again')
 
   // A scene that is a function.
   await edit('main.ts', "import { Room } from './room'", "import { plain } from './plain'\nimport { Room } from './room'")

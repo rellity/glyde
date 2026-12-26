@@ -16,8 +16,5 @@ class Bare extends Scene {
   override keyDown(code: string) { this.log.push(code) }
 }
 export default class implements Window {
-  title = 'Bare'
-  // Both ways, to compare them.
-  mirror = location.search === '?mirror'
   main(game: Game) { game.go(Bare) }
 }

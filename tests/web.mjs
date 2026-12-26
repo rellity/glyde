@@ -11,6 +11,7 @@ const check = (ok, message) => { if (!ok) failed = true; console.log(`  ${ok ? '
 mkdirSync('tests/out', { recursive: true })
 const copy = mkdtempSync('tests/out/web-')
 cpSync('battle/src', `${copy}/src`, { recursive: true })
+cpSync('battle/glyde.config.ts', `${copy}/glyde.config.ts`)
 cpSync('battle/art', `${copy}/art`, { recursive: true })
 const server = await serve(copy)
 const browser = await chromium.launch({
@@ -52,10 +53,10 @@ try {
   check(quiet < 0.001, `the Sound button mutes it (peak ${quiet.toFixed(4)})`)
   check(await page.getByRole('button', { name: 'Sound off' }).isVisible(), 'its label follows')
 
-  const file = `${copy}/src/main.ts`
+  const settings = `${copy}/glyde.config.ts`, file = `${copy}/src/main.ts`
   const before = readFileSync(file, 'utf8')
   const at = Date.now()
-  writeFileSync(file, before.replace(/title = .*/, "title = 'Changed'"))
+  writeFileSync(settings, readFileSync(settings, 'utf8').replace(/title: .*/, "title: 'Changed',"))
   await page.waitForFunction(() => document.title === 'Changed' && window.game, null, { timeout: 10000 })
   check(true, `a change reaches the page (${Date.now() - at} ms)`)
   writeFileSync(file, 'this is not a program')

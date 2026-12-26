@@ -52,9 +52,6 @@ Object.assign(globalThis, { ways: {
 }, Second, Looks, Edge, Cut })
 
 export default class Main implements Window {
-  title = 'Looks'
-  width = 700
-  height = 400
   splash() { return }
   main(game: Game) { game.go(Looks) }
 }

@@ -1,19 +1,20 @@
 import { mkdirSync, readdirSync, rmSync, watch } from 'node:fs'
 import { join } from 'node:path'
-import { buildEngine, buildGame, buildPanel, findProject } from './build'
+import { buildEngine, buildGame, buildPanel } from './build'
+import type { Project } from './config'
 import { makeLink, type Peer } from './link'
 import { messageOf } from './serve'
 
 /** Opens the game in a window, and brings every edit into it. Gives its exit code. */
-export async function playNative(path: string | undefined, port: number, run = [process.execPath]): Promise<number> {
-  const root = findProject(path), out = join(root, 'dist/dev')
+export async function playNative(project: Project, port: number, run = [process.execPath]): Promise<number> {
+  const { root } = project, out = join(root, 'dist/dev')
   mkdirSync(out, { recursive: true })
   // From the last time.
   for (const name of readdirSync(out)) if (/^game(-\d+)?\.js$/.test(name)) rmSync(join(out, name))
   let code = 0, text = ''
   /** Null if nothing changed. */
   const make = async (): Promise<number | null> => {
-    const files = await buildGame(root, 'native'), now = await files.get('game.js')!.text()
+    const files = await buildGame(project, 'native'), now = await files.get('game.js')!.text()
     if (now === text) return null
     text = now
     // Every version is a file of its own, or the old one would be run again.
@@ -36,6 +37,7 @@ export async function playNative(path: string | undefined, port: number, run = [
   let timer: Timer | undefined, work = Promise.resolve()
   watch(root, { recursive: true }, (_, name) => {
     if (name && /(^|[\\/])(node_modules|dist|\.)/.test(name)) return
+    if (name === 'glyde.config.ts') { console.log('The settings count from the next start of the game.'); return }
     clearTimeout(timer)
     timer = setTimeout(() => {
       work = work.then(async () => {

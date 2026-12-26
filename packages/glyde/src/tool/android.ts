@@ -5,19 +5,9 @@ import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { cp, mkdir, rename } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
-import { build, escape, findProject, iconOf, field } from './build'
+import { buildProject, escape } from './build'
+import type { Project } from './config'
 import { inkOn, SIZE } from '../splash'
-
-export interface AndroidOptions {
-  root: string
-  /** The .apk file. */
-  out: string
-  dev?: boolean
-  /** Name of the app for the system, such as `com.example.overland`. It must stay the same for updates. */
-  id?: string
-  /** A keystore of your own. Its password is in GLYDE_KEY_PASSWORD. */
-  key?: string
-}
 
 /** Android 8. Older ones have no icons in two layers. The game itself needs WebGPU, so Android 12 in practice. */
 const OLDEST = 26
@@ -71,21 +61,19 @@ function mark(ground: string): string {
 </vector>`
 }
 
-export async function buildAndroid(options: AndroidOptions): Promise<{ report: string }> {
+/** `out` is the .apk file. */
+export async function buildAndroid(project: Project, out: string, dev = false): Promise<{ report: string }> {
   const { tools, platform } = findTools()
-  const root = findProject(options.root), out = resolve(options.out), { dev = false } = options
-  const [title = basename(root), turn, icon, main] = await Promise.all([field(root, 'title'), field(root, 'orientation'), iconOf(root), Bun.file(join(root, 'src/main.ts')).text()])
-  const internet = /\binternet\s*=\s*true/.test(main)
-  const microphone = /\bmicrophone\s*=\s*true/.test(main)
+  const { root, config: { title, icon, android = {}, ...config } } = project, { orientation: turn, internet, microphone, key } = android
   const pack = existsSync(join(root, 'package.json')) ? await Bun.file(join(root, 'package.json')).json() : {}
-  const version = /^\d/.test(pack.version ?? '') ? pack.version as string : '1.0.0'
-  const id = options.id ?? `game.glyde.${word(basename(root))}`
+  const version = config.version ?? (/^\d/.test(pack.version ?? '') ? pack.version as string : '1.0.0')
+  const id = android.id ?? `game.glyde.${word(basename(root))}`
   if (!/^[a-z]\w*(\.[a-z]\w*)+$/i.test(id)) throw new Error(`"${id}" cannot be the name of an Android app. It looks like com.example.overland.`)
 
   const at = mkdtempSync(join(tmpdir(), 'glyde-android-'))
   const file = (name: string, text: string) => Bun.write(join(at, name), text)
   try {
-    const { report } = await build({ root, target: 'web', out: join(at, 'assets/web'), dev })
+    const { report } = await buildProject(project, 'web', dev, join(at, 'assets/web'))
     // The app starts in the color of the page.
     const ground = (await Bun.file(join(at, 'assets/web/index.html')).text()).match(/html \{ background: (#[\da-f]{6})/i)?.[1] ?? '#000000'
     await file('AndroidManifest.xml', `<?xml version="1.0" encoding="utf-8"?>
@@ -136,14 +124,14 @@ export async function buildAndroid(options: AndroidOptions): Promise<{ report: s
     await Promise.all([code, things])
     await run([java('jar'), '--update', '--no-manifest', '--file', join(at, 'raw.apk'), '-C', join(at, 'dex'), 'classes.dex'])
     await run([join(tools, 'zipalign' + exe), '-f', '4', join(at, 'raw.apk'), join(at, 'even.apk')])
-    const own = options.key ? { file: resolve(options.key), password: 'env:GLYDE_KEY_PASSWORD' } : { file: await testKey(), password: 'pass:android' }
-    if (options.key && !process.env.GLYDE_KEY_PASSWORD) throw new Error('The password of the key has to be in GLYDE_KEY_PASSWORD')
+    const own = key ? { file: key, password: 'env:GLYDE_KEY_PASSWORD' } : { file: await testKey(), password: 'pass:android' }
+    if (key && !process.env.GLYDE_KEY_PASSWORD) throw new Error('The password of the key has to be in GLYDE_KEY_PASSWORD')
     await run([...jar('apksigner.jar'), 'com.android.apksigner.ApkSignerTool', 'sign', '--ks', own.file, '--ks-pass', own.password, '--out', join(at, 'done.apk'), join(at, 'even.apk')])
     await mkdir(dirname(out), { recursive: true })
     // Another disk may be in between.
     await rename(join(at, 'done.apk'), out).catch(() => cp(join(at, 'done.apk'), out))
     const size = (Bun.file(out).size / 1024 / 1024).toFixed(1)
-    return { report: `${report}\n  ${id} ${version}, ${size} MB${options.key ? '' : ', signed with a key for tests. Use --key for an app that others install.'}` }
+    return { report: `${report}\n  ${id} ${version}, ${size} MB${key ? '' : ', signed with a key for tests. Use `android.key` for an app that others install.'}` }
   } finally {
     rmSync(at, { recursive: true, force: true })
   }

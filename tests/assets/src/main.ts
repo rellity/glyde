@@ -16,9 +16,6 @@ class Assets extends Scene {
 }
 
 export default class Main implements Window {
-  title = 'Assets'
-  width = 800
-  height = 500
   splash() { return Intro }
   main(game: Game) { game.go(Assets) }
 }
