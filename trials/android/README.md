@@ -6,7 +6,7 @@ Yes. This is the smallest app that shows it: `host.c` loads Bun's program as a l
 What it needs:
 - **Bun is loaded with `dlopen`** under the name `libbun.so`. It has no exported `main`, so the host builds on the stack what the system
   gives a new program (arguments, environment, facts about the machine) and jumps to its first instruction.
-- **It gets a thread with 64 MB of stack.** SDL's own has too little. SDL has to be told that this is its main thread.
+- **It gets a thread with 64 MB of stack.** Whether SDL's own would be enough was not tried. SDL has to be told that this is its main thread.
 - **A module names `libbun.so` as a library that it needs,** or it does not find the functions of Node-API. It is linked against a stand-in
   without versions, because Bun has no name as a library, and Android would look for one.
 - **Libraries have to be unpacked** (`extractNativeLibs`), so that they have a path.

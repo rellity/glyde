@@ -1,5 +1,5 @@
 # bash make.sh arm64-v8a|x86_64. WORK has what is not in git: `ndk` (r29), `sdl` (the unpacked .aar of SDL 3 for Android),
-# `bun-arm` and `bun-x64` (@oven/bun-android-aarch64 and -x64 from npm), and `napi` (node-api-headers from npm).
+# `bun-arm` and `bun-x64` (@oven/bun-linux-aarch64-android and @oven/bun-linux-x64-android from npm), and `napi` (node-api-headers from npm).
 set -e
 cd "$(dirname "$0")"; WORK=${WORK:?where the downloads are}
 N=$WORK/ndk/android-ndk-r29/toolchains/llvm/prebuilt/linux-x86_64/bin; T=/opt/android-sdk/build-tools/36.0.0; P=/opt/android-sdk/platforms/android-36/android.jar
