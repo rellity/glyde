@@ -1,7 +1,9 @@
 // Between C++ and TypeScript, through Node-API, which is stable. A plain C++ function becomes one for TypeScript with `add("name", function)`:
 // the types of its arguments are read from the function itself, and checked with every call.
 #pragma once
+#ifndef NAPI_VERSION
 #define NAPI_VERSION 8
+#endif
 #include <node_api.h>
 #include <cmath>
 #include <cstdint>

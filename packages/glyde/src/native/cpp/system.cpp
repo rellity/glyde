@@ -60,12 +60,22 @@ static void openWindow(string title, int width, int height, bool resizable, Valu
   SDL_SetHint(SDL_HINT_WINDOWS_INTRESOURCE_ICON, "65000");
   SDL_SetHint(SDL_HINT_WINDOWS_INTRESOURCE_ICON_SMALL, "65000");
 #endif
+#ifdef SDL_PLATFORM_ANDROID
+  // Fingers are told one by one. SDL would make a mouse out of the first one as well.
+  SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
+  // It comes as a key, and does not end the game.
+  SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
+  // SDL would stop in the middle of asking what has happened, and the game would only hear about it when it is over.
+  SDL_SetHint(SDL_HINT_ANDROID_BLOCK_ON_PAUSE, "0");
+#endif
   // The system shows it next to the sound of the game.
   SDL_SetAppMetadata(title.c_str(), nullptr, nullptr);
   if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) fail("There is no screen to open a window on");
   window = SDL_CreateWindow(title.c_str(), width, height, SDL_WINDOW_HIDDEN | SDL_WINDOW_HIGH_PIXEL_DENSITY | (resizable ? SDL_WINDOW_RESIZABLE : 0));
   if (!window) fail("The window did not open");
+#ifndef SDL_PLATFORM_ANDROID
   SDL_StartTextInput(window);
+#endif
   ok(NAPI(napi_create_reference)(env, drag, 1, &onDrag));
 #ifdef _WIN32
   SDL_SetWindowsMessageHook(passing, nullptr);
@@ -80,6 +90,12 @@ static void closeWindow() {
   if (window) SDL_DestroyWindow(window);
   window = nullptr;
   SDL_Quit();
+}
+/** A phone shows its keyboard for that. Elsewhere every key can be a letter, always. */
+static void writing([[maybe_unused]] bool on) {
+#ifdef SDL_PLATFORM_ANDROID
+  if (on) SDL_StartTextInput(theWindow()); else SDL_StopTextInput(theWindow());
+#endif
 }
 static void showWindow() { SDL_ShowWindow(theWindow()); SDL_RaiseWindow(window); }
 static bool minimized() { return (SDL_GetWindowFlags(theWindow()) & SDL_WINDOW_MINIMIZED) != 0; }
@@ -147,6 +163,11 @@ static Value next(bool waiting) {
       case SDL_EVENT_MOUSE_BUTTON_DOWN: case SDL_EVENT_MOUSE_BUTTON_UP:
         return is("button").set("button", static_cast<int>(e.button.button)).set("down", e.button.down).set("x", e.button.x).set("y", e.button.y);
       case SDL_EVENT_MOUSE_WHEEL: return is("wheel").set("across", e.wheel.x).set("up", e.wheel.y).set("x", e.wheel.mouse_x).set("y", e.wheel.mouse_y);
+      case SDL_EVENT_FINGER_DOWN: case SDL_EVENT_FINGER_MOTION: case SDL_EVENT_FINGER_UP: case SDL_EVENT_FINGER_CANCELED: {
+        const auto size = windowSize();
+        return is("finger").set("how", string(e.type == SDL_EVENT_FINGER_DOWN ? "down" : e.type == SDL_EVENT_FINGER_MOTION ? "move" : e.type == SDL_EVENT_FINGER_UP ? "up" : "cancel"))
+          .set("id", static_cast<double>(e.tfinger.fingerID)).set("x", e.tfinger.x * static_cast<float>(size[0])).set("y", e.tfinger.y * static_cast<float>(size[1]));
+      }
       case SDL_EVENT_DROP_BEGIN: return is("drop");
       case SDL_EVENT_DROP_FILE: return is("file").set("path", string(e.drop.data ? e.drop.data : ""));
       case SDL_EVENT_DROP_COMPLETE: return is("dropped").set("x", e.drop.x).set("y", e.drop.y);
@@ -509,7 +530,7 @@ NAPI_MODULE_INIT() {
 #define ADD(name) add(exports, #name, name)
   try {
     ok(NAPI(napi_set_named_property)(env, exports, "source", Type<string>::to(source)));
-    ADD(openWindow); ADD(closeWindow); ADD(showWindow); ADD(minimized); ADD(focused); ADD(density); ADD(windowSize); ADD(resizeWindow); ADD(smallest); ADD(fitWindow);
+    ADD(openWindow); ADD(closeWindow); ADD(showWindow); ADD(writing); ADD(minimized); ADD(focused); ADD(density); ADD(windowSize); ADD(resizeWindow); ADD(smallest); ADD(fitWindow);
     ADD(fullscreen); ADD(lockMouse); ADD(display); ADD(displays); ADD(setIcon); ADD(cursorOf); ADD(cursorPicture); ADD(showCursor); ADD(freeCursor); ADD(next);
     ADD(clipboard); ADD(setClipboard); ADD(openLink); ADD(picturesFolder);
     ADD(startGamepads); ADD(gamepads); ADD(openGamepad); ADD(closeGamepad); ADD(gamepadButtons); ADD(gamepadAxes); ADD(rumble);

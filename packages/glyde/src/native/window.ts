@@ -8,6 +8,8 @@ const KEYS: Record<number, string> = {
   70: 'PrintScreen', 71: 'ScrollLock', 72: 'Pause', 73: 'Insert', 74: 'Home', 75: 'PageUp', 76: 'Delete', 77: 'End', 78: 'PageDown',
   79: 'ArrowRight', 80: 'ArrowLeft', 81: 'ArrowDown', 82: 'ArrowUp',
   83: 'NumLock', 84: 'NumpadDivide', 85: 'NumpadMultiply', 86: 'NumpadSubtract', 87: 'NumpadAdd', 88: 'NumpadEnter', 99: 'NumpadDecimal', 100: 'IntlBackslash', 101: 'ContextMenu',
+  // Back on a phone opens the menu of the game, and leaves it again.
+  282: 'Escape',
   224: 'ControlLeft', 225: 'ShiftLeft', 226: 'AltLeft', 227: 'MetaLeft', 228: 'ControlRight', 229: 'ShiftRight', 230: 'AltRight', 231: 'MetaRight',
 }
 for (let i = 0; i < 26; i++) KEYS[4 + i] = 'Key' + String.fromCharCode(65 + i)
@@ -19,6 +21,8 @@ export interface WindowEvents {
   character(text: string): void
   /** In device pixels. */
   pointer(kind: 'down' | 'move' | 'up', x: number, y: number, button: number, locked?: { dx: number; dy: number }): void
+  /** Every finger has a number of its own. */
+  finger(how: 'down' | 'move' | 'up' | 'cancel', id: number, x: number, y: number): void
   wheel(x: number, y: number, notches: number, sideways: boolean): void
   /** Paths of files, from the file manager. */
   dropped(paths: string[], x: number, y: number): void
@@ -76,6 +80,8 @@ export class NativeWindow {
   get size(): [width: number, height: number] { return system().windowSize() }
 
   show(): void { system().showWindow() }
+  private writes = false
+  writing(on: boolean): void { if (on !== this.writes) system().writing((this.writes = on)) }
   close(): void {
     this.lock(false)
     system().closeWindow()
@@ -171,6 +177,7 @@ export class NativeWindow {
         if (button < BUTTONS) events.pointer(e.down ? 'down' : 'up', ...(this.middle ?? [e.x, e.y] as const), button, this.middle ? { dx: 0, dy: 0 } : undefined)
         return
       }
+      case 'finger': events.finger(e.how, e.id, e.x, e.y); return
       case 'wheel': {
         const [x, y] = this.middle ?? [e.x, e.y]
         if (e.up) events.wheel(x, y, e.up, false)

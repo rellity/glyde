@@ -1,10 +1,6 @@
 // Runs a game in a window of its own. Everything of the system comes through SDL, except for films, which Windows reads.
 // Nothing from the web version is used.
 
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
-import { basename, dirname, join } from 'node:path'
-import { availableParallelism } from 'node:os'
-import type { Threads } from '../core/background'
 import type { Settings } from '../config'
 import type { Window } from '../game'
 import { shader } from '../gpu/shader'
@@ -20,8 +16,8 @@ import { Gpu } from './gpu'
 import { Pads, type DroppedFile } from '../input'
 import { Gamepads } from './gamepads'
 import { windowsFilm } from './film'
-import { HOME, nativeFiles } from './files'
-import { readPng, writePng } from './png'
+import { nativeFiles } from './files'
+import { films, HOME, load, picture, pictureFile, quit, readsAll, readText, savePicture, sizeOf, threads, writeText } from './os'
 import { recordSound, Speaker } from './speaker'
 import { system } from './system'
 import { addFont, fontMeasurer } from './text'
@@ -78,15 +74,22 @@ class NativeHost implements Host {
         const moved = locked && { dx: locked.dx / this.dpr, dy: locked.dy / this.dpr }
         if (moved || !controls.pointer(kind, x / this.dpr, y / this.dpr, button)) events.pointer(kind, 1, x / this.dpr, y / this.dpr, button, moved)
       },
+      finger: (how, id, x, y) => {
+        if (!ready()) { if (how === 'down') this.splash?.skip(); return }
+        const at = [x / this.dpr, y / this.dpr] as const
+        // The system wants it for a gesture of its own. The game only knows fingers that are lifted.
+        if (how === 'cancel') { controls.cancel(id); events.pointer('up', id, ...at, 0) }
+        else if (!controls.pointer(how, ...at, 0, id, false)) events.pointer(how, id, ...at, 0)
+      },
       wheel: (x, y, notches, sideways) => {
         if (!ready()) return
         if (sideways) events.wheel(x / this.dpr, y / this.dpr, notches * 100, 0)
         else if (!controls.wheel(x / this.dpr, y / this.dpr, -notches * LINES)) events.wheel(x / this.dpr, y / this.dpr, 0, -notches * 100)
       },
       dropped: (paths, x, y) => {
-        const files = paths.filter((p) => statSync(p, { throwIfNoEntry: false })?.isFile()).map((path): DroppedFile => {
-          const file = Bun.file(path)
-          return { name: basename(path), size: file.size, url: path, text: () => file.text(), bytes: async () => new Uint8Array(await file.arrayBuffer()) }
+        const files = paths.flatMap((path): DroppedFile[] => {
+          const size = sizeOf(path)
+          return size === null ? [] : [{ name: nameOf(path), size, url: path, text: async () => new TextDecoder().decode(await load(path)), bytes: () => load(path) }]
         })
         if (ready() && files.length && events.takesFiles()) events.dropped(files, x / this.dpr, y / this.dpr)
       },
@@ -100,7 +103,7 @@ class NativeHost implements Host {
       // Not here: this runs inside a call from Windows, which has to return first.
       closed: () => { this.quitting = true },
     }, { minSize: settings.minSize, resizable: settings.resizable })
-    if (settings.icon) void load(settings.icon).then((file) => this.window.setIcon(readPng(file))).catch((e) => console.error('The icon of the window has to be a PNG file.', e))
+    if (settings.icon) void load(settings.icon).then((file) => this.window.setIcon(picture(file))).catch((e) => console.error('The icon of the window has to be a PNG file.', e))
     this.renderer = new Gpu(plain, settings.gpu)
   }
 
@@ -122,19 +125,20 @@ class NativeHost implements Host {
     const loop = () => {
       if (this.closed) return
       this.window.pump()
-      if (this.quitting) { this.close(); process.exit(0) }
+      if (this.quitting) { this.close(); quit() }
       const now = performance.now()
       if (this.listening) this.pads.update(this.gamepads.read(), now, this.window.focused)
       this.turn()
       // Drawing waits for the screen by itself. With nothing to draw, or nobody to see it, rest a little.
       if ((this.wanted || (this.splash && !this.listening)) && !this.window.minimized) setImmediate(loop)
-      else setTimeout(loop, 5)
+      else setTimeout(loop, this.window.minimized && this.held ? 50 : 5)
     }
     loop()
   }
 
   private turn(): void {
     if (this.closed) return
+    this.window.writing(this.controls.typing)
     const visible = !this.window.minimized
     const focused = visible && this.window.focused
     if (visible !== this.visible || focused !== this.focused) {
@@ -193,33 +197,17 @@ class NativeHost implements Host {
   }
 }
 
-const load = async (path: string): Promise<Uint8Array> => new Uint8Array(await Bun.file(path).arrayBuffer())
-
-const fileOf = (name: string) => join(HOME, `${name}.json`)
+const nameOf = (path: string) => path.replace(/^.*[\\/]/, '')
+const fileOf = (name: string) => `${HOME}/${name}.json`
 
 setPlatform({
   clipboard,
   memory: {
-    read: (name) => (existsSync(fileOf(name)) ? readFileSync(fileOf(name), 'utf8') : null),
-    write(name, text) {
-      const file = fileOf(name)
-      mkdirSync(dirname(file), { recursive: true })
-      // Written next to it first, so that a crash cannot leave half a file.
-      writeFileSync(`${file}.new`, text)
-      renameSync(`${file}.new`, file)
-    },
+    read: (name) => readText(fileOf(name)),
+    write: (name, text) => writeText(fileOf(name), text),
   },
   files: nativeFiles,
-  threads: {
-    inside: !Bun.isMainThread,
-    // Not `globalThis` itself: then a compiler has to keep everything that is in there.
-    hear(heard) { globalThis.onmessage = heard as typeof globalThis.onmessage },
-    say(message) { (globalThis.postMessage as (message: unknown) => void)(message) },
-    // This file has the whole game in it.
-    // Two lines, because a compiler that cannot tell what a worker runs keeps all of Bun in the program.
-    start: () => (process.env.NODE_ENV === 'development' ? new Worker((globalThis as { glydeCode?: string }).glydeCode ?? import.meta.url) : new Worker(import.meta.url)),
-    most: Math.max(1, Math.min(4, availableParallelism() - 1)),
-  },
+  threads,
   host: (window, events, settings) => new NativeHost(window, events, settings),
   measurer: fontMeasurer,
   async png({ width, height, pixels }) {
@@ -228,24 +216,22 @@ setPlatform({
       const a = pixels[i + 3], k = a ? 255 / a : 0
       plain[i] = pixels[i] * k; plain[i + 1] = pixels[i + 1] * k; plain[i + 2] = pixels[i + 2] * k; plain[i + 3] = a
     }
-    return Uint8Array.from(writePng(width, height, plain))
+    return Uint8Array.from(pictureFile(width, height, plain))
   },
-  async save(name, bytes) {
-    const folder = join(system().picturesFolder() || '.', basename(process.execPath).replace(/\.exe$/i, ''))
-    mkdirSync(folder, { recursive: true })
-    writeFileSync(join(folder, name), bytes)
-    return join(folder, name)
-  },
+  save: savePicture,
   // Web addresses only: the system would start a program just as happily.
   openLink: (url) => { if (/^https?:\/\//.test(url)) system().openLink(url) },
-  image: async (path) => readPng(await load(path)),
+  image: async (path) => picture(await load(path)),
   font: async (path, name) => addFont(name, await load(path)),
   record: recordSound,
-  film: async (path) => windowsFilm(basename(path), await load(path)),
+  async film(path) {
+    if (!films) throw new Error('Films cannot be shown here yet')
+    return windowsFilm(nameOf(path), await load(path))
+  },
   async sound(path) {
     const file = await load(path), kind = String.fromCharCode(...file.subarray(0, 4))
-    if (kind === 'RIFF') return readWav(file)
-    if (kind === 'OggS') return readVorbis(file)
+    if (kind === 'RIFF' && !readsAll) return readWav(file)
+    if (kind === 'OggS' && !readsAll) return readVorbis(file)
     try { return system().decode(file) } catch (error) { throw new Error(`${path} is not a sound that can be played. Use WAV, OGG or MP3 files.`, { cause: error }) }
   },
 })

@@ -1,36 +1,27 @@
 // The fonts of this computer. SDL draws letters from files, but games ask for names.
 
-import { closeSync, existsSync, openSync, readdirSync, readSync } from 'node:fs'
-import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { FONTS, look as inside, MORE_FONTS, readParts, sizeOf, USUAL_FONTS } from './os'
 import { facesOf } from './ttf'
 
 /** A font in a file, and which one of those in it. */
 export interface FontFile { path: string; face: number; weight: number }
 interface Known extends FontFile { names: string[] }
 
-const windows = process.platform === 'win32'
-const WINDOWS = join(process.env.SystemRoot ?? 'C:/Windows', 'Fonts')
-const FOLDERS = windows ? [WINDOWS, join(process.env.LOCALAPPDATA ?? '', 'Microsoft/Windows/Fonts')]
-  : process.platform === 'darwin' ? ['/System/Library/Fonts', '/Library/Fonts', join(homedir(), 'Library/Fonts')]
-  : ['/usr/share/fonts', '/usr/local/share/fonts', join(homedir(), '.local/share/fonts'), join(homedir(), '.fonts')]
-
 /** The first of these that there is. */
 const GENERAL: Record<string, string[]> = {
-  sans: ['Segoe UI', 'Helvetica Neue', 'Inter', 'Noto Sans', 'Tahoma', 'Arial', 'Liberation Sans', 'DejaVu Sans'],
+  sans: ['Segoe UI', 'Helvetica Neue', 'Inter', 'Noto Sans', 'Roboto', 'Tahoma', 'Arial', 'Liberation Sans', 'DejaVu Sans'],
   serif: ['Georgia', 'Noto Serif', 'Times New Roman', 'Liberation Serif', 'DejaVu Serif'],
-  monospace: ['Consolas', 'Menlo', 'Courier New', 'Liberation Mono', 'DejaVu Sans Mono'],
+  monospace: ['Consolas', 'Menlo', 'Courier New', 'Liberation Mono', 'Droid Sans Mono', 'DejaVu Sans Mono'],
 }
 GENERAL['system-ui'] = GENERAL['sans-serif'] = GENERAL.sans
 /** Where to look for letters that a font does not have: signs, emoji, and the languages of Asia. */
-const OTHERS = ['Segoe UI Symbol', 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', 'Microsoft YaHei', 'Yu Gothic', 'Malgun Gothic', 'Nirmala UI', 'Leelawadee UI', 'PingFang SC', 'Hiragino Sans', 'Noto Sans CJK JP', 'DejaVu Sans', 'Tahoma', 'Arial']
+const OTHERS = ['Segoe UI Symbol', 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', 'Microsoft YaHei', 'Yu Gothic', 'Malgun Gothic', 'Nirmala UI', 'Leelawadee UI', 'PingFang SC', 'Hiragino Sans', 'Noto Sans CJK JP', 'Noto Sans Symbols', 'Noto Sans Symbols2', 'DejaVu Sans', 'Tahoma', 'Arial']
 
-/** Those that nearly every game on Windows needs, so that it does not have to look through the whole folder first. */
-const USUAL: [name: string, file: string, weight: number][] = [
-  ['Segoe UI', 'segoeui.ttf', 400], ['Segoe UI', 'segoeuib.ttf', 700], ['Segoe UI', 'seguisb.ttf', 600], ['Segoe UI', 'segoeuil.ttf', 300], ['Segoe UI', 'seguibl.ttf', 900],
-  ['Georgia', 'georgia.ttf', 400], ['Georgia', 'georgiab.ttf', 700], ['Consolas', 'consola.ttf', 400], ['Consolas', 'consolab.ttf', 700],
-]
-const usual: Known[] = !windows ? [] : USUAL.map(([name, file, weight]) => ({ names: [name], path: join(WINDOWS, file), face: 0, weight })).filter((f) => existsSync(f.path))
+const usual: Known[] = USUAL_FONTS.filter(([, path]) => sizeOf(path) !== null).flatMap(([name, path, weight]) => {
+  const one = { names: [name], path, face: 0, weight }
+  // The other weights, if the file has them as well.
+  try { return [one, ...readParts(path, facesOf).filter((f) => f.face > 0xffff).map((f) => ({ ...one, face: f.face, weight: f.weight }))] } catch { return [one] }
+})
 
 let all: Known[] | null = null
 /** Every font there is. Only their names are read. */
@@ -38,24 +29,18 @@ function look(): Known[] {
   if (all) return all
   all = []
   const visit = (folder: string) => {
-    let entries
-    try { entries = readdirSync(folder, { withFileTypes: true }) } catch { return }
-    for (const e of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
-      const path = join(folder, e.name)
-      if (e.isDirectory()) visit(path)
+    for (const e of inside(folder).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      const path = `${folder}/${e.name}`
+      if (e.folder) visit(path)
       else if (/\.(ttf|otf|ttc)$/i.test(e.name)) {
-        let file = -1
         try {
-          file = openSync(path, 'r')
-          const faces = facesOf((at, length) => { const b = new Uint8Array(length); return b.subarray(0, readSync(file, b, 0, length, at)) })
-          faces.forEach(({ family, group, weight, italic }, face) => { if (!italic) all!.push({ names: [family.toLowerCase(), group.toLowerCase()], path, face, weight }) })
-        } catch { /* A broken file is as good as none. */ } finally { if (file >= 0) closeSync(file) }
+          readParts(path, facesOf).forEach(({ family, group, weight, italic, face }) => { if (!italic) all!.push({ names: [family.toLowerCase(), group.toLowerCase()], path, face, weight }) })
+        } catch { /* A broken file is as good as none. */ }
       }
     }
   }
-  for (const f of FOLDERS) visit(f)
-  // On a Steam Deck and other Linux computers, Windows games run without fonts of Windows.
-  if (windows && !all.length) visit('Z:/usr/share/fonts')
+  for (const f of FONTS) visit(f)
+  if (!all.length) for (const f of MORE_FONTS) visit(f)
   return all
 }
 

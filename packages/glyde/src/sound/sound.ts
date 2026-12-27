@@ -9,12 +9,12 @@ export class Sound {
   private loading: Promise<void> | null = null
   /** For one without an end: it is asked for every sample while it plays. */
   wave: ((t: number, dt: number) => number) | null = null
-  constructor(readonly url: string, private make: (() => Float32Array) | null = null) {}
+  constructor(readonly url: string, private make: (() => Promise<Float32Array>) | null = null) {}
 
   load(): Promise<void> {
     return (this.loading ??= (async () => {
       if (this.wave) return
-      if (this.make) this.channels = [this.make()]
+      if (this.make) this.channels = [await this.make()]
       else Object.assign(this, await platform().sound(this.url))
     })().catch((error) => {
       this.loading = null // so that it can be tried again
@@ -31,13 +31,24 @@ export class Sound {
  */
 export function synth(seconds: number, wave: (t: number, dt: number) => number): Sound {
   if (seconds === Infinity) return Object.assign(new Sound(''), { wave })
-  const sound: Sound = new Sound('', () => {
+  const sound: Sound = new Sound('', () => making = making.catch(() => {}).then(async () => {
     const out = new Float32Array(Math.ceil(seconds * sound.rate))
-    for (let i = 0; i < out.length; i++) out[i] = wave(i / sound.rate, 1 / sound.rate)
+    for (let i = 0; i < out.length; i++) {
+      if (!(i & 255) && performance.now() > rest) {
+        await new Promise((go) => setTimeout(go))
+        rest = performance.now() + SLICE
+      }
+      out[i] = wave(i / sound.rate, 1 / sound.rate)
+    }
     return out
-  })
+  }))
   return sound
 }
+/** Music takes a second to work out, or several on a phone. The splash has to go on meanwhile, so it happens in between its frames. */
+const SLICE = 10
+let rest = 0
+/** One after the other: together they would take a slice each. */
+let making: Promise<Float32Array> = Promise.resolve(new Float32Array())
 
 /**
  * Record from the microphone. `null` if there is none, or if the player does not allow it.

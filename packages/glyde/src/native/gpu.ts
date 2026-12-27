@@ -8,6 +8,7 @@ import type { Lens } from '../gpu/lens'
 import { Shader } from '../gpu/shader'
 import type { Sheet } from '../gpu/sheet'
 import type { Drawer, Pixels, View } from '../platform'
+import { fromBase64, setting } from './os'
 import { system, type Commands, type Copy, type Factor, type Half, type Pipeline, type Texture } from './system'
 import { FontInk } from './text'
 
@@ -52,10 +53,10 @@ export class Gpu implements Drawer {
   width = 1
   height = 1
 
-  constructor(private plain: Shader, private wanted = process.env.GLYDE_GPU) {}
+  constructor(private plain: Shader, private wanted = setting('GLYDE_GPU')) {}
 
   start(): void {
-    this.driver = system().startGpu(this.wanted || null, !!process.env.GLYDE_GPU_CHECKS)
+    this.driver = system().startGpu(this.wanted || null, !!setting('GLYDE_GPU_CHECKS'))
     this.halves.clear()
     this.pipelines.clear()
     this.images.clear()
@@ -77,7 +78,7 @@ export class Gpu implements Drawer {
     let made = this.halves.get(key)
     if (made) return made
     const code = shader.code('native')
-    this.halves.set(key, (made = system().makeHalf(this.driver === 'direct3d12' ? code.hlsl[stage] : Buffer.from(code.spirv[stage], 'base64'), entry, stage === PIXELS)))
+    this.halves.set(key, (made = system().makeHalf(this.driver === 'direct3d12' ? code.hlsl[stage] : fromBase64(code.spirv[stage]), entry, stage === PIXELS)))
     return made
   }
 

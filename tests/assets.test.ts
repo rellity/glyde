@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { clip, column, Font, Label, Sheet, slice, Sprite, text, type Clip } from '../packages/glyde/src'
 import { aseprite } from '../packages/glyde/src/aseprite'
 import { KIND, Quads, STRIDE } from '../packages/glyde/src/gpu/quads'
-import { fontInfo } from '../packages/glyde/src/native/ttf'
+import { facesOf, fontInfo } from '../packages/glyde/src/native/ttf'
 import { readPng } from '../packages/glyde/src/native/png'
 import { readAseprite } from '../packages/glyde/src/tool/aseprite'
 import { build } from '../packages/glyde/src/tool/build'
@@ -106,8 +106,21 @@ test('frames can have their own length', () => {
 describe('fonts', () => {
   const file = join(import.meta.dir, 'assets/src/jersey.ttf')
   test('their name for Windows is in the file', async () => {
-    expect(fontInfo(await Bun.file(file).bytes())).toEqual({ family: 'Jersey 10', group: 'Jersey 10', weight: 400, italic: false })
+    expect(fontInfo(await Bun.file(file).bytes())).toEqual({ family: 'Jersey 10', group: 'Jersey 10', weight: 400, italic: false, face: 0 })
     expect(() => fontInfo(new Uint8Array(100))).toThrow('Not a font')
+  })
+
+  /** Only the tables that say what it is. */
+  test('a font file with several weights in it', () => {
+    const name = 'Tiny', names = [0, 1, 18, 3, 1, 0x409, 1, name.length * 2, 0, ...[...name].map((c) => c.charCodeAt(0))]
+    const axis = (tag: string, usual: number) => [tag.charCodeAt(0) << 8 | tag.charCodeAt(1), tag.charCodeAt(2) << 8 | tag.charCodeAt(3), 0, 0, usual, 0, 1000, 0, 0, 0]
+    const kinds = [[400, 100], [700, 100], [700, 75], [900, 100]]
+    const change = [1, 0, 16, 2, 2, 20, kinds.length, 12, ...axis('wght', 400), ...axis('wdth', 100), ...kinds.flatMap(([w, d]) => [0, 0, w, 0, d, 0])]
+    const table = (tag: string, at: number, of: number[]) => [tag.charCodeAt(0) << 8 | tag.charCodeAt(1), tag.charCodeAt(2) << 8 | tag.charCodeAt(3), 0, 0, 0, at, 0, of.length * 2]
+    const at = 12 + 2 * 16, all = [1, 0, 2, 0, 0, 0, ...table('name', at, names), ...table('fvar', at + names.length * 2, change), ...names, ...change]
+    const file = new Uint8Array(all.flatMap((n) => [n >> 8, n & 255]))
+    // Not the narrow one, and the first one once.
+    expect(facesOf((from, length) => file.subarray(from, from + length)).map((f) => [f.family, f.weight, f.face])).toEqual([['Tiny', 400, 0], ['Tiny', 700, 2 << 16], ['Tiny', 900, 4 << 16]])
   })
   test('have the weight of their file, also for what is inside', () => {
     const title = new Font('./some/title-a1b2.ttf')

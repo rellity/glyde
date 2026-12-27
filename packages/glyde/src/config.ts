@@ -64,6 +64,11 @@ export interface Config {
     out?: string
     /** Name of the app for the system, such as `com.example.overland`. It must stay the same for updates. */
     id?: string
+    /**
+     * The game runs without a browser: SDL draws it with Vulkan, and Hermes, the small engine of React Native, runs its code. New, and not everything
+     * works yet: no `fetch`, no playing online, no films. Needs Android 11.
+     */
+    native?: boolean
     /** A keystore of your own. Its password is in the variable GLYDE_KEY_PASSWORD, never in here. */
     key?: string
     /** How a phone has to be held. Without it, both ways are fine. */

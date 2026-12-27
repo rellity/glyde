@@ -1,8 +1,8 @@
 // What TypeScript can ask of the system. The other side is `cpp/system.cpp`: a small add-on in C++ that has SDL 3 inside, called through
 // Node-API. It checks what it is given, so a mistake here is an error with a message, and not a crash.
 
-import { join } from 'node:path'
 import type { Pixels } from '../platform'
+import { connect } from './os'
 
 /** Something that belongs to the system. Only the functions below can do anything with it. */
 export interface Handle<Kind extends string> { readonly kind: Kind }
@@ -24,6 +24,7 @@ export type Happened =
   | { kind: 'text'; text: string }
   | { kind: 'move'; x: number; y: number; dx: number; dy: number }
   | { kind: 'button'; /** 1 is the left one. */ button: number; down: boolean; x: number; y: number }
+  | { kind: 'finger'; how: 'down' | 'move' | 'up' | 'cancel'; id: number; x: number; y: number }
   | { kind: 'wheel'; across: number; up: number; x: number; y: number }
   | { kind: 'file'; path: string }
   | { kind: 'dropped'; x: number; y: number }
@@ -32,11 +33,13 @@ export type Happened =
 export type Factor = 'zero' | 'one' | 'one-minus-src' | 'one-minus-src-alpha' | 'dst'
 type Bytes = Uint8Array | Uint8ClampedArray
 
-interface System {
+export interface System {
   /** `drag` is called while the player drags or resizes the window, because Windows does not return until that is over. */
   openWindow(title: string, width: number, height: number, resizable: boolean, drag: () => void): void
   closeWindow(): void
   showWindow(): void
+  /** The player writes something now: a phone shows its keyboard. */
+  writing(on: boolean): void
   minimized(): boolean
   focused(): boolean
   /** Device pixels for each pixel of the game. */
@@ -144,12 +147,4 @@ export interface TrackFormat {
 
 let made: System | null = null
 /** Loaded with the first use: workers and tests come through here as well, and never need it. */
-export function system(): System { return (made ??= load()) }
-
-function load(): System {
-  if (process.platform === 'win32') return require('./system.win32-x64.node')
-  // No other system has one in a game yet. `native/cpp/build.ts` makes it for development.
-  const module = { exports: {} as System }
-  process.dlopen(module, process.env.GLYDE_SYSTEM ?? join(import.meta.dir, `system.${process.platform}-${process.arch}.node`))
-  return module.exports
-}
+export function system(): System { return (made ??= connect()) }

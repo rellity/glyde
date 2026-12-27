@@ -13,7 +13,9 @@ import { splashPage, scenePage } from './splash'
 import { prepare } from './hot'
 import { ShaderCompiler } from './shader'
 
-export type Target = 'web' | 'native'
+/** `android` is the native half as well, but for Hermes instead of Bun: `native/os.hermes.ts`. */
+export type Target = 'web' | 'native' | 'android'
+const half = (target: Target) => (target === 'web' ? 'web' : 'native')
 export interface BuildOptions {
   /** Folder of the game, or anything in it. */
   root: string
@@ -79,17 +81,18 @@ function glyde(project: Project, target: Target, dev: boolean, source?: string, 
           loader: 'js', contents: `import { hot } from 'glyde/dev'\nexport default hot.data(${JSON.stringify(relative(root, path).replaceAll('\\', '/'))}, ${JSON.stringify(JSON.parse(await Bun.file(path).text()))})\n`,
         }))
       }
+      if (target === 'android') build.onResolve({ filter: /^\.\/os$/ }, ({ importer }) => (dirname(importer) === join(ENGINE, 'native') ? { path: join(ENGINE, 'native/os.hermes.ts') } : undefined))
       // From here on everything resolves as if the start were a file of the game.
       build.onResolve({ filter: /.*/, namespace: 'glyde' }, ({ path }) => ({ path: Bun.resolveSync(path, root) }))
       build.onLoad({ filter: /.*/, namespace: 'glyde' }, () => ({
         loader: 'ts',
-        contents: source ?? `import { launch } from ${JSON.stringify(join(ENGINE, target, 'index.ts'))}\nimport Main from ${JSON.stringify(project.main)}\n${settingsCode(project)}` +
+        contents: source ?? `import { launch } from ${JSON.stringify(join(ENGINE, half(target), 'index.ts'))}\nimport Main from ${JSON.stringify(project.main)}\n${settingsCode(project)}` +
           (dev ? 'launch(Main, settings).then((game) => { globalThis.game = game })\n' : 'launch(Main, settings)\n'),
       }))
       // This engine, wherever the game is. It then needs no installation, and there are never two copies.
       build.onResolve({ filter: /^glyde(\/(web|native))?$/ }, ({ path }) => ({
         // Only the decorator can come from there. With a `source` it is the program that writes the page, which needs the real one.
-        path: path === 'glyde/web' && target === 'native' ? join(ENGINE, source ? 'mark.ts' : 'native/web.ts') : join(ENGINE, path.slice(6), 'index.ts'),
+        path: path === 'glyde/web' && target !== 'web' ? join(ENGINE, source ? 'mark.ts' : 'native/web.ts') : join(ENGINE, path.slice(6), 'index.ts'),
       }))
       // `import code from './level.ts?source'` gives the text of a file.
       build.onResolve({ filter: /\?source$/ }, ({ path, importer }) => ({ path: resolve(dirname(importer), path), namespace: 'source' }))
@@ -111,7 +114,7 @@ function glyde(project: Project, target: Target, dev: boolean, source?: string, 
         const contents = await shaders.transform(path, text, async (wgsl) => {
           // Translating also checks it, so the web build does it too.
           const native = await toNative(wgsl)
-          return JSON.stringify(target === 'web' ? { wgsl } : { native })
+          return JSON.stringify(target === 'web' ? { wgsl } : { native: target === 'android' ? { ...native, hlsl: [] } : native })
         })
         return { loader: 'ts', contents: hot && !path.startsWith(ENGINE + sep) && !path.includes('node_modules') ? prepare(path, contents ?? text, root) : contents ?? text }
       })
@@ -128,7 +131,9 @@ export async function buildProject(project: Project, target: Target, dev: boolea
   const aot = target === 'native' && process.platform === 'win32' && project.config.native?.aot !== false
   const make = (aot: boolean) => Bun.build({
     entrypoints: [START],
-    target: target === 'web' ? 'browser' : 'bun',
+    target: target === 'native' ? 'bun' : 'browser',
+    // Hermes has no modules.
+    format: target === 'android' ? 'iife' : 'esm',
     plugins: [...plugins(project), glyde(project, target, dev)],
     minify: !dev,
     sourcemap: dev ? 'inline' : 'none',
@@ -154,10 +159,10 @@ export async function buildProject(project: Project, target: Target, dev: boolea
   const other = join(ENGINE, target === 'web' ? 'native' : 'web') + sep
   const strays = inputs.map(([path]) => resolve(path)).filter((path) => path.startsWith(other))
   if (strays.length) throw new Error(`The ${target} build contains code for the other platform:\n  ${strays.join('\n  ')}`)
-  const sizes = { engine: 0, [target]: 0, game: 0 } as Record<string, number>
+  const sizes = { engine: 0, [half(target)]: 0, game: 0 } as Record<string, number>
   for (const [path, { bytesInOutput }] of inputs) {
     const full = resolve(path)
-    sizes[full.startsWith(join(ENGINE, target) + sep) ? target : full.startsWith(ENGINE + sep) ? 'engine' : 'game'] += bytesInOutput
+    sizes[full.startsWith(join(ENGINE, half(target)) + sep) ? half(target) : full.startsWith(ENGINE + sep) ? 'engine' : 'game'] += bytesInOutput
   }
   const report = Object.entries(sizes).map(([k, v]) => `${k} ${(v / 1024).toFixed(1)} kB`).join(', ')
 
