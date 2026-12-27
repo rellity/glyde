@@ -32,67 +32,71 @@ function fontFor(f: FontSpec, size: number): Known {
   return known
 }
 
-/** Emoji can be pictures of one size, and SDL does not make them fit. `em` is the size of the letters that they belong to. */
-let emoji: { file: FontFile; font: Font; em: number } | null = null
+/** Emoji can be pictures of one size, and SDL does not make them fit. Here is the size of the letters that they belong to. */
+const pictures = new Map<Font, number>()
 /** The size of the pictures in Noto Color Emoji. A font with shapes has every size. */
 const STRIKE = 109
-const others = new Map<number, { file: FontFile; font: Font; useless?: boolean }[]>(), answers = new Map<string, FontFile | null>()
-/** Another font for a letter. */
-function whoHas(code: number, weight: number): FontFile | null {
-  const key = `${code}|${weight}`
-  let found = answers.get(key)
-  if (found !== undefined) return found
-  let open = others.get(weight)
-  if (!open) others.set(weight, (open = []))
-  const all = otherFonts(weight)
-  found = null
-  for (let i = 0; i < all.length && !found; i++) {
-    if (!open[i]) {
-      const same = emoji?.file.path === all[i].path ? emoji : null
-      open[i] = same ?? { file: all[i], font: system().openFont(all[i].path, all[i].face, STRIKE) }
-      if (!same && !system().hasShapes(open[i].font)) {
-        const em = system().textWidth(open[i].font, '😀') / 1.245
-        // Not every FreeType can read these pictures.
-        if (em) emoji = { ...open[i], em }
-        else open[i].useless = true
-      }
+/** Only to ask them for letters. Those that are null cannot be used. */
+const others = new Map<string, Font | null>(), answers = new Map<string, FontFile | null>()
+const nameOf = (f: FontFile) => `${f.path}|${f.face}`
+function open(file: FontFile): Font | null {
+  const name = nameOf(file)
+  let font = others.get(name)
+  if (font === undefined) {
+    font = system().openFont(file.path, file.face, STRIKE)
+    if (!system().hasShapes(font)) {
+      const wide = system().textWidth(font, '😀') || system().textWidth(font, '🇵🇭')
+      // Not every FreeType can read these pictures.
+      if (wide) pictures.set(font, wide / 1.245)
+      else font = null
     }
-    if (!open[i].useless && system().hasLetter(open[i].font, code)) found = open[i].file
+    others.set(name, font)
   }
-  answers.set(key, found)
+  return font
+}
+/** Another font for a letter. */
+function whoHas(code: number, weight: number, colorful: boolean): FontFile | null {
+  const key = `${code}|${weight}|${colorful}`
+  let found = answers.get(key)
+  if (found === undefined) answers.set(key, (found = otherFonts(weight, colorful).find((f) => { const font = open(f); return font && system().hasLetter(font, code) }) ?? null))
   return found
 }
-function fontOf(known: Known, code: number): Font {
-  let font = known.who.get(code)
+function fontOf(known: Known, code: number, colorful: boolean): Font {
+  const key = colorful ? -code : code
+  let font = known.who.get(key)
   if (font) return font
   font = known.font
-  if (!system().hasLetter(font, code)) {
-    const file = whoHas(code, known.weight)
-    if (file && file === emoji?.file) font = emoji.font
+  if (colorful || !system().hasLetter(font, code)) {
+    const file = whoHas(code, known.weight, colorful), same = file && open(file)
+    if (same && pictures.has(same)) font = same
     else if (file) {
-      const name = `${file.path}|${file.face}`
+      const name = nameOf(file)
       font = known.helpers.get(name) ?? system().openFont(file.path, file.face, known.size)
       known.helpers.set(name, font)
     }
   }
-  known.who.set(code, font)
+  known.who.set(key, font)
   return font
 }
 
 const RTL = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/
 interface Part { text: string; font: Font }
-/** SDL can use other fonts by itself, but then the letters are not on the same line. */
+/** SDL can use other fonts by itself, but then the letters are not on the same line. It also writes all of a piece in one direction. */
 function parts(known: Known, text: string): Part[] {
   if (/^[\x00-\x7e]*$/.test(text)) return [{ text, font: known.font }]
   const all: Part[] = []
-  for (const letter of text) {
+  const letters = [...text]
+  for (const [i, letter] of letters.entries()) {
     const code = letter.codePointAt(0)!, last = all.at(-1)
     // What joins and changes others belongs to them, and signs between two words of a language to that language.
-    const same = last && (/[\p{Default_Ignorable_Code_Point}\p{M}\p{Emoji_Modifier}]/u.test(letter) || (last.font !== known.font && last.font !== emoji?.font && /[\s\p{P}]/u.test(letter) && system().hasLetter(last.font, code)))
-    const font = same ? last.font : fontOf(known, code)
-    // SDL loses the space before a word that runs from right to left.
-    if (last?.font === font && !(RTL.test(letter) && !last.text.trim())) last.text += letter
-    else all.push({ text: letter, font })
+    const same = last && (/[\p{Default_Ignorable_Code_Point}\p{M}\p{Emoji_Modifier}]/u.test(letter) || (last.font !== known.font && !pictures.has(last.font) && /[\s\p{P}]/u.test(letter) && system().hasLetter(last.font, code)))
+    const font = same ? last.font : fontOf(known, code, letters[i + 1] === '\ufe0f' || /\p{Emoji_Presentation}/u.test(letter))
+    const turns = last && !/[\s\p{P}\p{M}\p{Default_Ignorable_Code_Point}]/u.test(letter) && RTL.test(letter) !== RTL.test(last.text)
+    if (last?.font === font && !turns) { last.text += letter; continue }
+    // A space between two directions belongs to what runs from left to right, or it ends up on the wrong side.
+    const space = last && turns && !RTL.test(letter) ? /\s*$/.exec(last.text)![0] : ''
+    if (space) { last!.text = last!.text.slice(0, -space.length); all.push({ text: space, font: known.font }) }
+    all.push({ text: letter, font })
   }
   return all
 }
@@ -100,7 +104,9 @@ function parts(known: Known, text: string): Part[] {
 /** Ink that sticks out would count as well, but not between two spaces. */
 function wide(known: Known, { text, font }: Part): number {
   const of = (t: string) => system().textWidth(font, t)
-  if (font === emoji?.font) return of(text) * known.size / emoji.em
+  const em = pictures.get(font)
+  if (em) return of(text) * known.size / em
+  // SDL loses the space before a word that runs from right to left.
   return RTL.test(text) ? of(text) : of(` ${text} `) - of('  ')
 }
 const advance = (known: Known, text: string): number => parts(known, text).reduce((sum, p) => sum + wide(known, p), 0)
@@ -176,16 +182,16 @@ export class FontInk implements Ink {
 
   private add(sums: Float32Array, text: string, offset: number, ink: Color): void {
     for (const p of parts(this.known, text)) {
-      if (p.font === emoji?.font) this.addPicture(sums, p.text, offset)
+      if (pictures.has(p.font)) this.addPicture(sums, p, offset)
       else this.addWords(sums, p, offset, ink)
       offset += wide(this.known, p)
     }
   }
-  private addPicture(sums: Float32Array, text: string, offset: number): void {
-    const { left, up, width, height } = this.word, { font, em } = emoji!, picture = system().drawText(font, text, 0)
+  private addPicture(sums: Float32Array, { text, font }: Part, offset: number): void {
+    const { left, up, width, height } = this.word, picture = system().drawText(font, text, 0)
     if (!picture) return
     // From one of our pixels to those of the picture.
-    const { width: w, height: h, pixels: from } = picture, scale = em / this.known.size * SHRINK
+    const { width: w, height: h, pixels: from } = picture, scale = pictures.get(font)! / this.known.size * SHRINK
     const high = system().letterReach(font, text.codePointAt(0)!)?.[1] ?? h, startX = left + offset / SHRINK, startY = up - high / scale
     const FINE = 6, share = 1 / (FINE * FINE)
     for (let y = Math.max(0, Math.floor(startY)); y < height && y < startY + h / scale; y++) for (let x = Math.max(0, Math.floor(startX)); x < width && x < startX + w / scale; x++) {

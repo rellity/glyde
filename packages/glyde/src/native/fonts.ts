@@ -15,7 +15,8 @@ const GENERAL: Record<string, string[]> = {
 }
 GENERAL['system-ui'] = GENERAL['sans-serif'] = GENERAL.sans
 /** Where to look for letters that a font does not have: signs, emoji, and other languages. */
-const OTHERS = ['Segoe UI Symbol', 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', 'Noto Sans Symbols', 'Noto Sans Symbols2', 'Microsoft YaHei', 'Yu Gothic', 'Malgun Gothic', 'Nirmala UI', 'Leelawadee UI', 'PingFang SC', 'Hiragino Sans', 'Noto Sans CJK JP', 'DejaVu Sans', 'Tahoma', 'Arial',
+const EMOJI = ['Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', 'Noto Color Emoji Flags']
+const OTHERS = ['Segoe UI Symbol', ...EMOJI, 'Noto Sans Symbols', 'Noto Sans Symbols2', 'Microsoft YaHei', 'Yu Gothic', 'Malgun Gothic', 'Nirmala UI', 'Leelawadee UI', 'PingFang SC', 'Hiragino Sans', 'Noto Sans CJK JP', 'DejaVu Sans', 'Tahoma', 'Arial',
   'Noto Naskh Arabic', ...['Hebrew', 'Thai', 'Devanagari', 'Bengali', 'Tamil', 'Telugu', 'Gujarati', 'Gurmukhi', 'Kannada', 'Malayalam', 'Sinhala', 'Khmer', 'Lao', 'Myanmar', 'Georgian', 'Armenian', 'Ethiopic'].map((s) => `Noto Sans ${s}`)]
 
 const usual: Known[] = USUAL_FONTS.filter(([, path]) => sizeOf(path) !== null).flatMap(([name, path, weight]) => {
@@ -65,4 +66,5 @@ export function findFont(css: string, weight: number): FontFile {
   return any
 }
 
-export const otherFonts = (weight: number): FontFile[] => OTHERS.map((n) => named(n, weight)).filter((f) => f !== null)
+/** With `colorful` those with emoji come first. Others may have the same signs in black and white. */
+export const otherFonts = (weight: number, colorful: boolean): FontFile[] => (colorful ? [...EMOJI, ...OTHERS] : OTHERS).map((n) => named(n, weight)).filter((f) => f !== null)
