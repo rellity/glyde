@@ -43,7 +43,7 @@ export class DrawnSplash implements Splash {
     const turn = (1 - go) * Math.PI * 2
     const corner = 0.5 + (SIZE.corner - 0.5) * soft(part(t, TIME.square.from, TIME.square.for))
     quads.add(KIND.shape, width / 2, height / 2, width / 2, height / 2, alpha(color(this.ground), shown))
-    const g = go > 0 ? atlas.get(WORD, font, dpr, false) : null
+    const g = go > 0 ? atlas.get(WORD, font, dpr, 0xffffffff) : null
     if (g) {
       const left = Math.round(x + mark / 2 + gap - (1 - go) * (word + gap + mark / 2)) - g.originX, top = Math.round(y + mark / 2) - g.originY
       quads.add(KIND.mask, left + g.width / 2, top + g.height / 2, g.width / 2, g.height / 2, ink, [x, 0, width, height], 0, 0, 0, 0, 0, ink, 0,

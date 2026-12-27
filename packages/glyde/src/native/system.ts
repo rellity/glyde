@@ -1,6 +1,7 @@
 // What TypeScript can ask of the system. The other side is `cpp/system.cpp`: a small add-on in C++ that has SDL 3 inside, called through
 // Node-API. It checks what it is given, so a mistake here is an error with a message, and not a crash.
 
+import type { Color } from '../core/color'
 import type { Pixels } from '../platform'
 import { connect } from './os'
 
@@ -91,14 +92,15 @@ export interface System {
   /** From a path, or from the bytes of a file. */
   openFont(from: string | Uint8Array, face: number, size: number): Font
   makeBold(font: Font): void
-  helpWith(font: Font, other: Font): void
+  /** Not one with emoji that are pictures of one size. */
+  hasShapes(font: Font): boolean
   hasLetter(font: Font, code: number): boolean
   fontHeight(font: Font): [up: number, down: number]
   textWidth(font: Font, text: string): number
   /** How far the ink of a letter reaches. */
   letterReach(font: Font, code: number): [left: number, up: number] | null
   /** In blue, green, red and alpha. Null if there is no ink. */
-  drawText(font: Font, text: string, dark: boolean): { width: number; height: number; pixels: Uint8Array } | null
+  drawText(font: Font, text: string, color: Color): { width: number; height: number; pixels: Uint8Array } | null
 
   /** Says what draws. All textures, shaders and pipelines from before are gone. */
   startGpu(wanted: string | null, checks: boolean): 'direct3d12' | 'vulkan' | 'metal'

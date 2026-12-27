@@ -14,8 +14,9 @@ const GENERAL: Record<string, string[]> = {
   monospace: ['Consolas', 'Menlo', 'Courier New', 'Liberation Mono', 'Droid Sans Mono', 'DejaVu Sans Mono'],
 }
 GENERAL['system-ui'] = GENERAL['sans-serif'] = GENERAL.sans
-/** Where to look for letters that a font does not have: signs, emoji, and the languages of Asia. */
-const OTHERS = ['Segoe UI Symbol', 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', 'Microsoft YaHei', 'Yu Gothic', 'Malgun Gothic', 'Nirmala UI', 'Leelawadee UI', 'PingFang SC', 'Hiragino Sans', 'Noto Sans CJK JP', 'Noto Sans Symbols', 'Noto Sans Symbols2', 'DejaVu Sans', 'Tahoma', 'Arial']
+/** Where to look for letters that a font does not have: signs, emoji, and other languages. */
+const OTHERS = ['Segoe UI Symbol', 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', 'Noto Sans Symbols', 'Noto Sans Symbols2', 'Microsoft YaHei', 'Yu Gothic', 'Malgun Gothic', 'Nirmala UI', 'Leelawadee UI', 'PingFang SC', 'Hiragino Sans', 'Noto Sans CJK JP', 'DejaVu Sans', 'Tahoma', 'Arial',
+  'Noto Naskh Arabic', ...['Hebrew', 'Thai', 'Devanagari', 'Bengali', 'Tamil', 'Telugu', 'Gujarati', 'Gurmukhi', 'Kannada', 'Malayalam', 'Sinhala', 'Khmer', 'Lao', 'Myanmar', 'Georgian', 'Armenian', 'Ethiopic'].map((s) => `Noto Sans ${s}`)]
 
 const usual: Known[] = USUAL_FONTS.filter(([, path]) => sizeOf(path) !== null).flatMap(([name, path, weight]) => {
   const one = { names: [name], path, face: 0, weight }

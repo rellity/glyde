@@ -3,9 +3,12 @@ package glyde;
 import android.content.ContentValues;
 import android.graphics.Insets;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.MediaStore;
+import android.view.KeyEvent;
 import android.view.WindowInsets;
+import android.window.OnBackInvokedDispatcher;
 import java.io.IOException;
 import java.io.OutputStream;
 import org.libsdl.app.SDLActivity;
@@ -37,6 +40,11 @@ public class Native extends SDLActivity {
             return WindowInsets.CONSUMED;
         });
         setWindowStyle(true);
+        // Newer versions of Android say it here, and not as a key any more.
+        if (Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, () -> {
+            onNativeKeyDown(KeyEvent.KEYCODE_BACK);
+            onNativeKeyUp(KeyEvent.KEYCODE_BACK);
+        });
     }
 
     /** The manifest says how the phone has to be held. */

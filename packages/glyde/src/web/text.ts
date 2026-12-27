@@ -1,3 +1,4 @@
+import { channels, type Color } from '../core/color'
 import type { Ink } from '../gpu/atlas'
 import { cssFont, type FontSpec, type Measurer } from '../ui/text'
 
@@ -47,8 +48,9 @@ export class CanvasInk implements Ink {
     const m = this.ctx.measureText(text)
     return { left: m.actualBoundingBoxLeft, up: m.actualBoundingBoxAscent, right: m.actualBoundingBoxRight, down: m.actualBoundingBoxDescent }
   }
-  draw(text: string, x: number, y: number, dark: boolean): void {
-    this.ctx.fillStyle = dark ? '#000' : '#fff'
+  draw(text: string, x: number, y: number, ink: Color): void {
+    const [r, g, b] = channels(ink)
+    this.ctx.fillStyle = `rgb(${r} ${g} ${b})`
     this.ctx.fillText(text, x, y)
   }
   read(top: number, rows: number): Uint8ClampedArray<ArrayBuffer> {

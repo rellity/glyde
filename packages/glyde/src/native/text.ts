@@ -1,8 +1,9 @@
 // Text through SDL_ttf. Words are drawn four times too large and shrunk, so that they are smooth and exactly as wide as measured.
 
+import type { Color } from '../core/color'
 import type { Ink } from '../gpu/atlas'
 import type { FontSpec, Measurer } from '../ui/text'
-import { findFont, otherFonts } from './fonts'
+import { findFont, otherFonts, type FontFile } from './fonts'
 import { system, type Font } from './system'
 import { fontInfo } from './ttf'
 
@@ -15,37 +16,94 @@ export function addFont(name: string, bytes: Uint8Array): void {
   system().openFont(bytes, 0, 16)
 }
 
-const fonts = new Map<string, { font: Font; seen: Set<number>; helped: boolean }>()
-/** `size` is the size of the letter M, in pixels. The text says which letters it has to have. */
-function fontFor(f: FontSpec, size: number, text = ''): Font {
+/** A font at a size, with others for the letters that it does not have. */
+interface Known { font: Font; size: number; weight: number; helpers: Map<string, Font>; /** Which font has which letter. */ who: Map<number, Font> }
+const fonts = new Map<string, Known>()
+/** `size` is the size of the letter M, in pixels. */
+function fontFor(f: FontSpec, size: number): Known {
   const bytes = own.get(first(f.family)), key = `${f.family}|${bytes ? 0 : f.weight}|${size}`
   let known = fonts.get(key)
   if (!known) {
     const file = bytes ? null : findFont(f.family, f.weight), font = system().openFont(bytes ?? file!.path, file?.face ?? 0, size)
     // There is no bold one: SDL makes it thicker.
     if (file && f.weight >= 600 && file.weight < 600) system().makeBold(font)
-    fonts.set(key, (known = { font, seen: new Set(), helped: false }))
+    fonts.set(key, (known = { font, size, weight: f.weight, helpers: new Map(), who: new Map() }))
   }
-  if (!known.helped) for (const letter of text) {
-    const code = letter.codePointAt(0)!
-    if (code < 0x7f || known.seen.has(code)) continue
-    known.seen.add(code)
-    if (system().hasLetter(known.font, code) || /\p{Default_Ignorable_Code_Point}/u.test(letter)) continue
-    // Other fonts for what this one does not have, all at once, but only when they are needed.
-    known.helped = true
-    for (const other of otherFonts(f.weight)) system().helpWith(known.font, system().openFont(other.path, other.face, size))
-    break
+  return known
+}
+
+/** Emoji can be pictures of one size, and SDL does not make them fit. `em` is the size of the letters that they belong to. */
+let emoji: { file: FontFile; font: Font; em: number } | null = null
+/** The size of the pictures in Noto Color Emoji. A font with shapes has every size. */
+const STRIKE = 109
+const others = new Map<number, { file: FontFile; font: Font; useless?: boolean }[]>(), answers = new Map<string, FontFile | null>()
+/** Another font for a letter. */
+function whoHas(code: number, weight: number): FontFile | null {
+  const key = `${code}|${weight}`
+  let found = answers.get(key)
+  if (found !== undefined) return found
+  let open = others.get(weight)
+  if (!open) others.set(weight, (open = []))
+  const all = otherFonts(weight)
+  found = null
+  for (let i = 0; i < all.length && !found; i++) {
+    if (!open[i]) {
+      const same = emoji?.file.path === all[i].path ? emoji : null
+      open[i] = same ?? { file: all[i], font: system().openFont(all[i].path, all[i].face, STRIKE) }
+      if (!same && !system().hasShapes(open[i].font)) {
+        const em = system().textWidth(open[i].font, '😀') / 1.245
+        // Not every FreeType can read these pictures.
+        if (em) emoji = { ...open[i], em }
+        else open[i].useless = true
+      }
+    }
+    if (!open[i].useless && system().hasLetter(open[i].font, code)) found = open[i].file
   }
-  return known.font
+  answers.set(key, found)
+  return found
+}
+function fontOf(known: Known, code: number): Font {
+  let font = known.who.get(code)
+  if (font) return font
+  font = known.font
+  if (!system().hasLetter(font, code)) {
+    const file = whoHas(code, known.weight)
+    if (file && file === emoji?.file) font = emoji.font
+    else if (file) {
+      const name = `${file.path}|${file.face}`
+      font = known.helpers.get(name) ?? system().openFont(file.path, file.face, known.size)
+      known.helpers.set(name, font)
+    }
+  }
+  known.who.set(code, font)
+  return font
 }
 
 const RTL = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/
-/** In whole pixels. Ink that sticks out would count as well, but not between two spaces. */
-function advance(font: Font, text: string): number {
+interface Part { text: string; font: Font }
+/** SDL can use other fonts by itself, but then the letters are not on the same line. */
+function parts(known: Known, text: string): Part[] {
+  if (/^[\x00-\x7e]*$/.test(text)) return [{ text, font: known.font }]
+  const all: Part[] = []
+  for (const letter of text) {
+    const code = letter.codePointAt(0)!, last = all.at(-1)
+    // What joins and changes others belongs to them, and signs between two words of a language to that language.
+    const same = last && (/[\p{Default_Ignorable_Code_Point}\p{M}\p{Emoji_Modifier}]/u.test(letter) || (last.font !== known.font && last.font !== emoji?.font && /[\s\p{P}]/u.test(letter) && system().hasLetter(last.font, code)))
+    const font = same ? last.font : fontOf(known, code)
+    // SDL loses the space before a word that runs from right to left.
+    if (last?.font === font && !(RTL.test(letter) && !last.text.trim())) last.text += letter
+    else all.push({ text: letter, font })
+  }
+  return all
+}
+
+/** Ink that sticks out would count as well, but not between two spaces. */
+function wide(known: Known, { text, font }: Part): number {
   const of = (t: string) => system().textWidth(font, t)
-  // SDL loses a space before a word that runs from right to left.
+  if (font === emoji?.font) return of(text) * known.size / emoji.em
   return RTL.test(text) ? of(text) : of(` ${text} `) - of('  ')
 }
+const advance = (known: Known, text: string): number => parts(known, text).reduce((sum, p) => sum + wide(known, p), 0)
 
 /** Large, so that rounding to whole pixels does not matter. */
 const RULER = 1000
@@ -60,14 +118,14 @@ export function fontMeasurer(): Measurer {
       let w = widths.get(key)
       if (w === undefined) {
         if (widths.size > 20_000) widths.clear()
-        widths.set(key, (w = advance(fontFor(font, RULER, text), text) / RULER))
+        widths.set(key, (w = advance(fontFor(font, RULER), text) / RULER))
       }
       return w * font.size + font.spacing * text.length
     },
     baseline(font) {
       const key = `${font.family}|${font.weight}`
       let line = lines.get(key)
-      if (!line) lines.set(key, (line = system().fontHeight(fontFor(font, TALL))))
+      if (!line) lines.set(key, (line = system().fontHeight(fontFor(font, TALL).font)))
       const up = Math.round(line[0] * font.size / TALL), down = Math.round(line[1] * font.size / TALL)
       return Math.floor((font.line - up - down) / 2) + up
     },
@@ -79,7 +137,7 @@ export class FontInk implements Ink {
   private size = 0
   private pixels = new Uint8ClampedArray(0)
   private word = { left: 0, up: 0, width: 0, height: 0 }
-  private font: Font = null!
+  private known: Known = null!
   private spacing = 0
 
   clear(size: number): void {
@@ -89,24 +147,24 @@ export class FontInk implements Ink {
 
   reach(text: string, font: FontSpec, dpr: number) {
     const size = Math.round(font.size * dpr * SHRINK)
-    this.font = fontFor(font, size, text)
+    this.known = fontFor(font, size)
     this.spacing = font.spacing * dpr * SHRINK
     // Letters may lean a little out of their box.
     const lean = Math.ceil(size / SHRINK * 0.12) + 1
-    const [above, below] = system().fontHeight(this.font), up = Math.ceil(above / SHRINK) + 1, down = Math.ceil(below / SHRINK) + 1
-    const right = Math.ceil((advance(this.font, text) + this.spacing * text.length) / SHRINK) + lean
+    const [above, below] = system().fontHeight(this.known.font), up = Math.ceil(above / SHRINK) + 1, down = Math.ceil(below / SHRINK) + 1
+    const right = Math.ceil((advance(this.known, text) + this.spacing * text.length) / SHRINK) + lean
     this.word = { left: lean, up, width: lean + right, height: up + down }
     return { left: lean, up, right, down }
   }
 
-  draw(text: string, x: number, y: number, dark: boolean): void {
+  draw(text: string, x: number, y: number, ink: Color): void {
     const { left, up, width, height } = this.word, sums = new Float32Array(width * height * 4)
-    if (!this.spacing) this.add(sums, text, 0, dark)
+    if (!this.spacing) this.add(sums, text, 0, ink)
     else {
       // One after the other, each where it would be without the space, and then further.
       let before = ''
       for (const letter of text) {
-        this.add(sums, letter, (before ? advance(this.font, before) : 0) + this.spacing * before.length, dark)
+        this.add(sums, letter, (before ? advance(this.known, before) : 0) + this.spacing * before.length, ink)
         before += letter
       }
     }
@@ -116,17 +174,41 @@ export class FontInk implements Ink {
     }
   }
 
-  /** Adds a piece of text to small pixels, premultiplied. Emoji have colors of their own. */
-  private add(sums: Float32Array, text: string, offset: number, dark: boolean): void {
-    const { left, up, width, height } = this.word, picture = system().drawText(this.font, text, dark)
+  private add(sums: Float32Array, text: string, offset: number, ink: Color): void {
+    for (const p of parts(this.known, text)) {
+      if (p.font === emoji?.font) this.addPicture(sums, p.text, offset)
+      else this.addWords(sums, p, offset, ink)
+      offset += wide(this.known, p)
+    }
+  }
+  private addPicture(sums: Float32Array, text: string, offset: number): void {
+    const { left, up, width, height } = this.word, { font, em } = emoji!, picture = system().drawText(font, text, 0)
+    if (!picture) return
+    // From one of our pixels to those of the picture.
+    const { width: w, height: h, pixels: from } = picture, scale = em / this.known.size * SHRINK
+    const high = system().letterReach(font, text.codePointAt(0)!)?.[1] ?? h, startX = left + offset / SHRINK, startY = up - high / scale
+    const FINE = 6, share = 1 / (FINE * FINE)
+    for (let y = Math.max(0, Math.floor(startY)); y < height && y < startY + h / scale; y++) for (let x = Math.max(0, Math.floor(startX)); x < width && x < startX + w / scale; x++) {
+      const to = (y * width + x) * 4
+      for (let i = 0; i < FINE * FINE; i++) {
+        const col = Math.floor((x + (i % FINE + 0.5) / FINE - startX) * scale), row = Math.floor((y + (Math.floor(i / FINE) + 0.5) / FINE - startY) * scale)
+        if (col < 0 || row < 0 || col >= w || row >= h) continue
+        const at = (row * w + col) * 4, a = from[at + 3], k = a / 255 * share
+        sums[to] += from[at + 2] * k; sums[to + 1] += from[at + 1] * k; sums[to + 2] += from[at] * k; sums[to + 3] += a * share
+      }
+    }
+  }
+  /** Adds a piece of text to small pixels, premultiplied. */
+  private addWords(sums: Float32Array, { text, font }: Part, offset: number, ink: Color): void {
+    const { left, up, width, height } = this.word, picture = system().drawText(font, text, ink)
     if (!picture) return // only spaces
-    const { width: w, height: h, pixels: from } = picture, pitch = w * 4, [above] = system().fontHeight(this.font)
+    const { width: w, height: h, pixels: from } = picture, pitch = w * 4, [above] = system().fontHeight(font)
     // SDL moves the picture if ink sticks out to the left or above.
     const letters = [...text]
     let high = 0
-    for (const l of letters) high = Math.max(high, system().letterReach(this.font, l.codePointAt(0)!)?.[1] ?? 0)
+    for (const l of letters) high = Math.max(high, system().letterReach(font, l.codePointAt(0)!)?.[1] ?? 0)
     const start = (RTL.test(text) ? letters.at(-1) : letters[0])!.codePointAt(0)!
-    const out = Math.max(0, -(system().letterReach(this.font, start)?.[0] ?? 0))
+    const out = Math.max(0, -(system().letterReach(font, start)?.[0] ?? 0))
     const atX = left * SHRINK + Math.round(offset) - out, atY = up * SHRINK - Math.max(above, high)
     const share = 1 / (SHRINK * SHRINK)
     for (let row = Math.max(0, -atY); row < h; row++) {

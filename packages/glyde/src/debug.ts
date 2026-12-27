@@ -138,7 +138,7 @@ export class DebugView {
     // One letter at a time: whole lines would fill the atlas with numbers that are never seen again.
     lines.forEach((line, row) => [...line].forEach((letter, i) => {
       if (letter === ' ') return
-      const g = atlas.get(letter, FONT, dpr, false)
+      const g = atlas.get(letter, FONT, dpr, 0xffffffff)
       if (!g) return
       const left = Math.round((EDGE * 2 + (i + 0.5) * WIDE) * dpr - g.width / 2), top = Math.round((EDGE * 2 + row * LINE + 13) * dpr) - g.originY
       quads.add(KIND.mask, (left + g.width / 2) / dpr, (top + g.height / 2) / dpr, g.width / 2 / dpr, g.height / 2 / dpr, rgb(255, 255, 255),

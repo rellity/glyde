@@ -283,8 +283,7 @@ static Handle<TTF_Font> openFont(Value from, int face, double size) {
   return hold(font);
 }
 static void makeBold(Handle<TTF_Font> font) { TTF_SetFontStyle(font, TTF_STYLE_BOLD); }
-/** Another font for the letters that this one does not have. */
-static void helpWith(Handle<TTF_Font> font, Handle<TTF_Font> other) { TTF_AddFallbackFont(font, other); }
+static bool hasShapes(Handle<TTF_Font> font) { return TTF_FontIsScalable(font); }
 static bool hasLetter(Handle<TTF_Font> font, uint32_t code) { return TTF_FontHasGlyph(font, code); }
 static vector<int> fontHeight(Handle<TTF_Font> font) { return {TTF_GetFontAscent(font), -TTF_GetFontDescent(font)}; }
 static int textWidth(Handle<TTF_Font> font, string text) { int w = 0, h = 0; TTF_GetStringSize(font, text.data(), text.size(), &w, &h); return w; }
@@ -295,9 +294,8 @@ static optional<vector<int>> letterReach(Handle<TTF_Font> font, uint32_t code) {
   return vector<int>{left, top};
 }
 /** A picture of words, in blue, green, red and alpha. Null if there is no ink. */
-static Value drawText(Handle<TTF_Font> font, string text, bool dark) {
-  const Uint8 c = dark ? 0 : 255;
-  const std::unique_ptr<SDL_Surface, void (*)(SDL_Surface*)> s(TTF_RenderText_Blended(font, text.data(), text.size(), {c, c, c, 255}), SDL_DestroySurface);
+static Value drawText(Handle<TTF_Font> font, string text, uint32_t color) {
+  const std::unique_ptr<SDL_Surface, void (*)(SDL_Surface*)> s(TTF_RenderText_Blended(font, text.data(), text.size(), {static_cast<Uint8>(color), static_cast<Uint8>(color >> 8), static_cast<Uint8>(color >> 16), 255}), SDL_DestroySurface);
   if (!s) return null();
   uint8_t* to;
   const Value all = bytes(static_cast<size_t>(s->w) * s->h * 4, &to);
@@ -535,7 +533,7 @@ NAPI_MODULE_INIT() {
     ADD(clipboard); ADD(setClipboard); ADD(openLink); ADD(picturesFolder);
     ADD(startGamepads); ADD(gamepads); ADD(openGamepad); ADD(closeGamepad); ADD(gamepadButtons); ADD(gamepadAxes); ADD(rumble);
     ADD(openSound); ADD(queued); ADD(play); ADD(heard); ADD(closeSound); ADD(decode);
-    ADD(openFont); ADD(makeBold); ADD(helpWith); ADD(hasLetter); ADD(fontHeight); ADD(textWidth); ADD(letterReach); ADD(drawText);
+    ADD(openFont); ADD(makeBold); ADD(hasShapes); ADD(hasLetter); ADD(fontHeight); ADD(textWidth); ADD(letterReach); ADD(drawText);
     ADD(startGpu); ADD(stopGpu); ADD(makeHalf); ADD(makePipeline); ADD(makeTexture); ADD(freeTexture); ADD(beginCommands); ADD(sendCommands); ADD(beginCopy); ADD(endCopy);
     ADD(fillTexture); ADD(fillQuads); ADD(windowTexture); ADD(beginDrawing); ADD(endDrawing); ADD(useList); ADD(usePipeline); ADD(drawQuads); ADD(readTexture);
 #ifdef _WIN32

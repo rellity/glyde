@@ -57,7 +57,7 @@ export function paintUI(root: UINode, quads: Quads, atlas: Atlas, dpr: number, i
     const before = focus.node === n ? measure().width(value.slice(0, focus.caret), n.font) : 0
     // Keep the caret in view.
     const start = x + left - Math.max(0, before + 2 - (n.size[0] - left - right))
-    const s = shown ? atlas.get(shown, n.font, dpr, r * 0.3 + g * 0.6 + b * 0.1 < 128) : null
+    const s = shown ? atlas.get(shown, n.font, dpr, tint) : null
     if (shown && !s) fits = false
     if (s) {
       quads.add(s.image ? KIND.image : KIND.mask, snap(start) - s.originX + s.width / 2, snap(y + top + baseline(n.font)) - s.originY + s.height / 2,
@@ -115,7 +115,7 @@ export function paintUI(root: UINode, quads: Quads, atlas: Atlas, dpr: number, i
           const own = run.mark?.color
           const [r, g, b, a] = own === undefined ? inkOf : channels(color(own))
           const tint = own === undefined ? plain : rgb(r, g, b, a * alpha)
-          const s = atlas.get(run.text, run.mark?.font ?? n.font, dpr, r * 0.3 + g * 0.6 + b * 0.1 < 128)
+          const s = atlas.get(run.text, run.mark?.font ?? n.font, dpr, tint)
           if (!s) { fits = false; continue }
           const gx = snap(lx + run.x) - s.originX + s.width / 2
           const gy = by - s.originY + s.height / 2

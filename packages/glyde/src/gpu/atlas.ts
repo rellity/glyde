@@ -1,3 +1,4 @@
+import { channels, rgb, type Color } from '../core/color'
 import { cssFont, type FontSpec } from '../ui/text'
 
 /** Draws words into a square picture. */
@@ -6,8 +7,8 @@ export interface Ink {
   clear(size: number): void
   /** How far the ink of a word reaches from its starting point. */
   reach(text: string, font: FontSpec, dpr: number): { left: number; up: number; right: number; down: number }
-  /** Draw the word that was measured last. Dark is black ink, otherwise white. */
-  draw(text: string, x: number, y: number, dark: boolean): void
+  /** Draw the word that was measured last. Emoji keep their own colors. */
+  draw(text: string, x: number, y: number, ink: Color): void
   /** Some rows, premultiplied. */
   read(top: number, rows: number): Uint8ClampedArray<ArrayBuffer>
 }
@@ -16,6 +17,8 @@ export interface Glyphs { u: number; v: number; width: number; height: number; o
 
 const GAP = 2
 const EMOJI = /\p{Extended_Pictographic}|\p{Regional_Indicator}/u
+
+const WHITE = rgb(255, 255, 255), BLACK = rgb(0, 0, 0)
 
 /** Words drawn once, then reused as textures. */
 export class Atlas {
@@ -30,10 +33,12 @@ export class Atlas {
   constructor(private ink: Ink) { ink.clear(this.size) }
 
   /** Null means it is full: `reset()` and draw everything again. */
-  get(text: string, font: FontSpec, dpr: number, dark: boolean): Glyphs | null {
-    const image = EMOJI.test(text)
-    // Browsers adjust text weight for light and dark ink, so each gets its own copy.
-    const key = `${cssFont(font, dpr)}|${font.spacing}|${dark || image ? 'd' : 'l'}|${text}`
+  get(text: string, font: FontSpec, dpr: number, look: Color): Glyphs | null {
+    const image = EMOJI.test(text), [r, g, b] = channels(look)
+    // The shader gives most words their color. Browsers adjust their weight for light and dark ink, so each gets its own copy.
+    // Next to an emoji the letters have to have it from the start.
+    const color = image ? rgb(r, g, b) : r * 0.3 + g * 0.6 + b * 0.1 < 128 ? BLACK : WHITE
+    const key = `${cssFont(font, dpr)}|${font.spacing}|${color}|${text}`
     const hit = this.cache.get(key)
     if (hit) return hit
     const { ink, size } = this
@@ -45,15 +50,15 @@ export class Atlas {
     if (this.shelf.x + width > size) this.shelf = { x: 0, y: this.shelf.y + this.shelf.height + GAP, height: 0 }
     const { shelf } = this
     if (width > size || shelf.y + height > size) return null
-    ink.draw(text, shelf.x + originX, shelf.y + originY, dark || image)
-    const g: Glyphs = { u: shelf.x, v: shelf.y, width, height, originX, originY, image }
-    if (this.dirtyBottom <= this.dirtyTop) { this.dirtyTop = g.v; this.dirtyBottom = g.v }
-    this.dirtyTop = Math.min(this.dirtyTop, g.v)
-    this.dirtyBottom = Math.max(this.dirtyBottom, g.v + height)
+    ink.draw(text, shelf.x + originX, shelf.y + originY, color)
+    const glyphs: Glyphs = { u: shelf.x, v: shelf.y, width, height, originX, originY, image }
+    if (this.dirtyBottom <= this.dirtyTop) this.dirtyTop = this.dirtyBottom = glyphs.v
+    this.dirtyTop = Math.min(this.dirtyTop, glyphs.v)
+    this.dirtyBottom = Math.max(this.dirtyBottom, glyphs.v + height)
     shelf.x += width + GAP
     shelf.height = Math.max(shelf.height, height)
-    this.cache.set(key, g)
-    return g
+    this.cache.set(key, glyphs)
+    return glyphs
   }
 
   /** Forget everything, optionally with more room. */
