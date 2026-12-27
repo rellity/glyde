@@ -83,6 +83,7 @@ inside of an app, but that made 80 MB. Hermes is made for phones, and SDL, Herme
   timers, `console`, `TextEncoder`. The build swaps the two files. Nothing else in `native/` may name Bun.
 - SDL by default takes no graphics card without clip distances, depth clamping, first instances in indirect calls and anisotropy. Most phones lack the first,
   and the emulator has them all, so the first apps were black on real phones. We use none of them and say so in `startGpu`.
+- `spirv.ts` cuts each program out of what naga makes, because drivers of phones may refuse a file with several. It also joins every texture with a sampler, as SDL binds them.
 - What fails before the game can draw is shown in a window of the system (`complain`), also on Windows, because players see no log.
 - Hermes is built with a JIT, but games count about three times longer than in Bun: 5.4 ms and not 1.7 ms for a frame of Overland, measured on a computer.
   Compiling to C with Static Hermes only helped code with types that it can prove, which ours is not.

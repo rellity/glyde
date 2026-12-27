@@ -330,7 +330,15 @@ static void stopGpu() {
 }
 /** Says what draws: direct3d12, vulkan or metal. */
 /** For what goes wrong before the game can draw. Waits until the player has read it. */
-static void complain(string title, string text) { SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title.c_str(), text.c_str(), window); }
+static void complain(string title, string text) {
+  // Many faults are those of one driver, and whoever gets a picture of this has to know which.
+  if (gpu) {
+    const SDL_PropertiesID card = SDL_GetGPUDeviceProperties(gpu);
+    text += string("\n\n") + SDL_GetStringProperty(card, SDL_PROP_GPU_DEVICE_NAME_STRING, "") + "\n" + SDL_GetStringProperty(card, SDL_PROP_GPU_DEVICE_DRIVER_NAME_STRING, "") +
+            " " + SDL_GetStringProperty(card, SDL_PROP_GPU_DEVICE_DRIVER_INFO_STRING, SDL_GetStringProperty(card, SDL_PROP_GPU_DEVICE_DRIVER_VERSION_STRING, ""));
+  }
+  SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title.c_str(), text.c_str(), window);
+}
 
 static string startGpu(optional<string> wanted, bool checks) {
   stopGpu();

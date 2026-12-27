@@ -9,6 +9,7 @@ import { Shader } from '../gpu/shader'
 import type { Sheet } from '../gpu/sheet'
 import type { Drawer, Pixels, View } from '../platform'
 import { fromBase64, setting } from './os'
+import { oneProgram } from './spirv'
 import { system, type Commands, type Copy, type Factor, type Half, type Pipeline, type Texture } from './system'
 import { FontInk } from './text'
 
@@ -78,7 +79,7 @@ export class Gpu implements Drawer {
     let made = this.halves.get(key)
     if (made) return made
     const code = shader.code('native')
-    this.halves.set(key, (made = system().makeHalf(this.driver === 'direct3d12' ? code.hlsl[stage] : fromBase64(code.spirv[stage]), entry, stage === PIXELS)))
+    this.halves.set(key, (made = system().makeHalf(this.driver === 'direct3d12' ? code.hlsl[stage] : oneProgram(fromBase64(code.spirv[stage]), entry), entry, stage === PIXELS)))
     return made
   }
 
