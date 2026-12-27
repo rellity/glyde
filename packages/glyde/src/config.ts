@@ -11,6 +11,7 @@ export interface Settings {
   resizable?: boolean
   mirror?: boolean
   gpu?: 'direct3d12' | 'vulkan'
+  fps?: boolean
 }
 
 /** Everything about a game that is not code of the game. All of it can be left out. */
@@ -31,6 +32,8 @@ export interface Config {
   define?: Record<string, string | number | boolean | null>
   /** Plugins for Bun, which come before those of the engine. */
   plugins?: BunPlugin[]
+  /** Show from the start how many frames per second there are, for trying the game on a phone. The same as `game.showFps`. */
+  fps?: boolean
   /** The window of native builds. */
   window?: {
     /** Of the inside. 1280 by 720 without it. */

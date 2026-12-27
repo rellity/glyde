@@ -123,6 +123,8 @@ export function layoutDiffers(a: Style, b: Style): boolean {
   return false
 }
 
+/** Top, right, bottom and left. */
+export type Edges = readonly [top: number, right: number, bottom: number, left: number]
 export function edges(p: Padding = 0): [top: number, right: number, bottom: number, left: number] {
   if (typeof p === 'number') return [p, p, p, p]
   return p.length === 2 ? [p[0], p[1], p[0], p[1]] : p

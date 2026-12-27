@@ -1,4 +1,6 @@
+import type { Edges } from '../ui/style'
 import type { CursorPixels, Clipboard, Pixels, Screen, SystemCursor } from '../platform'
+import { alwaysFull } from './os'
 import { system, type Cursor, type Happened } from './system'
 
 /** Physical keys by their number in SDL, which is that of USB, named as in browsers. */
@@ -79,6 +81,9 @@ export class NativeWindow {
   /** Inside, in device pixels. */
   get size(): [width: number, height: number] { return system().windowSize() }
 
+  /** What a hole for the camera takes, in device pixels. */
+  get safe(): Edges { return system().safeArea() }
+
   show(): void { system().showWindow() }
   private writes = false
   writing(on: boolean): void { if (on !== this.writes) system().writing((this.writes = on)) }
@@ -143,7 +148,7 @@ export class NativeWindow {
   }
 
   setFullscreen(on: boolean): void {
-    if (on === this.full) return
+    if (on === this.full || alwaysFull) return
     system().fullscreen(on)
     // SDL tells the new size only later, and the game may look at it right away.
     this.events.resized()

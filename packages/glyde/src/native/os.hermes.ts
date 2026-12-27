@@ -165,6 +165,8 @@ export function fromBase64(text: string): Uint8Array {
   }
   return out
 }
+/** Phones have no windows. */
+export const alwaysFull = true
 export const films = false
 /** All kinds of sound, because reading them takes long in JavaScript here. */
 export const readsAll = true

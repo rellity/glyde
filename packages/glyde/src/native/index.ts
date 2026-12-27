@@ -8,6 +8,7 @@ import { setPlatform, type CursorPixels, type Host, type HostEvents, type Screen
 import { readVorbis } from '../sound/vorbis'
 import { readWav } from '../sound/wav'
 import type { UINode } from '../ui/node'
+import type { Edges } from '../ui/style'
 import type { Quads } from '../gpu/quads'
 import { groundOf } from '../splash'
 import { DrawnSplash } from './splash'
@@ -17,7 +18,7 @@ import { Pads, type DroppedFile } from '../input'
 import { Gamepads } from './gamepads'
 import { windowsFilm } from './film'
 import { nativeFiles } from './files'
-import { films, HOME, load, picture, pictureFile, quit, readsAll, readText, savePicture, sizeOf, threads, writeText } from './os'
+import { alwaysFull, films, HOME, load, picture, pictureFile, quit, readsAll, readText, savePicture, sizeOf, threads, writeText } from './os'
 import { recordSound, Speaker } from './speaker'
 import { system } from './system'
 import { addFont, fontMeasurer } from './text'
@@ -44,6 +45,7 @@ class NativeHost implements Host {
   width = 0
   height = 0
   dpr = 1
+  safe: Edges = [0, 0, 0, 0]
   pixelWidth = 1
   pixelHeight = 1
   private window: NativeWindow
@@ -175,6 +177,7 @@ class NativeHost implements Host {
     this.dpr = this.window.dpr
     this.width = this.pixelWidth / this.dpr
     this.height = this.pixelHeight / this.dpr
+    this.safe = this.window.safe.map((v) => v / this.dpr) as unknown as Edges
     this.renderer.resize(this.pixelWidth, this.pixelHeight)
   }
 
@@ -194,7 +197,7 @@ class NativeHost implements Host {
   async lock(on: boolean): Promise<boolean> { return this.window.lock(on) }
   screens(): Screen[] { return this.window.screens }
   toScreen(index: number): void { this.window.toScreen(index) }
-  readonly canFullscreen = true
+  readonly canFullscreen = !alwaysFull
   setFullscreen(on: boolean): void { this.window.setFullscreen(on) }
 
   close(): void {

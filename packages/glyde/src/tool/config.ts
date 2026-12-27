@@ -21,7 +21,7 @@ export function findProject(path = '.'): string {
 
 /** What each thing has to be. Its groups are objects of their own. */
 const KINDS = {
-  main: 'string', title: 'string', description: 'string', icon: 'string', version: 'string', out: 'string', define: 'object', plugins: 'object',
+  main: 'string', title: 'string', description: 'string', icon: 'string', version: 'string', out: 'string', define: 'object', plugins: 'object', fps: 'boolean',
   window: { width: 'number', height: 'number', minSize: 'object', resizable: 'boolean' },
   web: { out: 'string', mirror: 'boolean' }, native: { out: 'string', gpu: ['direct3d12', 'vulkan'], aot: 'boolean' },
   android: { out: 'string', id: 'string', key: 'string', orientation: ['landscape', 'portrait'], internet: 'boolean', microphone: 'boolean', native: 'boolean' },
@@ -73,8 +73,8 @@ export async function openProject(path: string | undefined, task: Task): Promise
 }
 
 /** The part for the game, as code. The picture has to be imported, so that it is packed. */
-export function settingsCode({ config: { title, icon, window, web, native } }: Project): string {
-  const settings: Settings = { title, ...window, mirror: web?.mirror, gpu: native?.gpu }
+export function settingsCode({ config: { title, icon, window, web, native, fps } }: Project): string {
+  const settings: Settings = { title, ...window, mirror: web?.mirror, gpu: native?.gpu, fps }
   return `${icon ? `import icon from ${JSON.stringify(icon)}\n` : ''}const settings = { ...${JSON.stringify(settings)}${icon ? ', icon' : ''} }\n`
 }
 export const defines = ({ config: { define = {} } }: Project): Record<string, string> => Object.fromEntries(Object.entries(define).map(([k, v]) => [k, JSON.stringify(v)]))

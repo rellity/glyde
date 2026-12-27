@@ -5,15 +5,14 @@ import { active } from './active'
 import type { Ground } from './ground'
 import type { Hinge, Pulley } from './joints'
 import { stroke } from './line'
+import { letters } from './meter'
 import { eachTile, type Physics } from './physics'
 import type { Scene } from './scene'
 import { everything } from './thing'
 import { SLOPE, type Tiles } from './tiles'
-import { DEFAULT_FONT } from './ui/layout'
 
 const LOOSE = rgb(80, 220, 120), FIXED = rgb(90, 160, 255), SENSOR = rgb(255, 214, 10), ONE_WAY = rgb(255, 130, 220)
-const FONT = { ...DEFAULT_FONT, size: 13, weight: 400 }
-const LINE = 18, WIDE = 8, EDGE = 8
+const EDGE = 8
 
 export interface DebugNumbers { step: number; draw: number; quads: number; calls: number }
 
@@ -132,17 +131,6 @@ export class DebugView {
 
   /** Numbers, on the screen. */
   text(quads: Quads, scene: Scene, atlas: Atlas, dpr: number): void {
-    const lines = this.lines(scene)
-    const w = Math.max(...lines.map((l) => l.length)) * WIDE + EDGE * 2, h = lines.length * LINE + EDGE * 2
-    quads.add(KIND.shape, EDGE + w / 2, EDGE + h / 2, w / 2, h / 2, rgb(0, 0, 0, 0.75), NO_CLIP, 4)
-    // One letter at a time: whole lines would fill the atlas with numbers that are never seen again.
-    lines.forEach((line, row) => [...line].forEach((letter, i) => {
-      if (letter === ' ') return
-      const g = atlas.get(letter, FONT, dpr, 0xffffffff)
-      if (!g) return
-      const left = Math.round((EDGE * 2 + (i + 0.5) * WIDE) * dpr - g.width / 2), top = Math.round((EDGE * 2 + row * LINE + 13) * dpr) - g.originY
-      quads.add(KIND.mask, (left + g.width / 2) / dpr, (top + g.height / 2) / dpr, g.width / 2 / dpr, g.height / 2 / dpr, rgb(255, 255, 255),
-        NO_CLIP, 0, 0, 0, 0, 0, rgb(255, 255, 255), 0, [g.u, g.v, g.u + g.width, g.v + g.height])
-    }))
+    letters(quads, this.lines(scene), EDGE, EDGE, atlas, dpr)
   }
 }

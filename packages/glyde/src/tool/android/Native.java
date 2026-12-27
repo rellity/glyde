@@ -8,6 +8,8 @@ import android.os.Bundle;
 import android.provider.MediaStore;
 import android.view.KeyEvent;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
 import android.window.OnBackInvokedDispatcher;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -33,18 +35,41 @@ public class Native extends SDLActivity {
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         if (mLayout == null) return;
-        // Beside a hole for the camera, not under it, and above the keyboard.
+        // The picture goes everywhere, also behind the camera. The game hears of the hole, and keeps its interface out of it.
+        WindowManager.LayoutParams how = getWindow().getAttributes();
+        how.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+        getWindow().setAttributes(how);
+        getWindow().setDecorFitsSystemWindows(false);
+        // Or Android moves everything down as well, because the field that SDL hides for writing is behind the camera.
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         mLayout.setOnApplyWindowInsetsListener((view, insets) -> {
-            Insets hole = insets.getInsets(WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
-            view.setPadding(hole.left, hole.top, hole.right, hole.bottom);
+            Insets hole = insets.getInsets(WindowInsets.Type.displayCutout());
+            // Above the keyboard.
+            view.setPadding(0, 0, 0, insets.getInsets(WindowInsets.Type.ime()).bottom);
+            onNativeInsetsChanged(hole.left, hole.right, hole.top, hole.bottom);
             return WindowInsets.CONSUMED;
         });
-        setWindowStyle(true);
+        hideBars();
         // Newer versions of Android say it here, and not as a key any more.
         if (Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, () -> {
             onNativeKeyDown(KeyEvent.KEYCODE_BACK);
             onNativeKeyUp(KeyEvent.KEYCODE_BACK);
         });
+    }
+
+    /** The clock and the buttons of the phone. Swiping from the edge shows them for a moment. */
+    private void hideBars() {
+        WindowInsetsController bars = getWindow().getInsetsController();
+        if (bars == null) return;
+        bars.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        bars.hide(WindowInsets.Type.systemBars());
+    }
+
+    /** Dialogs and other apps bring them back. */
+    @Override
+    public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused) hideBars();
     }
 
     /** The manifest says how the phone has to be held. */

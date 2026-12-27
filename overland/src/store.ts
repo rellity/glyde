@@ -16,7 +16,7 @@ export const PARTS: Record<Part, { name: string; about: string; prices: readonly
   sides: { name: 'Sides', about: 'Higher, for more hold', prices: [60, 160, 360] },
 }
 
-export const settings = saved('overland/settings', { sound: 0.8, music: 0.5, rumble: true, full: false })
+export const settings = saved('overland/settings', { sound: 0.8, music: 0.5, rumble: true, full: false, fps: false })
 export const truck = saved<Truck>('overland/truck', { tires: 0, engine: 0, springs: 0, sides: 0 })
 export const money = saved('overland/money', 0)
 /** Stars, best time and most cargo of each road. 0 stars: not there yet. */

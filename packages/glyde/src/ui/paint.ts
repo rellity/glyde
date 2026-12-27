@@ -4,7 +4,7 @@ import { KIND, NO_CLIP, type Quads, type Rect } from '../gpu/quads'
 import { Shader } from '../gpu/shader'
 import type { Focus, InkInput } from './focus'
 import { Input, Picture, Text, type UINode } from './node'
-import { edges, P, paintColor, Slice } from './style'
+import { edges, type Edges, P, paintColor, Slice } from './style'
 import { measure, type FontSpec } from './text'
 
 const INK = rgb(0, 0, 0)
@@ -33,7 +33,7 @@ function nine(quads: Quads, { sheet, edges: [t, r, b, l], scale, frame }: Slice,
 }
 
 /** Write the UI as quads in device pixels. Returns false if the atlas ran out of room. */
-export function paintUI(root: UINode, quads: Quads, atlas: Atlas, dpr: number, inputs: Focus | InkInput): boolean {
+export function paintUI(root: UINode, quads: Quads, atlas: Atlas, dpr: number, inputs: Focus | InkInput, safe?: Edges): boolean {
   const focus = typeof inputs === 'function' ? null : inputs
   let fits = true
   const snap = (v: number) => Math.round(v * dpr)
@@ -75,7 +75,11 @@ export function paintUI(root: UINode, quads: Quads, atlas: Atlas, dpr: number, i
     const y = oy + n.pos[1]
     const alpha = opacity * v[P.opacity]
     if (alpha <= 0) return
-    const left = snap(x), top = snap(y), right = snap(x + n.size[0]), bottom = snap(y + n.size[1])
+    let left = snap(x), top = snap(y), right = snap(x + n.size[0]), bottom = snap(y + n.size[1])
+    // What covers everything, such as the shade behind a menu, does so behind the camera as well.
+    if (safe && left <= snap(safe[3]) && top <= snap(safe[0]) && right >= snap(root.size[0] - safe[1]) && bottom >= snap(root.size[1] - safe[2])) {
+      left = Math.min(left, 0); top = Math.min(top, 0); right = Math.max(right, snap(root.size[0])); bottom = Math.max(bottom, snap(root.size[1]))
+    }
     const ink = n.style.color === undefined && v[19] === 0 ? inherited : paintColor(v, 4)
     const cx = (left + right) / 2, cy = (top + bottom) / 2, hx = (right - left) / 2, hy = (bottom - top) / 2
     const radius = v[P.radius] * dpr

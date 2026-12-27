@@ -71,7 +71,12 @@ static void openWindow(string title, int width, int height, bool resizable, Valu
   // The system shows it next to the sound of the game.
   SDL_SetAppMetadata(title.c_str(), nullptr, nullptr);
   if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) fail("There is no screen to open a window on");
-  window = SDL_CreateWindow(title.c_str(), width, height, SDL_WINDOW_HIDDEN | SDL_WINDOW_HIGH_PIXEL_DENSITY | (resizable ? SDL_WINDOW_RESIZABLE : 0));
+#ifdef SDL_PLATFORM_ANDROID
+  const SDL_WindowFlags whole = SDL_WINDOW_FULLSCREEN;
+#else
+  const SDL_WindowFlags whole = 0;
+#endif
+  window = SDL_CreateWindow(title.c_str(), width, height, whole | SDL_WINDOW_HIDDEN | SDL_WINDOW_HIGH_PIXEL_DENSITY | (resizable ? SDL_WINDOW_RESIZABLE : 0));
   if (!window) fail("The window did not open");
 #ifndef SDL_PLATFORM_ANDROID
   SDL_StartTextInput(window);
@@ -101,6 +106,14 @@ static void showWindow() { SDL_ShowWindow(theWindow()); SDL_RaiseWindow(window);
 static bool minimized() { return (SDL_GetWindowFlags(theWindow()) & SDL_WINDOW_MINIMIZED) != 0; }
 static bool focused() { return (SDL_GetWindowFlags(theWindow()) & SDL_WINDOW_INPUT_FOCUS) != 0; }
 static float density() { const float d = SDL_GetWindowDisplayScale(theWindow()); return d > 0 ? d : 1; }
+/** What a hole for the camera takes: top, right, bottom and left. */
+static vector<int> safeArea() {
+  SDL_Rect r;
+  int w = 0, h = 0;
+  // In the units of the window, which are pixels on every system that we have.
+  if (!SDL_GetWindowSafeArea(theWindow(), &r) || !SDL_GetWindowSize(window, &w, &h)) return {0, 0, 0, 0};
+  return {std::max(0, r.y), std::max(0, w - r.x - r.w), std::max(0, h - r.y - r.h), std::max(0, r.x)};
+}
 static vector<int> windowSize() { int w = 1, h = 1; SDL_GetWindowSizeInPixels(theWindow(), &w, &h); return {std::max(1, w), std::max(1, h)}; }
 static void resizeWindow(int w, int h) { SDL_SetWindowSize(theWindow(), w, h); }
 static void smallest(int w, int h) { SDL_SetWindowMinimumSize(theWindow(), w, h); }
@@ -171,6 +184,7 @@ static Value next(bool waiting) {
       case SDL_EVENT_DROP_BEGIN: return is("drop");
       case SDL_EVENT_DROP_FILE: return is("file").set("path", string(e.drop.data ? e.drop.data : ""));
       case SDL_EVENT_DROP_COMPLETE: return is("dropped").set("x", e.drop.x).set("y", e.drop.y);
+      case SDL_EVENT_WINDOW_SAFE_AREA_CHANGED:
       case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED: return is("resized");
       case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED: return is("density");
       case SDL_EVENT_WINDOW_MOUSE_LEAVE: return is("leave");
@@ -545,7 +559,7 @@ NAPI_MODULE_INIT() {
 #define ADD(name) add(exports, #name, name)
   try {
     ok(NAPI(napi_set_named_property)(env, exports, "source", Type<string>::to(source)));
-    ADD(openWindow); ADD(closeWindow); ADD(showWindow); ADD(writing); ADD(minimized); ADD(focused); ADD(density); ADD(windowSize); ADD(resizeWindow); ADD(smallest); ADD(fitWindow);
+    ADD(openWindow); ADD(closeWindow); ADD(showWindow); ADD(writing); ADD(minimized); ADD(focused); ADD(density); ADD(windowSize); ADD(safeArea); ADD(resizeWindow); ADD(smallest); ADD(fitWindow);
     ADD(fullscreen); ADD(lockMouse); ADD(display); ADD(displays); ADD(setIcon); ADD(cursorOf); ADD(cursorPicture); ADD(showCursor); ADD(freeCursor); ADD(next);
     ADD(clipboard); ADD(setClipboard); ADD(openLink); ADD(picturesFolder);
     ADD(startGamepads); ADD(gamepads); ADD(openGamepad); ADD(closeGamepad); ADD(gamepadButtons); ADD(gamepadAxes); ADD(rumble);

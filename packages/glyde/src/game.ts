@@ -2,7 +2,7 @@ import type { Settings } from './config'
 import { news, rolling } from './video'
 import { works } from './core/background'
 import { color } from './core/color'
-import { effect, flush, pollLive, scope, signal } from './core/signal'
+import { effect, flush, pollLive, scope, signal, type Signal } from './core/signal'
 import { DebugView, type DebugNumbers } from './debug'
 import { Quads } from './gpu/quads'
 import type { Canvas } from './gpu/canvas'
@@ -17,6 +17,7 @@ import { Audio } from './sound/sound'
 import type { Stage, Transition } from './transition'
 import { layout } from './ui/layout'
 import { animating, Box, type UINode } from './ui/node'
+import { letters, Meter, sizeOfLetters } from './meter'
 import { paintUI } from './ui/paint'
 
 /** One of the system, or a frame of a sheet. x and y are the pixel in it that points. */
@@ -84,6 +85,9 @@ export class Game {
   readonly audio: Audio
   /** Does it fill the screen? Set it to change that. Players can too, for example with F11 on Windows. */
   readonly fullscreen = signal(false)
+  /** Frames per second, the slowest one, and how long the game counts for each. While it is on, everything is drawn all the time. */
+  readonly showFps: Signal<boolean>
+  private meter: Meter | null = null
   readonly host: Host
   /** Frames drawn. Stays still while nothing changes. */
   frames = 0
@@ -91,6 +95,7 @@ export class Game {
   private ui = new Quads()
   private notes = new Quads()
   private curtains = new Quads()
+  private measured = new Quads()
   /** Collision outlines and frame times. F2 shows and hides them while you develop. */
   debug: DebugView | null = null
   /** The panel of `glyde web`, while it is open. */
@@ -108,6 +113,7 @@ export class Game {
   private turn = 0
 
   constructor(readonly window: Window, readonly settings: Settings = {}) {
+    this.showFps = signal(settings.fps ?? false)
     this.host = platform().host(window, {
       frame: (now) => {
         this.requested = false
@@ -169,6 +175,7 @@ export class Game {
     this.audio = new Audio(this.host.sound)
     this.input.shaker = (strength, seconds, player) => { if (this.pad || player !== null) this.host.rumble?.(strength, seconds, player) }
     effect(() => this.host.setFullscreen?.(this.fullscreen.value))
+    effect(() => { this.meter = this.showFps.value ? new Meter() : null; this.wake() })
     effect(() => { if (news.value) this.wake() })
   }
   private pointers = new Map<number, { x: number; y: number }>()
@@ -216,6 +223,12 @@ export class Game {
 
   /** Text for other programs, and from them. */
   get clipboard(): Clipboard { return platform().clipboard }
+
+  /**
+   * What a hole for the camera takes from each edge of the screen. The interface stays out of there by itself, so this is
+   * for what you draw at the edge in `draw`. All 0 on computers and in browsers.
+   */
+  get safe(): { top: number; right: number; bottom: number; left: number } { const [top, right, bottom, left] = this.host.safe ?? [0, 0, 0, 0]; return { top, right, bottom, left } }
 
   /** The monitors. Browsers know only the one they are on. */
   get screens(): Screen[] { return this.host.screens?.() ?? [{ x: 0, y: 0, width: this.host.width * this.host.dpr, height: this.host.height * this.host.dpr, current: true }] }
@@ -564,7 +577,7 @@ export class Game {
     flush()
     if (this.layoutDirty) {
       const before = this.root.layers.length
-      layout(this.root, scene.camera.width, scene.camera.height)
+      layout(this.root, scene.camera.width, scene.camera.height, this.host.safe)
       // Nobody keeps walking behind a dialog.
       if (!before && this.root.layers.length) this.input.clear()
       this.host.sync(this.root)
@@ -597,19 +610,28 @@ export class Game {
       debug.text(this.notes, scene, renderer.atlas, dpr)
       lists.push({ quads: this.notes, view: { ...flat, scale: dpr } })
     }
+    const { meter } = this
+    if (meter) {
+      meter.frame(now)
+      const { width, height, safe } = this.host, size = sizeOfLetters(meter.lines)
+      this.measured.clear()
+      letters(this.measured, meter.lines, (width - size.width) / 2, height - (safe?.[2] ?? 0) - size.height - 8, renderer.atlas, dpr)
+      lists.push({ quads: this.measured, view: { ...flat, scale: dpr } })
+    }
     this.audio.follow()
     const moved = this.draw(dt, scene, blend)
     if (moved) lists.push({ quads: this.curtains, view: flat })
     const cover = this.host.cover?.()
     if (cover) lists.push({ quads: cover, view: flat })
     renderer.draw(lists, color(scene.background), (now - this.started) / 1000, scene.filter, scene.lens?.on ? scene.lens : null, dpr)
+    meter?.worked(performance.now() - drawing - (renderer.waited ?? 0))
     if (!this.frames++) this.host.splash?.leave()
     if (debug || tools) {
       const numbers = { step: stepping, draw: performance.now() - drawing - stepping, quads: this.world.count + this.ui.count, calls: this.world.batches.length + this.ui.batches.length }
       debug?.note(dt * 1000, numbers)
       tools?.note(dt * 1000, numbers)
     }
-    this.rest(moving || rolling.size > 0 || animating.size > 0 || this.usesShader || scene.filter !== null || moved || Boolean(cover) || this.frames === 1)
+    this.rest(moving || meter !== null || rolling.size > 0 || animating.size > 0 || this.usesShader || scene.filter !== null || moved || Boolean(cover) || this.frames === 1)
   }
 
   /** Moves the curtain and draws it. False if there is none. */
@@ -649,11 +671,11 @@ export class Game {
     const { dpr, inputs } = this.host
     for (;;) {
       this.ui.clear()
-      if (paintUI(this.root, this.ui, atlas, dpr, inputs)) break
+      if (paintUI(this.root, this.ui, atlas, dpr, inputs, this.host.safe)) break
       // First drop words that are no longer used, then ask for more room.
       const fresh = new Quads()
       atlas.reset()
-      if (paintUI(this.root, fresh, atlas, dpr, inputs)) { this.ui = fresh; break }
+      if (paintUI(this.root, fresh, atlas, dpr, inputs, this.host.safe)) { this.ui = fresh; break }
       if (atlas.size * 2 > this.renderer.maxSize) throw new Error('The text on screen does not fit in GPU memory')
       atlas.reset(atlas.size * 2)
     }

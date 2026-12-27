@@ -47,6 +47,8 @@ export interface System {
   density(): number
   /** Inside, in device pixels. */
   windowSize(): [width: number, height: number]
+  /** What a hole for the camera takes: top, right, bottom and left. */
+  safeArea(): [top: number, right: number, bottom: number, left: number]
   resizeWindow(width: number, height: number): void
   smallest(width: number, height: number): void
   /** In the middle of a monitor, and never larger than it. */

@@ -53,6 +53,7 @@ export class Gpu implements Drawer {
   private pictures: (Picture | undefined)[] = []
   width = 1
   height = 1
+  waited = 0
 
   constructor(private plain: Shader, private wanted = setting('GLYDE_GPU')) {}
 
@@ -216,7 +217,8 @@ export class Gpu implements Drawer {
     let there = true
     if (!front) {
       // Waits for the screen, which sets the pace of the game. There is no picture of the window while it is minimized.
-      const window = system().windowTexture(commands)
+      const before = performance.now(), window = system().windowTexture(commands)
+      this.waited = performance.now() - before
       there = window !== null
       for (const p of passes) p.on ??= window?.texture ?? null
     }

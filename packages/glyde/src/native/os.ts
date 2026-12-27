@@ -88,6 +88,8 @@ export const picture: (file: Uint8Array) => Pixels = readPng
 export const pictureFile: (width: number, height: number, pixels: Uint8Array) => Uint8Array = writePng
 export const fromBase64 = (text: string): Uint8Array => Buffer.from(text, 'base64')
 /** Films are only on Windows. */
+/** Phones have no windows. */
+export const alwaysFull = false
 export const films = true
 /** What SDL_mixer reads here. WAV and OGG are read by the engine. */
 export const readsAll = false

@@ -120,6 +120,11 @@ export const Options = (game: Game | null, back: () => void): Child => {
       level('Sound', 'sound').autoFocus(),
       level('Music', 'music'),
       button([choice, { justify: 'between' }], () => { settings.value = { ...settings.peek(), rumble: !settings.peek().rumble } }, [text('Gamepad shakes'), text(() => (settings.value.rumble ? 'yes' : 'no'))]),
+      button([choice, { justify: 'between' }], () => {
+        const fps = !game?.showFps.peek()
+        settings.value = { ...settings.peek(), fps }
+        if (game) game.showFps.value = fps
+      }, [text('Frames per second'), text(() => (game?.showFps.value ? 'shown' : 'hidden'))]),
       button(choice, back, 'Done'),
     ]).arrows(),
   ]

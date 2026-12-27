@@ -350,7 +350,7 @@ this.audio.play(steps, { through: cave })                // `audio.main` is what
 synth(Infinity, (t, dt) => …)                            // made while it plays, so it can follow the game
 const shout = await record(3)                            // the microphone, or null
 this.input.rumble(0.6, 0.2)                              // strength and seconds, if a gamepad is in use
-this.game.fullscreen.value = true                       // a signal. `game.canFullscreen` is false on iPhones
+this.game.fullscreen.value = true                       // a signal. `game.canFullscreen` is false on iPhones, and in apps, which always are
 ```
 
 ## Scripts
@@ -448,7 +448,10 @@ running one a phone with WebGPU in its WebView. Without `android.key` it is sign
 
 `android: { native: true }` makes an app without a browser: SDL draws with Vulkan, and Hermes, the engine of React Native, runs the game. Such an app has
 about 4 MB and needs Android 11. It is new: no `fetch`, no playing online and no films yet, `background` works in the game itself, and code
-is about three times slower than in Bun or a browser. Try your game on a real phone before you choose it.
+is about three times slower than in Bun or a browser. Try your game on a real phone before you choose it. It always fills the screen. The interface
+stays clear of the camera by itself, and `game.safe` says how much that is, for what you draw at the edge yourself.
+
+`fps: true` in `glyde.config.ts`, or `game.showFps.value = true`, shows frames per second, the slowest frame, and how long the game counts for each.
 
 Games import only `glyde`. The build adds one platform, and fails if any code of the other ends up in the result.
 In native games F11 and Alt+Enter switch to the full screen. They need Windows 10 or later.

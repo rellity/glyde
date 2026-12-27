@@ -1,6 +1,7 @@
 // What the engine needs from the place it runs in. `glyde/web` and
 // `glyde/native` each provide one, and nothing else knows where it is.
 
+import type { Edges } from './ui/style'
 import type { Color } from './core/color'
 import type { Threads } from './core/background'
 import type { FileStore } from './core/files'
@@ -50,6 +51,8 @@ export interface Drawer {
   onRestore: () => void
   /** Draw the lists over the background, first to last. A lens works on the first one only, and a filter then colors the whole picture again. */
   draw(lists: { quads: Quads; view: View }[], background: Color, time: number, filter: Shader | null, lens: Lens | null, dpr: number): void
+  /** Milliseconds that the last `draw` only waited for the screen. */
+  readonly waited?: number
   /** The last picture again, or what is on a canvas. */
   read(canvas: Canvas | null): Promise<Pixels>
 }
@@ -94,6 +97,8 @@ export interface Host {
   readonly width: number
   readonly height: number
   readonly dpr: number
+  /** What a hole for the camera takes from each edge, in CSS pixels. Without it nothing. */
+  readonly safe?: Edges
   /** In device pixels. */
   readonly pixelWidth: number
   readonly pixelHeight: number

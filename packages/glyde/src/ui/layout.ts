@@ -3,7 +3,7 @@
 
 import { faceOf } from '../font'
 import { Box, Group, Input, Layer, Text, type Span, type UINode } from './node'
-import { edges, type Style } from './style'
+import { edges, type Edges, type Style } from './style'
 import { breakLines, textWidths, type FontSpec } from './text'
 
 export const DEFAULT_FONT: FontSpec = { family: 'system-ui, sans-serif', size: 16, weight: 400, line: 24, spacing: 0 }
@@ -20,8 +20,16 @@ function clamp(n: UINode, a: Axis, v: number): number {
   return Math.max(lo, Math.min(hi, v))
 }
 
-const padding = (n: UINode, a: Axis) => {
+/** The interface as a whole, or one of its layers, and what it leaves free at the edges of the screen. */
+let whole: UINode | null = null
+let safe: Edges = [0, 0, 0, 0]
+const inside = (n: UINode): Edges => {
   const p = edges(n.style.padding)
+  return n === whole ? [p[0] + safe[0], p[1] + safe[1], p[2] + safe[2], p[3] + safe[3]] : p
+}
+
+const padding = (n: UINode, a: Axis) => {
+  const p = inside(n)
   return a === 0 ? p[3] + p[1] : p[0] + p[2]
 }
 
@@ -135,7 +143,7 @@ const shift = (how: string | undefined, free: number) => (how === 'center' ? fre
 function position(n: UINode): void {
   if (!(n instanceof Box)) return
   const items = n.items()
-  const [top, right, bottom, left] = edges(n.style.padding)
+  const [top, right, bottom, left] = inside(n)
   // Children of a scroll area are placed in its own document, which starts at 0.
   const at: [number, number] = n.style.scroll ? [left, top] : [n.pos[0] + left, n.pos[1] + top]
   const inner = [n.size[0] - left - right, n.size[1] - top - bottom]
@@ -177,19 +185,22 @@ function layersIn(n: UINode, out: Layer[] = []): Layer[] {
   return out
 }
 
-export function layout(root: UINode, width: number, height: number): void {
+/** `free` is what a hole for the camera takes from each edge. */
+export function layout(root: UINode, width: number, height: number, free: Edges = [0, 0, 0, 0]): void {
+  safe = free
   root.layers = []
-  whole(root, DEFAULT_FONT, width, height)
+  fill(root, DEFAULT_FONT, width, height)
   const layers = layersIn(root)
   for (const l of layers) {
     let from = l.parent!
     while (from instanceof Group) from = from.parent!
-    whole(l, from.font, width, height)
+    fill(l, from.font, width, height)
   }
   root.layers = layers
 }
 
-function whole(root: UINode, font: FontSpec, width: number, height: number): void {
+function fill(root: UINode, font: FontSpec, width: number, height: number): void {
+  whole = root
   fonts(root, font)
   measureAxis(root, 0)
   root.size[0] = width
