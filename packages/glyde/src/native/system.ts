@@ -103,6 +103,8 @@ export interface System {
   drawText(font: Font, text: string, color: Color): { width: number; height: number; pixels: Uint8Array } | null
 
   /** Says what draws. All textures, shaders and pipelines from before are gone. */
+  /** A window of the system with an error, for when the game cannot draw. Returns once it is closed. */
+  complain(title: string, text: string): void
   startGpu(wanted: string | null, checks: boolean): 'direct3d12' | 'vulkan' | 'metal'
   stopGpu(): void
   /** HLSL as text for Direct3D 12, SPIR-V as bytes for all others. */

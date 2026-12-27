@@ -73,6 +73,11 @@ world.glydeTurn = () => {
   return Math.max(0, Math.min(1000, first - phone.now()))
 }
 
+// Otherwise a promise that fails with nobody waiting for it says nothing at all.
+;(world.HermesInternal as { enablePromiseRejectionTracker?(how: object): void } | undefined)?.enablePromiseRejectionTracker?.({
+  allRejections: true, onUnhandled: (_: number, error: unknown) => console.error(error),
+})
+
 class Signal {
   aborted = false
   reason: unknown

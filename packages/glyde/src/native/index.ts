@@ -2,7 +2,7 @@
 // Nothing from the web version is used.
 
 import type { Settings } from '../config'
-import type { Window } from '../game'
+import { launch as start, type Game, type Window } from '../game'
 import { shader } from '../gpu/shader'
 import { setPlatform, type CursorPixels, type Host, type HostEvents, type Screen, type SystemCursor } from '../platform'
 import { readVorbis } from '../sound/vorbis'
@@ -25,7 +25,15 @@ import { clipboard, NativeWindow, readClipboard } from './window'
 
 const plain = shader((p) => p.color)
 
-export { launch } from '../game'
+/** Open the window of a game. */
+export async function launch(...of: Parameters<typeof start>): Promise<Game> {
+  try { return await start(...of) } catch (error) {
+    // Players have no terminal. Without this they would see a black window, or none.
+    console.error(error)
+    system().complain('The game could not start', error instanceof Error ? error.message : String(error))
+    return quit() as never
+  }
+}
 
 const LINES = 3 * 24
 

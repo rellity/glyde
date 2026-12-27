@@ -12,8 +12,8 @@
 /** In `system.cpp`. */
 extern "C" napi_value napi_register_module_v1(napi_env env, napi_value exports);
 
-/** Says what went wrong, if something did. */
-static bool trouble(napi_env env) {
+/** Says what went wrong, if something did. `fatal`: also to the player, who would otherwise see only black. */
+static bool trouble(napi_env env, bool fatal = false) {
   bool is = false;
   napi_is_exception_pending(env, &is);
   if (!is) return false;
@@ -21,7 +21,9 @@ static bool trouble(napi_env env) {
   napi_get_and_clear_last_exception(env, &error);
   if (napi_get_named_property(env, error, "stack", &text) != napi_ok || js::typeOf(text) != napi_string) napi_coerce_to_string(env, error, &text);
   js::env = env;
-  SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "%s", js::Type<std::string>::from(text).c_str());
+  const auto what = js::Type<std::string>::from(text);
+  SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "%s", what.c_str());
+  if (fatal) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "The game could not start", what.c_str(), nullptr);
   return true;
 }
 
@@ -53,7 +55,7 @@ static int play(const char* file) {
   const double before = phone::now();
   const napi_status status = length > 4 && !std::memcmp(code, mark, 4) ? hermes_run_bytecode(env, data, length, nullptr, nullptr, "game", nullptr, &result)
                                                                       : hermes_run_script(env, data, length + 1, nullptr, nullptr, "game", &how, &result);
-  if (trouble(env) || status != napi_ok) return 1;
+  if (trouble(env, true) || status != napi_ok) return 1;
   SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "The code of the game took %.0f ms", phone::now() - before);
   napi_get_named_property(env, world, "glydeTurn", &turn);
   while (!phone::ended) {

@@ -329,9 +329,16 @@ static void stopGpu() {
   gpu = nullptr; sampler = nullptr; vertices = {};
 }
 /** Says what draws: direct3d12, vulkan or metal. */
+/** For what goes wrong before the game can draw. Waits until the player has read it. */
+static void complain(string title, string text) { SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title.c_str(), text.c_str(), window); }
+
 static string startGpu(optional<string> wanted, bool checks) {
   stopGpu();
   const SDL_PropertiesID wants = SDL_CreateProperties();
+  // SDL refuses a graphics card without these, and most phones lack the first. We use none of them.
+  for (const char* unused : {SDL_PROP_GPU_DEVICE_CREATE_FEATURE_CLIP_DISTANCE_BOOLEAN, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_DEPTH_CLAMPING_BOOLEAN,
+                             SDL_PROP_GPU_DEVICE_CREATE_FEATURE_INDIRECT_DRAW_FIRST_INSTANCE_BOOLEAN, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_ANISOTROPY_BOOLEAN})
+    SDL_SetBooleanProperty(wants, unused, false);
   SDL_SetBooleanProperty(wants, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN, true);
 #ifdef _WIN32
   SDL_SetBooleanProperty(wants, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_DXBC_BOOLEAN, true);
@@ -343,7 +350,7 @@ static string startGpu(optional<string> wanted, bool checks) {
   if (wanted) SDL_SetStringProperty(wants, SDL_PROP_GPU_DEVICE_CREATE_NAME_STRING, wanted->c_str());
   gpu = SDL_CreateGPUDeviceWithProperties(wants);
   SDL_DestroyProperties(wants);
-  if (!gpu) fail("This computer has neither Direct3D 12 nor Vulkan, or its graphics driver is too old");
+  if (!gpu) fail("This device has neither Direct3D 12 nor Vulkan, or its graphics driver is too old");
   const string driver = SDL_GetGPUDeviceDriver(gpu);
   direct = driver == "direct3d12";
   must(SDL_ClaimWindowForGPUDevice(gpu, theWindow()), "Drawing in the window");
@@ -397,6 +404,8 @@ static Handle<Pipeline> makePipeline(Handle<Half> corners, Handle<Half> pixels, 
   b.src_color_blendfactor = factor(blend[0]); b.dst_color_blendfactor = factor(blend[1]);
   b.src_alpha_blendfactor = factor(blend[2]); b.dst_alpha_blendfactor = factor(blend[3]);
   SDL_GPUGraphicsPipelineCreateInfo info{};
+  // The other way needs what many phones lack.
+  info.rasterizer_state.enable_depth_clip = true;
   info.vertex_shader = alive(corners);
   info.fragment_shader = alive(pixels);
   info.vertex_input_state = {&buffer, 1, attributes.data(), static_cast<Uint32>(attributes.size())};
@@ -534,7 +543,7 @@ NAPI_MODULE_INIT() {
     ADD(startGamepads); ADD(gamepads); ADD(openGamepad); ADD(closeGamepad); ADD(gamepadButtons); ADD(gamepadAxes); ADD(rumble);
     ADD(openSound); ADD(queued); ADD(play); ADD(heard); ADD(closeSound); ADD(decode);
     ADD(openFont); ADD(makeBold); ADD(hasShapes); ADD(hasLetter); ADD(fontHeight); ADD(textWidth); ADD(letterReach); ADD(drawText);
-    ADD(startGpu); ADD(stopGpu); ADD(makeHalf); ADD(makePipeline); ADD(makeTexture); ADD(freeTexture); ADD(beginCommands); ADD(sendCommands); ADD(beginCopy); ADD(endCopy);
+    ADD(complain); ADD(startGpu); ADD(stopGpu); ADD(makeHalf); ADD(makePipeline); ADD(makeTexture); ADD(freeTexture); ADD(beginCommands); ADD(sendCommands); ADD(beginCopy); ADD(endCopy);
     ADD(fillTexture); ADD(fillQuads); ADD(windowTexture); ADD(beginDrawing); ADD(endDrawing); ADD(useList); ADD(usePipeline); ADD(drawQuads); ADD(readTexture);
 #ifdef _WIN32
     ADD(openTrack); ADD(trackFormat); ADD(nextPiece); ADD(pieceBytes); ADD(seekTrack); ADD(closeTrack);
