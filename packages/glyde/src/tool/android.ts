@@ -79,6 +79,8 @@ export async function buildAndroid(project: Project, out: string, dev = false): 
   try {
     if (native && internet) console.warn('A native app cannot use `fetch` or play online yet. `android.native: false` can.')
     const { report } = await buildProject(project, native ? 'android' : 'web', dev, native ? join(at, 'assets') : join(at, 'assets/web'))
+    // SDL and Hermes want to be named wherever they go.
+    if (native) await cp(join(NATIVE, '../cpp/LICENSES.txt'), join(at, 'assets/licenses.txt'))
     // The app starts in the color of the page.
     const ground = (native ? await (await buildPage(project, dev)).html.text() : await Bun.file(join(at, 'assets/web/index.html')).text()).match(/html \{ background: (#[\da-f]{6})/i)?.[1] ?? '#000000'
     await file('AndroidManifest.xml', `<?xml version="1.0" encoding="utf-8"?>

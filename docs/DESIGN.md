@@ -75,6 +75,30 @@ https address from its own files, because WebGPU only exists on secure pages. No
 aapt2, d8 and apksigner itself, and a build takes five seconds. When the WebView loses its process, the game starts again, but not
 for ever. On an emulator without a graphics card, WebView dies even with an empty page, so only a real phone can say if a game runs.
 
+### Without a browser: Hermes
+`android.native` puts the native half into an app. Bun has no version for Android with a library in it. A trial showed that its program can be entered from
+inside of an app, but that made 80 MB. Hermes is made for phones, and SDL, Hermes and our C++ together are one library of 10 MB, 4 MB in the .apk.
+- `system.cpp` is the same file as on Windows, because Hermes has Node-API too. `host.cpp` starts Hermes, runs `game.js`, and calls `glydeTurn` for ever.
+- Everything that came from Bun is in `native/os.ts`. `os.hermes.ts` offers the same through `phone.h`, and what a game expects of any JavaScript:
+  timers, `console`, `TextEncoder`. The build swaps the two files. Nothing else in `native/` may name Bun.
+- Hermes is built with a JIT, but games count about three times longer than in Bun: 5.4 ms and not 1.7 ms for a frame of Overland, measured on a computer.
+  Compiling to C with Static Hermes only helped code with types that it can prove, which ours is not.
+- It is pinned to one commit, because no release has Node-API. Without ICU (`HERMES_UNICODE_LITE`) there is no `Intl`.
+- The game runs in a thread of its own with 16 MB of stack. SDL's has little, and an interface goes deep.
+- Newer Android tells the back gesture only to those who ask in the new way. `Native.java` does, and gives SDL the key that it was before.
+
+The web view stays the usual one until the other has seen more phones and can use the network.
+
+## Text from fonts
+SDL_ttf can take missing letters from other fonts by itself. It puts them on the line of the other font, though, so Chinese stood lower than the
+English next to it, and it draws emoji that are pictures at their one size. So `native/text.ts` cuts text into pieces, each with its own font, and shrinks emoji itself.
+Android keeps all weights of Roboto in one file: `ttf.ts` lists them, and FreeType calls the one with the name number `n` `(n + 1) << 16`.
+Next to an emoji the letters get their color when they are drawn, and not in the shader, which must leave the emoji alone.
+
+## Sounds from formulas
+`synth` once worked out a sound in one go. The music of Overland takes a second, or several on a phone, and nothing moved meanwhile. Now it stops every 10 ms
+for a frame, and only one sound is in work at a time.
+
 ## No ECS, and no pattern of ours
 Until the end of 2026 the world was an ECS: to draw anything, one needed entities, components and `entity.get(Transform).x`, and physics ran only as
 a system. Our own games said that it did not fit. Five of eight defined no component or no system, and most hid their entities in

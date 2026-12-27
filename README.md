@@ -446,6 +446,10 @@ files. Anything that cannot work on a GPU is an error that shows the line.
 An Android app is the web version in a small app of its own: `glyde build android mygame`. Building one needs Java and the Android SDK,
 running one a phone with WebGPU in its WebView. Without `android.key` it is signed for tests only.
 
+`android: { native: true }` makes an app without a browser: SDL draws with Vulkan, and Hermes, the engine of React Native, runs the game. Such an app has
+about 4 MB and needs Android 11. It is new: no `fetch`, no playing online and no films yet, `background` works in the game itself, and code
+is about three times slower than in Bun or a browser. Try your game on a real phone before you choose it.
+
 Games import only `glyde`. The build adds one platform, and fails if any code of the other ends up in the result.
 In native games F11 and Alt+Enter switch to the full screen. They need Windows 10 or later.
 The licences of what is inside are in `packages/glyde/src/native/cpp/LICENSES.txt`.

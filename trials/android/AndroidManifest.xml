@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="game.glyde.trial" android:versionCode="1" android:versionName="1">
-  <application android:label="glyde native" android:debuggable="true" android:extractNativeLibs="true" android:theme="@android:style/Theme.NoTitleBar.Fullscreen" android:hasCode="true">
-    <activity android:name="glyde.Try" android:exported="true" android:launchMode="singleInstance" android:configChanges="layoutDirection|locale|fontScale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density">
-      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
-    </activity>
-  </application>
-</manifest>
