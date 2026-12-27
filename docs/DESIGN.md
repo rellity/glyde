@@ -81,6 +81,9 @@ inside of an app, but that made 80 MB. Hermes is made for phones, and SDL, Herme
 - `system.cpp` is the same file as on Windows, because Hermes has Node-API too. `host.cpp` starts Hermes, runs `game.js`, and calls `glydeTurn` for ever.
 - Everything that came from Bun is in `native/os.ts`. `os.hermes.ts` offers the same through `phone.h`, and what a game expects of any JavaScript:
   timers, `console`, `TextEncoder`. The build swaps the two files. Nothing else in `native/` may name Bun.
+- SDL by default takes no graphics card without clip distances, depth clamping, first instances in indirect calls and anisotropy. Most phones lack the first,
+  and the emulator has them all, so the first apps were black on real phones. We use none of them and say so in `startGpu`.
+- What fails before the game can draw is shown in a window of the system (`complain`), also on Windows, because players see no log.
 - Hermes is built with a JIT, but games count about three times longer than in Bun: 5.4 ms and not 1.7 ms for a frame of Overland, measured on a computer.
   Compiling to C with Static Hermes only helped code with types that it can prove, which ours is not.
 - It is pinned to one commit, because no release has Node-API. Without ICU (`HERMES_UNICODE_LITE`) there is no `Intl`.
